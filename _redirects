@@ -1,8 +1,8 @@
-/c/:token    /index.html   200
-/c/:token/   /index.html   200
-/p/:token    /index.html   200
-/p/:token/   /index.html   200
-/post/:id    /index.html   200
-/post/:id/   /index.html   200
-/crews/:id   /index.html   200
-/crews/:id/  /index.html   200
+/c/:token    /   200
+/c/:token/   /   200
+/p/:token    /   200
+/p/:token/   /   200
+/post/:id    /   200
+/post/:id/   /   200
+/crews/:id   /   200
+/crews/:id/  /   200
