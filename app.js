@@ -63,6 +63,18 @@ function miles(a, b) { if (!a || !b) return Infinity; const R = 3958.8, r = Math
 function hashStr(s) { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 function mulberry32(a) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function download(name, text, type = 'application/json') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0); }
+/** data: URL → Blob without fetch(): the CSP connect-src does not allow data:/blob:, so fetch(dataUrl) throws "Load failed" (Safari) / "Failed to fetch". */
+function dataUrlToBlob(dataUrl) {
+  const comma = dataUrl.indexOf(',');
+  const meta = dataUrl.slice(5, comma); const body = dataUrl.slice(comma + 1);
+  const type = meta.split(';')[0] || 'application/octet-stream';
+  if (/;base64/i.test(meta)) {
+    const bin = atob(body); const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type });
+  }
+  return new Blob([decodeURIComponent(body)], { type });
+}
 /** Downscale an uploaded photo to ≤1080px JPEG data URL (keeps the mock DB small; Supabase path uploads the file to Storage instead). */
 function readPhoto(file, max = 1080) {
   return new Promise((res, rej) => {
@@ -542,7 +554,7 @@ class SupabaseAdapter {
   async listComments(postId) { return (await this._addBadges(await this._q(this.sb.from('post_comments').select('*, author:profiles(id, kind, display_name, handle, title, trade, city, color, identity_verified)').eq('post_id', postId).order('created_at')), ['author'])).map(Row.comment); }
   async addComment(postId, authorId, body) { const r = await this._q(this.sb.from('post_comments').insert({ post_id: postId, author_id: authorId, body }).select('*, author:profiles(id, kind, display_name, handle, title, trade, city, color, identity_verified)').single()); await this._addBadges([r], ['author']); return Row.comment(r); }
   async toggleLike(postId, userId) { const { data } = await this.sb.from('post_likes').select('post_id').eq('post_id', postId).eq('user_id', userId).maybeSingle(); if (data) await this._q(this.sb.from('post_likes').delete().eq('post_id', postId).eq('user_id', userId)); else await this._q(this.sb.from('post_likes').insert({ post_id: postId, user_id: userId })); return this.getPost(postId, userId); }
-  async _uploadPhotos(bucket, userId, photos = [], sub = '') { const paths = []; for (const p of photos) { if (p.type !== 'upload' || !p.src?.startsWith('data:')) continue; const blob = await (await fetch(p.src)).blob(); const path = `${userId}/${sub}${crypto.randomUUID()}.jpg`; await this._q(this.sb.storage.from(bucket).upload(path, blob, { contentType: 'image/jpeg' })); paths.push(path); } return paths; }
+  async _uploadPhotos(bucket, userId, photos = [], sub = '') { const paths = []; for (const p of photos) { if (p.type !== 'upload' || !p.src?.startsWith('data:')) continue; const blob = dataUrlToBlob(p.src); const path = `${userId}/${sub}${crypto.randomUUID()}.jpg`; await this._q(this.sb.storage.from(bucket).upload(path, blob, { contentType: 'image/jpeg' })); paths.push(path); } return paths; }
   async createPost(authorId, d) { const photoPaths = await this._uploadPhotos('post-photos', authorId, d.photos); const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId }).select('id').single()); return this.getPost(r.id, authorId); }
   async deletePost(postId) { const r = await this._q(this.sb.from('posts').select('photo_paths').eq('id', postId).single()); await this._q(this.sb.from('posts').delete().eq('id', postId)); if (r.photo_paths?.length) await this.sb.storage.from('post-photos').remove(r.photo_paths); }
   async reportPost(postId, reporterId, { reason, note }) { await this._q(this.sb.from('post_reports').insert({ post_id: postId, reporter_id: reporterId, reason, note })); return {}; }
