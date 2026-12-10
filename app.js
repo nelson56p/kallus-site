@@ -5,6 +5,7 @@
             → store → views → sheets → events → router → PWA → boot
    ========================================================================== */
 
+import { resolvePlace, placeMatches, placeLabel, nearEnough, normRegion } from '/places.mjs?v=65969f86e3';
 import qrcode from '/vendor/qrcode.mjs?v=e3793ea824';   // qrcode-generator 1.4.4 (MIT), vendored: CSP is script-src 'self'
 
 // Pretty links (/c/:token confirm, /p/:token share, /post/:id, /crews/:id) are served as this page.
@@ -262,7 +263,7 @@ const safeImg = (src) => {
   const ok = s.startsWith('data:image/jpeg') || s.startsWith('data:image/png') || s.startsWith('data:image/webp') || s.startsWith('data:image/gif') || s.startsWith('blob:') || (CONFIG.supabaseUrl && s.startsWith(`${CONFIG.supabaseUrl}/storage/`));
   return ok ? esc(s) : '';
 };
-const PUBLIC_PROFILE = 'id, kind, display_name, handle, trade, title, city, region, color, identity_verified, created_at, verified';
+const PUBLIC_PROFILE = 'id, kind, display_name, handle, trade, title, city, region, country, color, identity_verified, created_at, verified';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const uid = (p) => `${p}_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`;
@@ -300,7 +301,15 @@ function readPhoto(file, max = 1080) {
   });
 }
 
-const TRADES = { electrical: 'Electrical', carpentry: 'Carpentry', timber_frame: 'Timber framing', plumbing: 'Plumbing', heavy_equipment: 'Heavy equipment', concrete: 'Concrete', hvac: 'HVAC', welding: 'Welding', solar: 'Solar' };
+// Trades, grouped so long pickers stay scannable. Keys must match is_trade() in the database (migration 008).
+const TRADE_GROUPS = [
+  ['Power & plumbing', { electrical: 'Electrical', lineman: 'Lineman', plumbing: 'Plumbing', pipefitting: 'Pipefitting', hvac: 'HVAC', solar: 'Solar', elevator: 'Elevator' }],
+  ['Building', { carpentry: 'Carpentry', timber_frame: 'Timber framing', roofing: 'Roofing', drywall_paint: 'Drywall & paint', masonry: 'Masonry', concrete: 'Concrete', flooring: 'Flooring', insulation: 'Insulation', glazing: 'Glazing' }],
+  ['Heavy & industrial', { heavy_equipment: 'Heavy equipment', diesel_mechanic: 'Diesel / heavy mechanic', welding: 'Welding', ironwork: 'Ironwork', millwright: 'Millwright' }],
+  ['Outdoors & other', { landscaping: 'Landscaping', apprentice: 'Apprentice / new', other: 'Other trade' }],
+];
+const TRADES = Object.assign({}, ...TRADE_GROUPS.map(([, g]) => g));
+const tradeOptions = (sel = '', blank = '') => `${blank ? `<option value="">${esc(blank)}</option>` : ''}${TRADE_GROUPS.map(([label, g]) => `<optgroup label="${esc(label)}">${Object.entries(g).map(([k, v]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</optgroup>`).join('')}`;
 const CATEGORIES = { work: 'Jobsite work', build: 'Finished build', tools: 'Tool setup', passion: 'Passions' };
 const CITIES = { Bozeman: { lat: 45.677, lng: -111.043 }, Belgrade: { lat: 45.776, lng: -111.177 }, 'Big Sky': { lat: 45.284, lng: -111.368 }, Livingston: { lat: 45.662, lng: -110.561 }, Billings: { lat: 45.783, lng: -108.501 }, Missoula: { lat: 46.872, lng: -113.994 }, Helena: { lat: 46.589, lng: -112.039 }, 'Great Falls': { lat: 47.506, lng: -111.3 }, Whitefish: { lat: 48.411, lng: -114.338 } };
 const SHARE_FIELDS = { profile: 'Profile & trade', work_history: 'Work history', confirmed_hours: 'Foreman-confirmed hours', credentials: 'Licenses & certifications', contact: 'Contact details' };
@@ -465,6 +474,7 @@ class MockAdapter {
   async sendMagicLink() { throw new Error('Not available in demo mode'); }
   async signOut() {}
   async completeOnboarding() {}
+  async suggestPlaces() { return []; }
   async createCompany() {}
   async joinCompany() {}
   async getCompanyCode() { return 'DEMO1234'; }
@@ -503,9 +513,9 @@ class MockAdapter {
 
   // ---- profiles / social graph ----
   listProfiles() { return this._io(() => this.db.profiles.map((p) => this._profile(p))); }
-  getProfile(id) { return this._io(() => { const p = this._profile(this._p(id)); if (!p) throw new Error('Profile not found'); return { ...p, followers: this.db.follows.filter((f) => f.targetType === 'user' && f.targetId === id).length, following: this.db.follows.filter((f) => f.followerId === id).length, crews: this.db.crewMembers.filter((m) => m.userId === id).map((m) => this.db.crews.find((c) => c.id === m.crewId)) }; }); }
+  getProfile(id) { return this._io(() => { const p = this._profile(this._p(id)); if (!p) throw new Error('Profile not found'); return { ...p, followers: this.db.follows.filter((f) => f.targetType === 'user' && f.targetId === id).length, following: this.db.follows.filter((f) => f.followerId === id).length, crews: this.db.crewMembers.filter((m) => m.userId === id).map((m) => this.db.crews.find((c) => c.id === m.crewId)).filter(Boolean).sort(byOrder) }; }); }
   listEmployers() { return this._io(() => this.db.employers); }
-  listCrews() { return this._io(() => this.db.crews.map((c) => ({ ...c, memberCount: this.db.crewMembers.filter((m) => m.crewId === c.id).length }))); }
+  listCrews() { return this._io(() => this.db.crews.map((c, i) => ({ sort_order: i + 1, ...c, memberCount: this.db.crewMembers.filter((m) => m.crewId === c.id).length })).sort(byOrder)); }
   listFollows(userId) { return this._io(() => this.db.follows.filter((f) => f.followerId === userId)); }
   follow(userId, targetType, targetId) { return this._io(() => { if (targetType === 'user' && targetId === userId) throw new Error("You can't follow yourself"); if (!this.db.follows.some((f) => f.followerId === userId && f.targetType === targetType && f.targetId === targetId)) this.db.follows.push({ followerId: userId, targetType, targetId, createdAt: new Date().toISOString() }); }); }
   unfollow(userId, targetType, targetId) { return this._io(() => { this.db.follows = this.db.follows.filter((f) => !(f.followerId === userId && f.targetType === targetType && f.targetId === targetId)); }); }
@@ -514,7 +524,7 @@ class MockAdapter {
   listCrewPosts(crewId, viewerId) { return this._io(() => this.db.posts.filter((p) => p.crewId === crewId && !p.hidden && !this.db.reports.some((r) => r.postId === p.id && r.reporterId === viewerId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((p) => this._post(p, viewerId))); }
   joinCrew(crewId, userId) { return this._io(() => { if (!this.db.crewMembers.some((m) => m.crewId === crewId && m.userId === userId)) this.db.crewMembers.push({ crewId, userId }); }); }
   leaveCrew(crewId, userId) { return this._io(() => { this.db.crewMembers = this.db.crewMembers.filter((m) => !(m.crewId === crewId && m.userId === userId)); }); }
-  updateProfile(userId, d) { return this._io(() => { const p = this._p(userId); if (!p) throw new Error('Profile not found'); const c = CITIES[d.city]; Object.assign(p, { displayName: d.displayName, title: d.title || null, bio: d.bio || null, ...(p.kind === 'worker' ? { trade: d.trade || p.trade, passions: String(d.passions || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8) } : {}), ...(c ? { city: d.city, lat: c.lat, lng: c.lng } : {}) }); }); }
+  updateProfile(userId, d) { return this._io(() => { const p = this._p(userId); if (!p) throw new Error('Profile not found'); Object.assign(p, { displayName: d.displayName, title: d.title || null, bio: d.bio || null, ...(p.kind === 'worker' ? { trade: d.trade || p.trade, passions: String(d.passions || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8) } : {}), ...(d.city ? { city: d.city, region: d.region || p.region, country: d.country || '', lat: d.lat ?? null, lng: d.lng ?? null } : {}) }); }); }
 
   // ---- crew ----
   listFeed(viewerId, { tab = 'following', category = 'all' } = {}) {
@@ -524,7 +534,7 @@ class MockAdapter {
       const crews = new Set([...fs.filter((f) => f.targetType === 'crew').map((f) => f.targetId), ...this.db.crewMembers.filter((m) => m.userId === viewerId).map((m) => m.crewId)]);
       const trades = new Set([...fs.filter((f) => f.targetType === 'trade').map((f) => f.targetId), me.trade].filter(Boolean));
       return this.db.posts.filter((p) => !p.hidden && !this.db.reports.some((r) => r.postId === p.id && r.reporterId === viewerId))
-        .filter((p) => tab === 'following' ? users.has(p.authorId) || crews.has(p.crewId) : tab === 'trades' ? trades.has(p.trade) : miles(me, p) <= CONFIG.nearbyMiles)
+        .filter((p) => tab === 'following' ? users.has(p.authorId) || crews.has(p.crewId) : tab === 'trades' ? trades.has(p.trade) : nearEnough(me, p, CONFIG.nearbyMiles, CONFIG.nearbyMiles))
         .filter((p) => category === 'all' || p.category === category)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((p) => this._post(p, viewerId));
     });
@@ -626,7 +636,7 @@ class MockAdapter {
   // ---- jobs (two-sided) ----
   listJobs(f = {}) {
     return this._io(() => this.db.jobs.filter((j) => j.status === 'open' || f.employerId === j.employerId)
-      .filter((j) => (!f.employerId || j.employerId === f.employerId) && (!f.trade || f.trade === 'all' || j.trade === f.trade) && (!f.q || `${j.title} ${j.description}`.toLowerCase().includes(f.q.toLowerCase())) && (!f.near || !f.radius || miles(f.near, j) <= f.radius) && (!f.minPay || j.payMax >= Number(f.minPay)))
+      .filter((j) => (!f.employerId || j.employerId === f.employerId) && (!f.trade || f.trade === 'all' || j.trade === f.trade) && (!f.q || `${j.title} ${j.description}`.toLowerCase().includes(f.q.toLowerCase())) && (!f.near || !f.radius || nearEnough(f.near, j, f.radius)) && (!f.minPay || j.payMax >= Number(f.minPay)))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((j) => ({ ...j, employer: this.db.employers.find((e) => e.id === j.employerId), applicantCount: this.db.applications.filter((a) => a.jobId === j.id).length })));
   }
@@ -634,9 +644,9 @@ class MockAdapter {
   createJob(employerId, postedBy, d) {
     return this._io(() => {
       if (!this.db.employerMembers.some((m) => m.employerId === employerId && m.userId === postedBy)) throw new Error('Only company members can post jobs');
-      if (!d.title?.trim()) throw new Error('Add a job title'); if (!TRADES[d.trade]) throw new Error('Pick a trade'); if (!CITIES[d.city]) throw new Error('Pick a location');
+      if (!d.title?.trim()) throw new Error('Add a job title'); if (!TRADES[d.trade]) throw new Error('Pick a trade'); if (!d.city) throw new Error('Pick a location');
       const payMin = Number(d.payMin), payMax = Number(d.payMax); if (!(payMin > 0 && payMax >= payMin)) throw new Error('Pay range: max must be ≥ min');
-      const j = { id: uid('j'), employerId, postedBy, title: d.title.trim(), trade: d.trade, city: d.city, region: 'MT', ...CITIES[d.city], payMin, payMax, payUnit: d.payUnit || 'hour', type: d.type || 'Full-time', startDate: d.startDate || isoDate(14), requirements: (d.requirements || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 8), minConfirmedHours: Number(d.minConfirmedHours) || 0, description: (d.description || '').trim(), createdAt: new Date().toISOString(), status: 'open' };
+      const j = { id: uid('j'), employerId, postedBy, title: d.title.trim(), trade: d.trade, city: d.city, region: d.region || 'MT', country: d.country || '', lat: d.lat ?? null, lng: d.lng ?? null, payMin, payMax, payUnit: d.payUnit || 'hour', type: d.type || 'Full-time', startDate: d.startDate || isoDate(14), requirements: (d.requirements || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 8), minConfirmedHours: Number(d.minConfirmedHours) || 0, description: (d.description || '').trim(), createdAt: new Date().toISOString(), status: 'open' };
       this.db.jobs.push(j); return j;
     });
   }
@@ -669,8 +679,8 @@ class MockAdapter {
   listSeekers({ trade = 'all', near, radius = 0, minHours = 0, verifiedOnly = false, viewerId }) {
     return this._io(() => {
       if (!this.db.employerMembers.some((m) => m.userId === viewerId)) throw new Error('Seeker directory is for verified employers');
-      return this.db.seekers.filter((s) => s.open).map((s) => ({ ...s, worker: this._profile(this._p(s.workerId)), distance: near ? Math.round(miles(near, this._p(s.workerId))) : null }))
-        .filter((s) => (trade === 'all' || s.trades.includes(trade)) && (!radius || s.distance <= radius) && s.worker.stats.confirmedHours12m >= Number(minHours || 0) && (!verifiedOnly || s.worker.badge.verified))
+      return this.db.seekers.filter((s) => s.open).map((s) => ({ ...s, worker: this._profile(this._p(s.workerId)), distance: near && isFinite(miles(near, this._p(s.workerId))) ? Math.round(miles(near, this._p(s.workerId))) : null }))
+        .filter((s) => (trade === 'all' || s.trades.includes(trade)) && (!radius || nearEnough(near, s.worker, radius)) && s.worker.stats.confirmedHours12m >= Number(minHours || 0) && (!verifiedOnly || s.worker.badge.verified))
         .map((s) => ({ ...s, reachedOut: this.db.reachOuts.find((r) => r.workerId === s.workerId && r.senderId === viewerId) || null }))
         .sort((a, b) => (b.worker.badge.verified - a.worker.badge.verified) || (b.worker.stats.confirmedHours12m - a.worker.stats.confirmedHours12m));
     });
@@ -692,7 +702,7 @@ class MockAdapter {
    (public read) and 'passport-docs' (private); here `photos` holds storage paths. */
 const Row = {
   lite: (r) => r && ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, title: r.title, trade: r.trade, city: r.city, color: r.color, employerId: r.employer_id ?? null, badge: { verified: !!r.verified, identity: !!r.identity_verified } }),
-  profile: (r) => ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, trade: r.trade, title: r.title, city: r.city, region: r.region, lat: r.lat, lng: r.lng, color: r.color, bio: r.bio, passions: r.passions || [], identityVerified: r.identity_verified, employerId: r.employer_id, joinedAt: r.created_at, onboardedAt: r.onboarded_at ?? null,
+  profile: (r) => ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, trade: r.trade, title: r.title, city: r.city, region: r.region, country: r.country || '', lat: r.lat, lng: r.lng, color: r.color, bio: r.bio, passions: r.passions || [], identityVerified: r.identity_verified, employerId: r.employer_id, joinedAt: r.created_at, onboardedAt: r.onboarded_at ?? null,
     stats: r.stats && { confirmedHours12m: Number(r.stats.confirmed_hours_12m), confirmedHoursTotal: Number(r.stats.confirmed_hours_total), loggedHours: Number(r.stats.logged_hours), reportedHours: Number(r.stats.reported_hours), pendingHours: Number(r.stats.pending_hours), foremen12m: r.stats.foremen_12m, activeCreds: r.stats.active_creds, emailConfirmed: !!r.stats.email_confirmed, accountSignedEntries: Number(r.stats.account_signed_entries || 0) } }),
   /** v_post_cards row → domain post (fixes v2 gap: Crew mapper). */
   post: (r, likedIds = new Set(), reportedIds = new Set()) => ({ id: r.id, authorId: r.author_id, category: r.category, tags: r.tags || [], body: r.body, photos: (r.photo_paths || []).map((path) => ({ type: 'upload', src: `${CONFIG.supabaseUrl}/storage/v1/object/public/post-photos/${path}` })), trade: r.trade, city: r.city, region: r.region, lat: r.lat, lng: r.lng, crewId: r.crew_id, hourEntryId: r.hour_entry_id, createdAt: r.created_at, hidden: r.hidden,
@@ -705,7 +715,7 @@ const Row = {
   engagement: (r) => ({ id: r.id, workerId: r.worker_id, employerName: r.employer_name, employerId: r.employer_id, role: r.role, city: r.city, region: r.region, startedOn: r.started_on, endedOn: r.ended_on, priorReportedHours: Number(r.prior_reported_hours) }),
   credential: (r) => ({ id: r.id, workerId: r.worker_id, name: r.name, kind: r.kind, issuer: r.issuer, number: r.number, region: r.region, issuedOn: r.issued_on, expiresOn: r.expires_on, fileName: r.document_path?.split('/').pop() || null, documentPath: r.document_path || null, reminderDays: r.reminder_days, createdAt: r.created_at }),
   grant: (r) => ({ id: r.id, workerId: r.worker_id, token: r.token, label: r.label, fields: r.fields, expiresAt: r.expires_at, revokedAt: r.revoked_at, viewCount: r.view_count, lastViewedAt: r.last_viewed_at, createdAt: r.created_at, purpose: r.purpose }),
-  job: (r) => ({ id: r.id, employerId: r.employer_id, postedBy: r.posted_by, title: r.title, trade: r.trade, city: r.city, region: r.region, lat: r.lat, lng: r.lng, payMin: Number(r.pay_min), payMax: Number(r.pay_max), payUnit: r.pay_unit, type: r.job_type, startDate: r.start_date, requirements: r.requirements || [], minConfirmedHours: r.min_confirmed_hours, description: r.description, createdAt: r.created_at, status: r.status, employer: r.employer && { id: r.employer.id, name: r.employer.name, verified: r.employer.verified, color: r.employer.color, city: r.employer.city }, applicantCount: r.applicants?.[0]?.count ?? 0 }),
+  job: (r) => ({ id: r.id, employerId: r.employer_id, postedBy: r.posted_by, title: r.title, trade: r.trade, city: r.city, region: r.region, country: r.country || '', lat: r.lat, lng: r.lng, payMin: Number(r.pay_min), payMax: Number(r.pay_max), payUnit: r.pay_unit, type: r.job_type, startDate: r.start_date, requirements: r.requirements || [], minConfirmedHours: r.min_confirmed_hours, description: r.description, createdAt: r.created_at, status: r.status, employer: r.employer && { id: r.employer.id, name: r.employer.name, verified: r.employer.verified, color: r.employer.color, city: r.employer.city }, applicantCount: r.applicants?.[0]?.count ?? 0 }),
   seeker: (r) => ({ workerId: r.worker_id, open: r.open, availableFrom: r.available_from, trades: r.trades, travelRadiusMi: r.travel_radius_mi, note: r.note, updatedAt: r.updated_at }),
 };
 class SupabaseAdapter {
@@ -720,14 +730,13 @@ class SupabaseAdapter {
   async sendMagicLink(email) { const { error } = await this.sb.auth.signInWithOtp({ email, options: { emailRedirectTo: this._redirect(), shouldCreateUser: false } }); if (error) throw error; }
   async signOut() { await this.sb.auth.signOut(); }
   async completeOnboarding(userId, d, { finish = true } = {}) {
-    const c = CITIES[d.city] || {};
-    const row = { display_name: d.displayName, kind: d.kind, title: d.title || null, trade: d.kind === 'worker' ? d.trade || null : null, city: d.city, region: 'MT', lat: c.lat ?? null, lng: c.lng ?? null, bio: d.bio || null,
+    const row = { display_name: d.displayName, kind: d.kind, title: d.title || null, trade: d.kind === 'worker' ? d.trade || null : null, city: d.city, region: d.region, country: d.country || null, lat: d.lat ?? null, lng: d.lng ?? null, bio: d.bio || null,
       passions: String(d.passions || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8) };
     if (finish) row.onboarded_at = new Date().toISOString();
     await this._q(this.sb.from('profiles').update(row).eq('id', userId));
     if (finish && d.phone) await this._q(this.sb.from('profile_contacts').update({ phone: d.phone }).eq('user_id', userId));
   }
-  async createCompany({ name, city }) { const c = CITIES[city] || {}; return this._q(this.sb.rpc('create_company', { p_name: name, p_city: city || null, p_lat: c.lat ?? null, p_lng: c.lng ?? null })); }
+  async createCompany({ name, city, region, country, lat, lng }) { return this._q(this.sb.rpc('create_company', { p_name: name, p_city: city || null, p_lat: lat ?? null, p_lng: lng ?? null, p_region: region || null, p_country: country || null })); }
   async joinCompany(code) { const row = await this._q(this.sb.rpc('join_company', { p_code: code })); if (!row) throw new Error('That company code isn’t valid'); return row; }
   async getCompanyCode(employerId) { const r = await this._q(this.sb.from('employer_invites').select('code').eq('employer_id', employerId).maybeSingle()); return r?.code || null; }
   async docUrl(path) { const { data, error } = await this.sb.storage.from('passport-docs').createSignedUrl(path, 300); if (error) throw error; return data.signedUrl; }
@@ -758,9 +767,10 @@ class SupabaseAdapter {
     } else row = await this._q(this.sb.from('v_public_profiles').select(PUBLIC_PROFILE).eq('id', id).single());
     const p = Row.profile(row);
     const [followers, following] = await Promise.all([this.sb.from('follows').select('*', { count: 'exact', head: true }).eq('target_type', 'user').eq('target_user', id), this.sb.from('follows').select('*', { count: 'exact', head: true }).eq('follower_id', id)]);
-    return { ...p, badge: p.stats ? Domain.badge(p, p.stats) : { verified: !!row.verified, criteria: [] }, followers: followers.count, following: following.count, crews: (await this._q(this.sb.from('crew_members').select('crew:crews(*)').eq('user_id', id))).map((x) => x.crew) };
+    return { ...p, badge: p.stats ? Domain.badge(p, p.stats) : { verified: !!row.verified, criteria: [] }, followers: followers.count, following: following.count, crews: (await this._q(this.sb.from('crew_members').select('crew:crews(*)').eq('user_id', id))).map((x) => x.crew).filter(Boolean).sort(byOrder) };
   }
   async listEmployers() { return this._q(this.sb.from('employers').select('*')); }
+  async suggestPlaces(q) { const rows = await this._q(this.sb.rpc('suggest_places', { p_q: q, p_limit: 8 })); return rows.map((r) => ({ city: r.city, region: r.region || '', country: r.country || '', lat: r.lat, lng: r.lng })); }
   async listCrews() { return (await this._q(this.sb.from('crews').select('*, members:crew_members(count)').order('sort_order').order('name'))).map((c) => ({ ...c, memberCount: c.members?.[0]?.count ?? 0 })); }
   async getCrew(id, viewerId) {
     const c = await this._q(this.sb.from('crews').select('*, members:crew_members(count)').eq('id', id).single());
@@ -775,9 +785,8 @@ class SupabaseAdapter {
   async joinCrew(crewId, userId) { const { error } = await this.sb.from('crew_members').insert({ crew_id: crewId, user_id: userId }); if (error && error.code !== '23505') throw error; }
   async leaveCrew(crewId, userId) { await this._q(this.sb.from('crew_members').delete().eq('crew_id', crewId).eq('user_id', userId)); }
   async updateProfile(userId, d) {
-    const c = CITIES[d.city];
     const row = { display_name: d.displayName, title: d.title || null, bio: d.bio || null };
-    if (c) Object.assign(row, { city: d.city, region: 'MT', lat: c.lat, lng: c.lng });
+    if (d.city) Object.assign(row, { city: d.city, region: d.region, country: d.country || null, lat: d.lat ?? null, lng: d.lng ?? null });
     if (d.kind === 'worker') Object.assign(row, { trade: d.trade || null, passions: String(d.passions || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8) });
     await this._q(this.sb.from('profiles').update(row).eq('id', userId));
   }
@@ -823,15 +832,15 @@ class SupabaseAdapter {
   async createShareGrant(workerId, { label, fields, expiresInDays, purpose = 'manual' }) { return Row.grant(await this._q(this.sb.from('share_grants').insert({ worker_id: workerId, label, fields, purpose, expires_at: expiresInDays ? new Date(Date.now() + expiresInDays * DAY).toISOString() : null }).select().single())); }
   async revokeShareGrant(id) { return Row.grant(await this._q(this.sb.from('share_grants').update({ revoked_at: new Date().toISOString() }).eq('id', id).select().single())); }
   async getSharedPassport(tok) { return this._q(this.sb.rpc('get_shared_passport', { p_token: tok })); }  // anon
-  async listJobs(f = {}) { let q = this.sb.from('jobs').select('*, employer:employers(id, name, verified, color, city), applicants:job_applications(count)').order('created_at', { ascending: false }); if (f.employerId) q = q.eq('employer_id', f.employerId); else q = q.eq('status', 'open'); if (f.trade && f.trade !== 'all') q = q.eq('trade', f.trade); if (f.minPay) q = q.gte('pay_max', f.minPay); if (f.q) q = q.ilike('title', `%${f.q}%`); let rows = (await this._q(q)).map(Row.job); if (f.near && f.radius) rows = rows.filter((j) => miles(f.near, j) <= f.radius); return rows; }
+  async listJobs(f = {}) { let q = this.sb.from('jobs').select('*, employer:employers(id, name, verified, color, city), applicants:job_applications(count)').order('created_at', { ascending: false }); if (f.employerId) q = q.eq('employer_id', f.employerId); else q = q.eq('status', 'open'); if (f.trade && f.trade !== 'all') q = q.eq('trade', f.trade); if (f.minPay) q = q.gte('pay_max', f.minPay); if (f.q) q = q.ilike('title', `%${f.q}%`); let rows = (await this._q(q)).map(Row.job); if (f.near && f.radius) rows = rows.filter((j) => nearEnough(f.near, j, f.radius)); return rows; }
   async getJob(id) { return Row.job(await this._q(this.sb.from('jobs').select('*, employer:employers(id, name, verified, color, city)').eq('id', id).single())); }
-  async createJob(employerId, postedBy, d) { return Row.job(await this._q(this.sb.from('jobs').insert({ employer_id: employerId, posted_by: postedBy, title: d.title, trade: d.trade, city: d.city, lat: CITIES[d.city]?.lat, lng: CITIES[d.city]?.lng, pay_min: d.payMin, pay_max: d.payMax, pay_unit: d.payUnit, job_type: d.type, start_date: d.startDate, requirements: (d.requirements || '').split(',').map((s) => s.trim()).filter(Boolean), min_confirmed_hours: Number(d.minConfirmedHours) || 0, description: d.description }).select().single())); }
+  async createJob(employerId, postedBy, d) { return Row.job(await this._q(this.sb.from('jobs').insert({ employer_id: employerId, posted_by: postedBy, title: d.title, trade: d.trade, city: d.city, region: d.region || 'MT', country: d.country || null, lat: d.lat ?? null, lng: d.lng ?? null, pay_min: d.payMin, pay_max: d.payMax, pay_unit: d.payUnit, job_type: d.type, start_date: d.startDate, requirements: (d.requirements || '').split(',').map((s) => s.trim()).filter(Boolean), min_confirmed_hours: Number(d.minConfirmedHours) || 0, description: d.description }).select().single())); }
   async closeJob(jobId) { const j = await this.getJob(jobId); return Row.job(await this._q(this.sb.from('jobs').update({ status: j.status === 'open' ? 'closed' : 'open' }).eq('id', jobId).select().single())); }
   async listApplications({ workerId, jobId }) { let q = this.sb.from('job_applications').select('*, worker:profiles(id, kind, display_name, handle, title, trade, city, color, identity_verified), job:jobs(*), grant:share_grants(token, revoked_at, fields)'); if (workerId) q = q.eq('worker_id', workerId); if (jobId) q = q.eq('job_id', jobId); return (await this._addBadges(await this._q(q), ['worker'])).map((a) => ({ id: a.id, jobId: a.job_id, workerId: a.worker_id, shareGrantId: a.share_grant_id, note: a.note, status: a.status, createdAt: a.created_at, worker: Row.lite(a.worker), job: Row.job(a.job), grant: a.grant && { token: a.grant.token, revokedAt: a.grant.revoked_at, fields: a.grant.fields } })); }
   async applyWithPassport(workerId, jobId, { note, fields }) { return this._q(this.sb.rpc('apply_with_passport', { p_job: jobId, p_fields: fields, p_note: note ?? null })); }
   async getSeeker(workerId) { const r = await this._q(this.sb.from('seeker_profiles').select('*').eq('worker_id', workerId).maybeSingle()); return r ? Row.seeker(r) : { workerId, open: false, availableFrom: isoDate(0), trades: [], travelRadiusMi: 50, note: '' }; }
   async upsertSeeker(workerId, d) { return Row.seeker(await this._q(this.sb.from('seeker_profiles').upsert({ worker_id: workerId, open: d.open, available_from: d.availableFrom, trades: d.trades, travel_radius_mi: d.travelRadiusMi, note: d.note }, { onConflict: 'worker_id' }).select().single())); }
-  async listSeekers({ trade = 'all', near, radius = 0, minHours = 0, verifiedOnly = false }) { const rows = await this._q(this.sb.rpc('search_seekers', { p_trade: trade === 'all' ? null : trade, p_lat: near?.lat ?? null, p_lng: near?.lng ?? null, p_radius_mi: radius || null, p_min_hours: Number(minHours) || 0, p_verified_only: verifiedOnly })); return rows.map((r) => { const p = Row.profile(r.profile); return { ...Row.seeker(r), distance: r.distance_mi, reachedOut: r.reached_out_at ? { status: r.reach_out_status, createdAt: r.reached_out_at } : null, worker: { ...p, badge: { verified: !!r.profile?.verified, criteria: [] } } }; }); }
+  async listSeekers({ trade = 'all', near, radius = 0, minHours = 0, verifiedOnly = false }) { const rows = await this._q(this.sb.rpc('search_seekers', { p_trade: trade === 'all' ? null : trade, p_lat: near?.lat ?? null, p_lng: near?.lng ?? null, p_radius_mi: radius || null, p_min_hours: Number(minHours) || 0, p_verified_only: verifiedOnly, p_city: near?.city ?? null, p_region: near?.region ?? null })); return rows.map((r) => { const p = Row.profile(r.profile); return { ...Row.seeker(r), distance: r.distance_mi, reachedOut: r.reached_out_at ? { status: r.reach_out_status, createdAt: r.reached_out_at } : null, worker: { ...p, badge: { verified: !!r.profile?.verified, criteria: [] } } }; }); }
   async reachOut(employerId, senderId, workerId, { message, jobId }) { return this._q(this.sb.from('reach_outs').insert({ employer_id: employerId, sender_id: senderId, worker_id: workerId, job_id: jobId || null, message }).select().single()); }
   async listReachOuts({ workerId, employerId }) { let q = this.sb.from('reach_outs').select('*, employer:employers(*), sender:profiles!reach_outs_sender_id_fkey(id, kind, display_name, handle, title, color, identity_verified), worker:profiles!reach_outs_worker_id_fkey(id, kind, display_name, handle, title, trade, city, color, identity_verified), job:jobs(id, title)').order('created_at', { ascending: false }); if (workerId) q = q.eq('worker_id', workerId); if (employerId) q = q.eq('employer_id', employerId); return (await this._addBadges(await this._q(q), ['sender', 'worker'])).map((r) => ({ id: r.id, employerId: r.employer_id, senderId: r.sender_id, workerId: r.worker_id, jobId: r.job_id, message: r.message, status: r.status, createdAt: r.created_at, employer: r.employer, sender: Row.lite(r.sender), worker: Row.lite(r.worker), job: r.job })); }
   async respondReachOut(id, workerId, status) { return this._q(this.sb.from('reach_outs').update({ status }).eq('id', id).eq('worker_id', workerId).select().single()); }
@@ -848,7 +857,7 @@ async function createAdapter() {
   }
   return new MockAdapter({ latency: CONFIG.mockLatencyMs, storageKey: CONFIG.storageKey });
 }
-const API_METHODS = ['listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'updateProfile', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
+const API_METHODS = ['listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'updateProfile', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
   'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
   'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'signOut', 'completeOnboarding', 'createCompany', 'joinCompany', 'getCompanyCode', 'docUrl'];
@@ -908,7 +917,7 @@ const S = {
   pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {},
   jobTab: { worker: 'listings', employer: 'seekers' }, jobF: { trade: 'all', radius: 0, q: '', minPay: '' }, seekF: { trade: 'all', radius: 150, minHours: 0, verifiedOnly: false },
   session: null, authTab: 'signin', authMsg: null, companyCode: null,
-  confirm: null, confirmDispute: false, shared: null, compose: { photo: null, crewId: null }, crewPage: null, crewPosts: null, sheet: null, lastLink: null, installEvt: null,
+  confirm: null, confirmDispute: false, shared: null, compose: { photo: null, crewId: null }, placeKnown: [], crewPage: null, crewPosts: null, sheet: null, lastLink: null, installEvt: null,
 };
 const meId = () => (LIVE ? S.session?.user?.id || null : ACCOUNTS[S.role]);
 const isEmployer = () => (LIVE ? S.me?.kind === 'employer' : S.role === 'employer');
@@ -937,6 +946,15 @@ function qr(text, label = 'QR code for this link', cls = 'share-qr') {
 }
 const inCrew = (id) => (S.me?.crews || []).some((c) => c?.id === id);
 const joinBtn = (id) => `<button class="follow" type="button" data-action="crew-join" data-id="${esc(id)}" aria-pressed="${inCrew(id)}">${inCrew(id) ? 'Joined' : 'Join'}</button>`;
+const byOrder = (a, b) => (a.sort_order ?? a.sortOrder ?? 1e6) - (b.sort_order ?? b.sortOrder ?? 1e6) || String(a.name).localeCompare(String(b.name));
+/** Town / state / country inputs with typeahead. Type "Boise, ID" or pick a suggestion; anything else works too. */
+function placeFields(p, pre, { required = true } = {}) {
+  const lbl = (id) => `${pre}-${id}`;
+  return `<div class="field"><label for="${lbl('c')}">Home town</label><input id="${lbl('c')}" name="city" class="input" list="place-list" data-place="${pre}" value="${esc(p.city || '')}" placeholder="Start typing your town" autocomplete="off" autocapitalize="words" maxlength="80" ${required ? 'required' : ''}></div>
+    <div class="g2"><div class="field"><label for="${lbl('r')}">State / province</label><input id="${lbl('r')}" name="region" class="input" value="${esc(p.region || '')}" placeholder="MT" autocomplete="off" maxlength="40"></div>
+      <div class="field"><label for="${lbl('k')}">Country (optional)</label><input id="${lbl('k')}" name="country" class="input" value="${esc(p.country && p.country !== 'US' ? p.country : '')}" placeholder="US" autocomplete="off" maxlength="56"></div></div>
+    <datalist id="place-list">${placeMatches(p.city || '', S.placeKnown, 6).map((m) => `<option value="${esc(placeLabel(m))}"></option>`).join('')}</datalist>`;
+}
 const crewKind = (c) => (c.kind === 'passion' ? 'Passion crew' : esc(TRADES[c.trade] || 'Trade crew'));
 
 // 10. chrome --------------------------------------------------------------------------
@@ -1138,10 +1156,10 @@ function viewMe() {
 
 // 14. Jobs ----------------------------------------------------------------------------
 function jobCard(j, { applied, fit, employerView } = {}) {
-  const d = S.me ? Math.round(miles(S.me, j)) : null;
+  const d = S.me && isFinite(miles(S.me, j)) ? Math.round(miles(S.me, j)) : null;
   return `<article class="card" aria-label="${esc(j.title)} at ${esc(j.employer?.name)}">
     <div class="job-h">${logoSq(j.employer)}<div class="grow"><a href="#/job/${esc(j.id)}" class="name" style="font-size:15.5px">${esc(j.title)}</a><div class="sm">${esc(j.employer?.name)}${j.employer?.verified ? ' <span class="pill ok" style="font-size:10px">Verified</span>' : ''}</div>
-      <div class="xs muted">${icon('i-pin')} ${esc(j.city)}, ${esc(j.region)}${d != null && d > 1 && !employerView ? ` · ${d} mi` : ''} · ${ago(j.createdAt)}</div></div>${j.status === 'closed' ? '<span class="pill">Closed</span>' : ''}</div>
+      <div class="xs muted">${icon('i-pin')} ${esc(j.city)}, ${esc(j.region)}${j.country && j.country !== 'US' ? `, ${esc(j.country)}` : ''}${d != null && d > 1 && !employerView ? ` · ${d} mi` : ''} · ${ago(j.createdAt)}</div></div>${j.status === 'closed' ? '<span class="pill">Closed</span>' : ''}</div>
     <div class="row wrap" style="margin-top:10px;gap:6px"><span class="pill gold">${pay(j)}</span><span class="pill">${esc(j.type)}</span><span class="pill">${esc(TRADES[j.trade])}</span><span class="pill">Starts ${fmtDate(j.startDate, { month: 'short', day: 'numeric' })}</span></div>
     ${fit?.length ? `<div class="row wrap" style="margin-top:8px;gap:6px">${fit.map((f) => `<span class="pill ${f.met === true ? 'ok' : f.met === false ? 'warn' : ''}">${f.met === true ? '✓' : f.met === false ? '!' : '·'} ${esc(f.label)}</span>`).join('')}</div>` : `<div class="xs muted" style="margin-top:8px">${(j.requirements || []).map(esc).join(' · ')}</div>`}
     ${employerView ? `<div class="row between" style="margin-top:12px"><button class="btn small" type="button" data-action="toggle-apps" data-id="${esc(j.id)}" aria-expanded="${!!S.jobApps[j.id]}">${j.applicantCount} applicant${j.applicantCount === 1 ? '' : 's'} ${S.jobApps[j.id] ? '▴' : '▾'}</button><button class="btn small ghost" type="button" data-action="close-job" data-id="${esc(j.id)}">${j.status === 'open' ? 'Close listing' : 'Reopen'}</button></div>
@@ -1155,7 +1173,7 @@ function viewJobsWorker() {
   const tab = S.jobTab.worker, f = S.jobF, applied = new Set((S.apps || []).map((a) => a.jobId)), sk = S.seeker;
   const otw = `<section class="card" style="padding:12px;${sk?.open ? 'border-color:var(--ok-b);background:linear-gradient(0deg,var(--ok-bg),var(--card))' : ''}"><div class="row between"><div class="grow"><div class="row"><span class="name">Open to work</span>${sk?.open ? '<span class="pill ok">On</span>' : '<span class="pill">Off</span>'}</div><div class="xs muted">${sk?.open ? `Available ${daysUntil(sk.availableFrom) <= 0 ? 'now' : fmtDate(sk.availableFrom, { month: 'short', day: 'numeric' })} · ${sk.trades.map((t) => esc(TRADES[t])).join(', ')} · up to ${sk.travelRadiusMi} mi` : 'Let verified employers find you and reach out.'}</div></div><button class="btn small ${sk?.open ? '' : 'gold'}" type="button" data-action="open-sheet" data-sheet="open-to-work">${sk?.open ? 'Edit' : 'Turn on'}</button></div></section>`;
   const filters = `<div class="stack" style="gap:8px;margin-top:12px"><label class="row card" style="padding:0 12px;height:44px;gap:8px">${icon('i-search')}<span class="sr-only">Search jobs</span><input class="grow" style="border:0;background:transparent;height:40px;font-size:16px;outline:none" data-action="job-filter" data-key="q" value="${esc(f.q)}" placeholder="Search jobs" type="search"></label>
-    <div class="g2"><div class="field"><label for="jf-t" class="sr-only">Trade</label><select id="jf-t" class="input" data-action="job-filter" data-key="trade"><option value="all">All trades</option>${Object.entries(TRADES).map(([k, v]) => `<option value="${k}" ${f.trade === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+    <div class="g2"><div class="field"><label for="jf-t" class="sr-only">Trade</label><select id="jf-t" class="input" data-action="job-filter" data-key="trade"><option value="all">All trades</option>${tradeOptions(f.trade)}</select></div>
       <div class="field"><label for="jf-r" class="sr-only">Distance</label><select id="jf-r" class="input" data-action="job-filter" data-key="radius">${[[0, 'Any distance'], [25, 'Within 25 mi'], [60, 'Within 60 mi'], [150, 'Within 150 mi']].map(([v, l]) => `<option value="${v}" ${Number(f.radius) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div></div>`;
   const list = tab === 'listings' ? (!S.jobs ? skel() : S.jobs.length ? S.jobs.map((j) => jobCard(j, { applied: applied.has(j.id), fit: Domain.jobFit(j, fitCtx()) })).join('') : empty('No jobs match. Try a wider distance.'))
     : (S.apps || []).length ? S.apps.map((a) => `<div class="card"><div class="job-h">${logoSq(S.employers.find((e) => e.id === a.job.employerId))}<div class="grow"><a href="#/job/${esc(a.jobId)}" class="name">${esc(a.job.title)}</a><div class="xs muted">Applied ${ago(a.createdAt)} · Passport shared${a.grant?.revokedAt ? ' (revoked)' : ` · ${a.grant?.viewCount || 0} views`}</div></div><span class="pill ok">Applied</span></div></div>`).join('') : empty('You haven’t applied yet.');
@@ -1166,7 +1184,7 @@ function viewJobsEmployer() {
   const tab = S.jobTab.employer, f = S.seekF;
   const seg = `<div class="seg" role="group" aria-label="Employer view">${[['seekers', 'Seekers'], ['listings', 'My listings'], ['post', 'Post a job']].map(([k, l]) => `<button type="button" data-action="job-tab" data-tab="${k}" aria-pressed="${tab === k}">${l}</button>`).join('')}</div>`;
   if (tab === 'seekers') return `${seg}
-    <div class="stack" style="gap:8px;margin-top:12px"><div class="g2"><select class="input" data-action="seek-filter" data-key="trade" aria-label="Trade"><option value="all">All trades</option>${Object.entries(TRADES).map(([k, v]) => `<option value="${k}" ${f.trade === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+    <div class="stack" style="gap:8px;margin-top:12px"><div class="g2"><select class="input" data-action="seek-filter" data-key="trade" aria-label="Trade"><option value="all">All trades</option>${tradeOptions(f.trade)}</select>
       <select class="input" data-action="seek-filter" data-key="radius" aria-label="Distance from ${esc(S.me?.city)}">${[[0, 'Any distance'], [60, '≤ 60 mi'], [150, '≤ 150 mi'], [300, '≤ 300 mi']].map(([v, l]) => `<option value="${v}" ${Number(f.radius) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="g2"><select class="input" data-action="seek-filter" data-key="minHours" aria-label="Minimum confirmed hours">${[[0, 'Any confirmed hrs'], [40, '40+ confirmed hrs'], [80, '80+ confirmed hrs'], [120, '120+ confirmed hrs']].map(([v, l]) => `<option value="${v}" ${Number(f.minHours) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label class="row card" style="padding:0 12px;height:44px;justify-content:space-between"><span class="sm">Verified only</span><span class="switch"><input type="checkbox" data-action="seek-filter" data-key="verifiedOnly" ${f.verifiedOnly ? 'checked' : ''}><span class="tr"></span></span></label></div></div>
@@ -1175,7 +1193,9 @@ function viewJobsEmployer() {
   if (tab === 'listings') return `${seg}<div class="stack" style="margin-top:12px">${!S.myJobs ? skel() : S.myJobs.length ? S.myJobs.map((j) => jobCard(j, { employerView: true })).join('') : empty('No listings yet.')}</div>`;
   return `${seg}<form data-form="post-job" class="stack" style="margin-top:12px">
     <div class="field"><label for="pj-t">Job title</label><input id="pj-t" name="title" class="input" required maxlength="100" placeholder="e.g. Journeyman Electrician"></div>
-    <div class="g2"><div class="field"><label for="pj-tr">Trade</label><select id="pj-tr" name="trade" class="input">${Object.entries(TRADES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div><div class="field"><label for="pj-c">Location</label><select id="pj-c" name="city" class="input">${Object.keys(CITIES).map((c) => `<option ${c === S.me?.city ? 'selected' : ''}>${c}</option>`).join('')}</select></div></div>
+    <div class="g2"><div class="field"><label for="pj-tr">Trade</label><select id="pj-tr" name="trade" class="input">${tradeOptions('')}</select></div><div class="field"><label for="pj-c">Job town</label><input id="pj-c" name="city" class="input" list="place-list" data-place="pj" value="${esc(S.me?.city || '')}" placeholder="Start typing a town" autocomplete="off" autocapitalize="words" maxlength="80" required></div></div>
+    <div class="g2"><div class="field"><label for="pj-r2">State / province</label><input id="pj-r2" name="region" class="input" value="${esc(S.me?.region || '')}" placeholder="MT" autocomplete="off" maxlength="40"></div><div class="field"><label for="pj-k">Country (optional)</label><input id="pj-k" name="country" class="input" value="${esc(S.me?.country && S.me.country !== 'US' ? S.me.country : '')}" placeholder="US" autocomplete="off" maxlength="56"></div></div>
+    <datalist id="place-list">${placeMatches(S.me?.city || '', S.placeKnown, 6).map((m) => `<option value="${esc(placeLabel(m))}"></option>`).join('')}</datalist>
     <div class="g2"><div class="field"><label for="pj-min">Pay from ($/hr)</label><input id="pj-min" name="payMin" type="number" inputmode="decimal" min="1" class="input" required value="30"></div><div class="field"><label for="pj-max">Pay to ($/hr)</label><input id="pj-max" name="payMax" type="number" inputmode="decimal" min="1" class="input" required value="38"></div></div>
     <div class="g2"><div class="field"><label for="pj-ty">Type</label><select id="pj-ty" name="type" class="input">${['Full-time', 'Contract', 'Seasonal', 'Part-time'].map((t) => `<option>${t}</option>`).join('')}</select></div><div class="field"><label for="pj-s">Start date</label><input id="pj-s" name="startDate" type="date" class="input" value="${isoDate(14)}"></div></div>
     <div class="field"><label for="pj-r">Requirements (comma-separated)</label><input id="pj-r" name="requirements" class="input" placeholder="MT Journeyman License, OSHA 10"></div>
@@ -1277,7 +1297,6 @@ function viewAuth() {
 function viewOnboard() {
   const me = S.me; if (!me) return skel(1);
   const kind = me.kind, needCo = kind === 'employer' && !me.employerId;
-  const cities = Object.keys(CITIES).map((c) => `<option ${c === me.city ? 'selected' : ''}>${c}</option>`).join('');
   return `<div style="max-width:480px;margin:0 auto;padding-top:12px">
     <div class="kicker">Welcome to Kallus</div><h2 style="margin:6px 0 4px">Set up your profile</h2><p class="sm muted" style="margin:0 0 14px">Takes a minute. You can change it later.</p>
     <form data-form="onboard" class="stack">
@@ -1285,9 +1304,12 @@ function viewOnboard() {
         <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="worker" ${kind === 'worker' ? 'checked' : ''} class="sr-only" data-action="ob-kind"><b style="color:var(--ink)">🛠 Tradesperson</b></label>
         <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="employer" ${kind === 'employer' ? 'checked' : ''} class="sr-only" data-action="ob-kind"><b style="color:var(--ink)">🏗 Employer</b></label></div></fieldset>
       <div class="field"><label for="ob-n">Full name</label><input id="ob-n" name="displayName" class="input" value="${esc(me.displayName)}" required minlength="2" maxlength="80"></div>
-      <div class="ob-worker" ${kind === 'worker' ? '' : 'hidden'}><div class="field"><label for="ob-t">Trade</label><select id="ob-t" name="trade" class="input"><option value="">Pick your trade</option>${Object.entries(TRADES).map(([k, v]) => `<option value="${k}" ${me.trade === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
+      <div class="ob-worker" ${kind === 'worker' ? '' : 'hidden'}><div class="field"><label for="ob-t">Trade</label><select id="ob-t" name="trade" class="input">${tradeOptions(me.trade, 'Pick your trade')}</select></div></div>
       <div class="g2"><div class="field"><label for="ob-ti">Title</label><input id="ob-ti" name="title" class="input" maxlength="80" value="${esc(me.title || '')}" placeholder="${kind === 'worker' ? 'Journeyman Electrician' : 'Hiring Manager'}"></div>
-        <div class="field"><label for="ob-c">Home base</label><select id="ob-c" name="city" class="input" required>${cities}</select></div></div>
+        <div class="field"><label for="ob-c">Home town</label><input id="ob-c" name="city" class="input" list="place-list" data-place="ob" value="${esc(me.city || '')}" placeholder="Start typing your town" autocomplete="off" autocapitalize="words" maxlength="80" required></div></div>
+      <div class="g2"><div class="field"><label for="ob-r">State / province</label><input id="ob-r" name="region" class="input" value="${esc(me.region || '')}" placeholder="MT" autocomplete="off" maxlength="40"></div>
+        <div class="field"><label for="ob-k">Country (optional)</label><input id="ob-k" name="country" class="input" value="${esc(me.country && me.country !== 'US' ? me.country : '')}" placeholder="US" autocomplete="off" maxlength="56"></div></div>
+      <datalist id="place-list">${placeMatches(me.city || '', S.placeKnown, 6).map((m) => `<option value="${esc(placeLabel(m))}"></option>`).join('')}</datalist>
       <div class="ob-employer" ${kind === 'employer' ? '' : 'hidden'}>${needCo || kind !== 'employer' ? `<fieldset class="card" style="padding:12px;margin:0"><legend class="lbl">Your company</legend>
         <label class="check-row" style="border:0"><input type="radio" name="companyMode" value="create" checked> Create a new company</label>
         <div class="field"><label for="ob-co" class="sr-only">Company name</label><input id="ob-co" name="companyName" class="input" maxlength="120" placeholder="Company name"></div>
@@ -1320,13 +1342,12 @@ function renderSheet(sh) {
   }
   if (k === 'edit-profile') {
     const me = S.me || {}, worker = me.kind === 'worker';
-    const cities = Object.keys(CITIES).map((c) => `<option ${c === me.city ? 'selected' : ''}>${esc(c)}</option>`).join('');
     return `${sheetHead('Edit profile')}<form data-form="edit-profile" class="stack">
       <input type="hidden" name="kind" value="${esc(me.kind || '')}">
       <div class="field"><label for="ep-n">Full name</label><input id="ep-n" name="displayName" class="input" value="${esc(me.displayName || '')}" required minlength="2" maxlength="80" autocomplete="name"></div>
-      ${worker ? `<div class="field"><label for="ep-t">Trade</label><select id="ep-t" name="trade" class="input">${Object.entries(TRADES).map(([k2, v]) => `<option value="${k2}" ${me.trade === k2 ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>` : ''}
-      <div class="g2"><div class="field"><label for="ep-ti">Title</label><input id="ep-ti" name="title" class="input" maxlength="80" value="${esc(me.title || '')}" placeholder="${worker ? 'Journeyman Electrician' : 'Hiring Manager'}"></div>
-        <div class="field"><label for="ep-c">Home base</label><select id="ep-c" name="city" class="input">${me.city && !CITIES[me.city] ? `<option selected>${esc(me.city)}</option>` : ''}${cities}</select></div></div>
+      ${worker ? `<div class="field"><label for="ep-t">Trade</label><select id="ep-t" name="trade" class="input">${tradeOptions(me.trade)}</select></div>` : ''}
+      <div class="field"><label for="ep-ti">Title</label><input id="ep-ti" name="title" class="input" maxlength="80" value="${esc(me.title || '')}" placeholder="${worker ? 'Journeyman Electrician' : 'Hiring Manager'}"></div>
+      ${placeFields(me, 'ep')}
       <div class="field"><label for="ep-b">Short bio</label><textarea id="ep-b" name="bio" class="input" maxlength="400" placeholder="What you build, where you work">${esc(me.bio || '')}</textarea></div>
       ${worker ? `<div class="field"><label for="ep-p">Passions (comma-separated)</label><input id="ep-p" name="passions" class="input" maxlength="160" value="${esc((me.passions || []).join(', '))}" placeholder="elk hunting, fly fishing, diesel trucks"></div>` : ''}
       <button class="btn gold block" type="submit">Save changes</button></form>`;
@@ -1421,7 +1442,7 @@ const closeSheet = () => setState((s) => { s.sheet = null; });
 async function loadBase() {
   if (!meId()) { S.me = null; return; }
   const [me, follows, crews, employers] = await Promise.all([KallusAPI.getProfile(meId()), KallusAPI.listFollows(meId()), KallusAPI.listCrews(), KallusAPI.listEmployers()]);
-  Object.assign(S, { me, follows, crews, employers });
+  Object.assign(S, { me, follows, crews: [...crews].sort(byOrder), employers });
   S.reach = isEmployer() && !me.employerId ? [] : await KallusAPI.listReachOuts(isEmployer() ? { employerId: me.employerId } : { workerId: me.id });
   if (LIVE && isEmployer() && me.employerId && !S.companyCode) S.companyCode = await KallusAPI.getCompanyCode(me.employerId).catch(() => null);
 }
@@ -1584,6 +1605,7 @@ document.addEventListener('click', (e) => {
 document.getElementById('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); }); // backdrop tap
 document.getElementById('sheet').addEventListener('cancel', (e) => { e.preventDefault(); closeSheet(); });
 document.addEventListener('change', async (e) => {
+  if (e.target.dataset?.place) { splitPlaceInput(e.target); return; }
   const el = e.target, a = el.dataset?.action; if (!a) return;
   if (a === 'pick-photo' && el.files[0]) { const src = await run(() => readPhoto(el.files[0])); if (src) { S.compose.photo = { type: 'upload', src, alt: 'Uploaded photo' }; updateComposePreview(); } }
   else if (a === 'pick-evidence' && el.files[0]) { const src = await run(() => readPhoto(el.files[0], 800)); if (src) { evidencePhoto = { type: 'upload', src, alt: 'Jobsite photo' }; document.getElementById('lh-ph-l').textContent = `Photo added · ${el.files[0].name}`; } }
@@ -1592,7 +1614,22 @@ document.addEventListener('change', async (e) => {
   else if (a === 'job-filter' && el.dataset.key !== 'q') { S.jobF[el.dataset.key] = el.value; refresh({ base: false }); }
   else if (a === 'seek-filter') { S.seekF[el.dataset.key] = el.type === 'checkbox' ? el.checked : el.value; refresh({ base: false }); }
 });
+let placeTimer = null;
+function fillPlaceList(q, pre) {
+  const dl = document.getElementById('place-list'); if (!dl) return;
+  const paint = () => { dl.innerHTML = placeMatches(q, S.placeKnown, 8).map((m) => `<option value="${esc(placeLabel(m))}"></option>`).join(''); };
+  paint();
+  if (LIVE && q.trim().length >= 2) { clearTimeout(placeTimer); placeTimer = setTimeout(async () => { try { const rows = await KallusAPI.suggestPlaces(q.split(',')[0].trim()); S.placeKnown = [...rows, ...S.placeKnown].slice(0, 80); paint(); } catch { /* typeahead is a nicety */ } }, 200); }
+}
+// Picking "Boise, ID" (or typing it) splits into town + state (+ country) so the fields stay clean.
+function splitPlaceInput(el) {
+  const pre = el.dataset.place, v = el.value; if (!v.includes(',')) return;
+  const r = resolvePlace({ city: v }, S.placeKnown); if (r.error) return;
+  el.value = r.city; const q = (id) => document.getElementById(`${pre}-${id}`);
+  const reg = q('r') || q('r2'), cty = q('k'); if (reg) reg.value = r.region; if (cty) cty.value = r.country;
+}
 document.addEventListener('input', (e) => {
+  const pl = e.target.dataset?.place; if (pl) { if (e.inputType === 'insertReplacementText' || e.inputType == null) splitPlaceInput(e.target); fillPlaceList(e.target.value, pl); return; }
   const el = e.target; if (el.dataset?.action !== 'job-filter' || el.dataset.key !== 'q') return;
   S.jobF.q = el.value; clearTimeout(qTimer); qTimer = setTimeout(() => refresh({ base: false }), 250);
 });
@@ -1615,11 +1652,12 @@ const FORMS = {
   },
   onboard: async (fd) => {
     const d = Object.fromEntries(fd);
+    const pl = resolvePlace(d, S.placeKnown); if (pl.error) return toast(pl.error, true); Object.assign(d, pl);
     if (d.kind === 'worker' && !d.trade) return toast('Pick your trade', true);
     if (d.kind === 'employer' && !S.me.employerId && (d.companyMode === 'join' ? !d.joinCode?.trim() : !d.companyName?.trim())) return toast(d.companyMode === 'join' ? 'Enter your company code' : 'Enter your company name', true);
     const ok = await run(async () => {
       await KallusAPI.completeOnboarding(meId(), d, { finish: false });
-      if (d.kind === 'employer' && !S.me.employerId) { if (d.companyMode === 'join') await KallusAPI.joinCompany(d.joinCode.trim()); else await KallusAPI.createCompany({ name: d.companyName.trim(), city: d.city }); }
+      if (d.kind === 'employer' && !S.me.employerId) { if (d.companyMode === 'join') await KallusAPI.joinCompany(d.joinCode.trim()); else await KallusAPI.createCompany({ name: d.companyName.trim(), city: d.city, region: d.region, country: d.country, lat: d.lat, lng: d.lng }); }
       await KallusAPI.completeOnboarding(meId(), d, { finish: true });
     }, 'You’re all set. Welcome to Kallus!');
     if (ok) { S.me = null; go(takeNext() || '#/crew'); }
@@ -1628,6 +1666,7 @@ const FORMS = {
     const d = Object.fromEntries(fd);
     if (!String(d.displayName || '').trim()) return toast('Add your name', true);
     d.displayName = d.displayName.trim();
+    const pl = resolvePlace(d, S.placeKnown); if (pl.error) return toast(pl.error, true); Object.assign(d, pl);
     const ok = await run(() => KallusAPI.updateProfile(meId(), d), 'Profile saved');
     if (ok) { S.sheet = null; await refresh(); }
   },
@@ -1652,7 +1691,7 @@ const FORMS = {
   apply: async (fd, form) => { const r = await run(() => KallusAPI.applyWithPassport(meId(), form.dataset.id, { note: fd.get('note'), fields: fd.getAll('fields') }), 'Applied. Your Passport link was shared.'); if (r) { S.sheet = null; refresh(); } },
   'open-to-work': async (fd) => { const r = await run(() => KallusAPI.upsertSeeker(meId(), { open: fd.get('open') === 'on', availableFrom: fd.get('availableFrom'), trades: fd.getAll('trades'), travelRadiusMi: fd.get('travelRadiusMi'), note: fd.get('note') }), (s) => (s.open ? 'You’re open to work. Employers can find you.' : 'Hidden from employers')); if (r) { S.sheet = null; refresh(); } },
   'reach-out': async (fd, form) => { const r = await run(() => KallusAPI.reachOut(S.me.employerId, meId(), form.dataset.id, { message: fd.get('message'), jobId: fd.get('jobId') || null }), LIVE ? 'Message sent' : 'Message sent (demo)'); if (r) { S.sheet = null; refresh(); } },
-  'post-job': async (fd) => { const j = await run(() => KallusAPI.createJob(S.me.employerId, meId(), Object.fromEntries(fd)), 'Job posted'); if (j) { S.jobTab.employer = 'listings'; refresh(); } },
+  'post-job': async (fd) => { const d = Object.fromEntries(fd); const pl = resolvePlace(d, S.placeKnown); if (pl.error) return toast(pl.error, true); Object.assign(d, pl); const j = await run(() => KallusAPI.createJob(S.me.employerId, meId(), d), 'Job posted'); if (j) { S.jobTab.employer = 'listings'; refresh(); } },
   confirm: async (fd, form, sub) => { const r = await run(() => KallusAPI.respondToConfirm(S.params[0], { decision: sub?.value || 'confirm', name: fd.get('name'), note: fd.get('note') }), (x) => (x.state === 'confirmed' ? 'Hours confirmed. Thank you!' : 'Sent back to the worker')); if (r) { S.confirmDispute = false; refresh(); } },
 };
 document.addEventListener('submit', async (e) => {
