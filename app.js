@@ -64,6 +64,12 @@ const CREW_ICONS = {
   truck: '<path d="M2.5 17.5v-10h10.8v10"/><path d="M13.3 10.4h4.1l4.1 3.2v3.9h-8.2"/><circle cx="7" cy="18.2" r="2"/><circle cx="17.3" cy="18.2" r="2"/>',
   mountain: '<path d="M2 20.5 9 7.5l4 7 3-4.2 6 10.2z"/><path d="m7.4 10.4 1.6 1.8 1.6-1.2"/>',
   workbench: '<path d="M3 9.5h18v3H3z"/><path d="M5 12.5v8M19 12.5v8M5 16.5h14"/><path d="M9 9.5V5h3.2v4.5"/>',
+  pine: '<path d="m12 2.5-5 7h3l-4.5 6h4l-3 5h11l-3-5h4L14 9.5h3z"/><path d="M12 20.5v2"/>',
+  campfire: '<path d="M12 3c.6 2.4 3.6 3.8 3.6 7.1a3.6 3.6 0 0 1-7.2 0c0-1.4.6-2.3 1.4-3 .1 1.1.6 1.6 1.2 1.9-.2-2 .1-4.2 1-6z"/><path d="m4 20.5 16-4M4 16.5l16 4"/>',
+  drill: '<path d="M4 6.5h11a2 2 0 0 1 2 2v1a2 2 0 0 1-2 2H4z"/><path d="M17 9h4"/><path d="m8 11.5-1.2 7.5a1.3 1.3 0 0 0 1.3 1.5h2.4a1.3 1.3 0 0 0 1.3-1.2l.7-7.8"/><path d="M4 6.5v5"/>',
+  tape: '<rect x="3" y="5" width="14" height="14" rx="4"/><circle cx="10" cy="12" r="2.6"/><path d="M17 15.5h4.5v3H17"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>',
+  horseshoe: '<path d="M6.5 20.5 5 13a7 7 0 1 1 14 0l-1.5 7.5h-3l1.3-7.5a3.8 3.8 0 1 0-7.6 0L9.5 20.5z"/>',
 };
 const crewOf = (c) => (c && (S.crews || []).find((x) => x.id === c.id)) || c;
 const crewColor = (c) => (/^#[0-9a-f]{6}$/i.test(c?.color || '') ? c.color : '#c9a463');
@@ -74,6 +80,38 @@ function crewIcon(c, size = 'md') {
   const inner = glyph ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyph}</svg>` : `<span class="cglyph">${safeEmoji(c?.emoji)}</span>`;
   return `<span class="cicon ${size}" style="color:${col};background:${col}22;border-color:${col}55" aria-hidden="true">${inner}</span>`;
 }
+// User-created crews. Server rules live in reference/migrations/009_user_crews.sql; these mirror them for instant feedback.
+const CREW_PALETTE = ['#7c8cff', '#3fa7d6', '#9be7ff', '#2ec4b6', '#34a56f', '#a3e635', '#f2b705', '#e0b872', '#ff8a1f', '#e06c4f', '#ff6b6b', '#b23a48', '#9c6b3c', '#b08968', '#8e9aaf', '#c9a463'];
+const CREW_RESERVED = new Set('new edit create start delete admin api auth login logout signin signup settings kallus support help about crew crews me jobs job passport post posts p c u share confirm official staff moderator mod root system null undefined www app vibe company compose onboard invite join'.split(' '));
+const crewSlugify = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+const crewHref = (c) => `#/crews/${encodeURIComponent(c?.slug || c?.id || '')}`;
+const crewInvite = (c) => `${CONFIG.publicBase}/crews/${encodeURIComponent(c?.slug || c?.id || '')}`;
+const isSystemCrew = (c) => (c?.is_system ?? !c?.created_by);
+function crewTextBlocked(t) {
+  const norm = String(t || '').toLowerCase().replace(/[0134578@$!|*]/g, (ch) => ({ 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', $: 's', '!': 'i', '|': 'l', '*': 'u' })[ch]);
+  if (/(fuck|shit|cunt|nigger|nigga|faggot|fagot|bitch|whore|slut|retard|kike|chink|wetback|tranny|porn|pussy|motherf|asshole|dickhead|cocksuck|jizz|nazi|hitler|kkk|heilh)/.test(norm.replace(/[^a-z]/g, ''))) return true;
+  const bad = new Set(['ass', 'dick', 'dicks', 'cock', 'cocks', 'cum', 'tit', 'tits', 'fag', 'fags', 'rape', 'spic', 'coon', 'sex', 'anal', 'homo', 'dyke', 'gook', 'twat', 'wank', 'piss', 'hoe', 'hoes', 'nsfw', 'xxx']);
+  return norm.split(/[^a-z]+/).some((w) => bad.has(w));
+}
+/** Normalized crew fields from a form/draft. */
+const crewFields = (d) => {
+  const kind = d.kind === 'trade' ? 'trade' : 'passion';
+  return { name: String(d.name || '').replace(/\s+/g, ' ').trim(), description: String(d.description || '').trim() || null, kind, trade: kind === 'trade' ? d.trade || null : null,
+    region: String(d.region || '').trim() || null, icon: CREW_ICONS[d.icon] ? d.icon : 'hardhat', color: CREW_PALETTE.includes(String(d.color || '').toLowerCase()) ? String(d.color).toLowerCase() : '#c9a463' };
+};
+function crewInputError(d) {
+  const f = crewFields(d);
+  if (f.name.length < 2 || f.name.length > 40) return 'Crew names are 2 to 40 characters';
+  if ((f.description || '').length > 90) return 'Keep the tagline under 90 characters';
+  if ((f.region || '').length > 60) return 'Keep the home town under 60 characters';
+  if (f.kind === 'trade' && !TRADES[f.trade]) return 'Pick the trade for this crew';
+  if (crewTextBlocked(`${f.name} ${f.description || ''} ${f.region || ''}`)) return 'That wording isn’t allowed on Kallus. Try something else.';
+  return null;
+}
+/** Discovery order: the seeded lineup in its set order, then user crews by member count. */
+const sortCrews = (cs) => [...(cs || [])].sort((a, b) => (isSystemCrew(b) - isSystemCrew(a))
+  || (isSystemCrew(a) ? (a.sort_order ?? 1000) - (b.sort_order ?? 1000) : (b.memberCount || 0) - (a.memberCount || 0))
+  || (isSystemCrew(a) ? 0 : String(a.created_at || '').localeCompare(String(b.created_at || '')) || String(a.name).localeCompare(String(b.name))));
 /** The seeded crew lineup. Mirrors reference/migrations/006_crew_lineup.sql; the demo data uses it too. */
 const CREW_LINEUP = [
   {
@@ -360,7 +398,7 @@ function buildSeed() {
     { id: 'emp_tss', name: 'Treasure State Solar', ...city('Helena'), verified: true, color: '#4a401d', about: 'Residential & ag solar installs.' },
   ];
   const employerMembers = [{ employerId: 'emp_bridger', userId: 'u_tess', role: 'owner' }, { employerId: 'emp_timberworks', userId: 'u_ray', role: 'owner' }];
-  const crews = CREW_LINEUP.map((c) => ({ ...c, id: `cr_${c.slug}`, about: c.description }));
+  const crews = CREW_LINEUP.map((c) => ({ ...c, id: `cr_${c.slug}`, about: c.description, is_system: true, created_by: null }));
   const crewMembers = [['cr_live-wire', 'u_cody'], ['cr_live-wire', 'u_dakota'], ['cr_live-wire', 'u_ben'], ['cr_framed-up', 'u_jess'], ['cr_framed-up', 'u_luis'], ['cr_bugle-season', 'u_cody'], ['cr_bugle-season', 'u_marcus'], ['cr_hatch-chasers', 'u_hannah'], ['cr_hatch-chasers', 'u_cody'], ['cr_dually-life', 'u_marcus'], ['cr_dually-life', 'u_kyle'], ['cr_hot-beads', 'u_kyle'], ['cr_hot-beads', 'u_marcus'], ['cr_first-year-club', 'u_dakota'], ['cr_yellow-iron', 'u_marcus'], ['cr_pour-day', 'u_luis']].map(([crewId, userId]) => ({ crewId, userId }));
   const follows = [
     ['u_cody', 'user', 'u_jess'], ['u_cody', 'user', 'u_ben'], ['u_cody', 'user', 'u_hannah'], ['u_cody', 'trade', 'electrical'], ['u_cody', 'crew', 'cr_bugle-season'], ['u_cody', 'crew', 'cr_live-wire'],
@@ -520,10 +558,30 @@ class MockAdapter {
   follow(userId, targetType, targetId) { return this._io(() => { if (targetType === 'user' && targetId === userId) throw new Error("You can't follow yourself"); if (!this.db.follows.some((f) => f.followerId === userId && f.targetType === targetType && f.targetId === targetId)) this.db.follows.push({ followerId: userId, targetType, targetId, createdAt: new Date().toISOString() }); }); }
   unfollow(userId, targetType, targetId) { return this._io(() => { this.db.follows = this.db.follows.filter((f) => !(f.followerId === userId && f.targetType === targetType && f.targetId === targetId)); }); }
 
-  getCrew(id, viewerId) { return this._io(() => { const c = this.db.crews.find((x) => x.id === id); if (!c) throw new Error('Crew not found'); const ms = this.db.crewMembers.filter((m) => m.crewId === id); return { ...c, description: c.about, memberCount: ms.length, isMember: ms.some((m) => m.userId === viewerId), members: ms.slice(0, 24).map((m) => this._lite(m.userId)).filter(Boolean) }; }); }
+  getCrew(key, viewerId) { return this._io(() => { const c = this.db.crews.find((x) => x.id === key || x.slug === key); if (!c) throw new Error('Crew not found'); const id = c.id; const ms = this.db.crewMembers.filter((m) => m.crewId === id); return { ...c, description: c.description ?? c.about, owner: c.created_by ? this._lite(c.created_by) : null, memberCount: ms.length, isMember: ms.some((m) => m.userId === viewerId), members: ms.slice(0, 60).map((m) => this._lite(m.userId)).filter(Boolean) }; }); }
   listCrewPosts(crewId, viewerId) { return this._io(() => this.db.posts.filter((p) => p.crewId === crewId && !p.hidden && !this.db.reports.some((r) => r.postId === p.id && r.reporterId === viewerId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((p) => this._post(p, viewerId))); }
-  joinCrew(crewId, userId) { return this._io(() => { if (!this.db.crewMembers.some((m) => m.crewId === crewId && m.userId === userId)) this.db.crewMembers.push({ crewId, userId }); }); }
-  leaveCrew(crewId, userId) { return this._io(() => { this.db.crewMembers = this.db.crewMembers.filter((m) => !(m.crewId === crewId && m.userId === userId)); }); }
+  joinCrew(crewId, userId) { return this._io(() => { if ((this.db.crewBlocks || []).some((b) => b.crewId === crewId && b.userId === userId)) throw new Error('The crew owner removed you from this crew.'); if (!this.db.crewMembers.some((m) => m.crewId === crewId && m.userId === userId)) this.db.crewMembers.push({ crewId, userId }); }); }
+  leaveCrew(crewId, userId) { return this._io(() => { if (this.db.crews.some((c) => c.id === crewId && c.created_by === userId)) throw new Error('You own this crew. Delete the crew instead of leaving it.'); this.db.crewMembers = this.db.crewMembers.filter((m) => !(m.crewId === crewId && m.userId === userId)); }); }
+  _ownCrew(id, userId) { const c = this.db.crews.find((x) => x.id === id); if (!c || isSystemCrew(c) || c.created_by !== userId) throw new Error('Only the crew owner can do that'); return c; }
+  _crewCheck(f, selfId) { const err = crewInputError(f); if (err) throw new Error(err); if (this.db.crews.some((c) => c.id !== selfId && c.name.toLowerCase() === f.name.toLowerCase())) throw new Error('A crew with that name already exists'); }
+  createCrew(userId, d) { return this._io(() => {
+    const f = crewFields(d); this._crewCheck(f, null);
+    if (this.db.crews.filter((c) => c.created_by === userId && Date.now() - Date.parse(c.created_at) < 864e5).length >= 5) throw new Error('You can start up to 5 crews a day. Try again tomorrow.');
+    let base = crewSlugify(f.name); if (base.length < 2) base = 'crew'; if (CREW_RESERVED.has(base)) base += '-crew';
+    let slug = base, n = 1; while (this.db.crews.some((c) => c.slug === slug)) slug = `${base.slice(0, 36)}-${++n}`;
+    const c = { ...f, id: `cr_${slug}`, slug, about: f.description, created_by: userId, is_system: false, sort_order: 1000, created_at: new Date().toISOString() };
+    this.db.crews.push(c); this.db.crewMembers.push({ crewId: c.id, userId }); return c;
+  }); }
+  updateCrew(id, userId, d) { return this._io(() => { const c = this._ownCrew(id, userId); const f = crewFields(d); this._crewCheck(f, id); Object.assign(c, f, { about: f.description }); return c; }); }
+  deleteCrew(id, userId) { return this._io(() => {
+    this._ownCrew(id, userId); this.db.crews = this.db.crews.filter((c) => c.id !== id); this.db.crewMembers = this.db.crewMembers.filter((m) => m.crewId !== id);
+    this.db.follows = this.db.follows.filter((f) => !(f.targetType === 'crew' && f.targetId === id)); for (const p of this.db.posts) if (p.crewId === id) p.crewId = null;
+  }); }
+  removeCrewMember(crewId, ownerId, userId) { return this._io(() => {
+    this._ownCrew(crewId, ownerId); if (userId === ownerId) throw new Error('You can’t remove yourself from your own crew');
+    this.db.crewMembers = this.db.crewMembers.filter((m) => !(m.crewId === crewId && m.userId === userId)); (this.db.crewBlocks ||= []).push({ crewId, userId });
+  }); }
+  crewPreview(key) { return this._io(() => { const c = this.db.crews.find((x) => x.id === key || x.slug === key); return c ? { ...c, description: c.description ?? c.about, memberCount: this.db.crewMembers.filter((m) => m.crewId === c.id).length } : null; }); }
   updateProfile(userId, d) { return this._io(() => { const p = this._p(userId); if (!p) throw new Error('Profile not found'); Object.assign(p, { displayName: d.displayName, title: d.title || null, bio: d.bio || null, ...(p.kind === 'worker' ? { trade: d.trade || p.trade, passions: String(d.passions || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8) } : {}), ...(d.city ? { city: d.city, region: d.region || p.region, country: d.country || '', lat: d.lat ?? null, lng: d.lng ?? null } : {}) }); }); }
 
   // ---- crew ----
@@ -772,18 +830,29 @@ class SupabaseAdapter {
   async listEmployers() { return this._q(this.sb.from('employers').select('*')); }
   async suggestPlaces(q) { const rows = await this._q(this.sb.rpc('suggest_places', { p_q: q, p_limit: 8 })); return rows.map((r) => ({ city: r.city, region: r.region || '', country: r.country || '', lat: r.lat, lng: r.lng })); }
   async listCrews() { return (await this._q(this.sb.from('crews').select('*, members:crew_members(count)').order('sort_order').order('name'))).map((c) => ({ ...c, memberCount: c.members?.[0]?.count ?? 0 })); }
-  async getCrew(id, viewerId) {
-    const c = await this._q(this.sb.from('crews').select('*, members:crew_members(count)').eq('id', id).single());
-    const ms = await this._q(this.sb.from('crew_members').select('user_id, joined_at').eq('crew_id', id).order('joined_at', { ascending: false }).limit(24));
+  async getCrew(key, viewerId) {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(key));
+    const c = await this._q(this.sb.from('crews').select('*, members:crew_members(count)').eq(uuid ? 'id' : 'slug', uuid ? key : String(key).toLowerCase()).maybeSingle());
+    if (!c) throw new Error('Crew not found. It may have been deleted.');
+    const id = c.id;
+    const ms = await this._q(this.sb.from('crew_members').select('user_id, joined_at').eq('crew_id', id).order('joined_at', { ascending: false }).limit(60));
     const ids = ms.map((m) => m.user_id);
     const people = ids.length ? await this._q(this.sb.from('v_public_profiles').select(PUBLIC_PROFILE).in('id', ids)) : [];
     const by = new Map(people.map((r) => [r.id, Row.lite(r)]));
     const isMember = ids.includes(viewerId) || !!(await this._q(this.sb.from('crew_members').select('user_id').eq('crew_id', id).eq('user_id', viewerId).maybeSingle()));
-    return { ...c, memberCount: c.members?.[0]?.count ?? 0, isMember, members: ids.map((x) => by.get(x)).filter(Boolean) };
+    let owner = c.created_by ? by.get(c.created_by) || null : null;
+    if (c.created_by && !owner) { const r = await this._q(this.sb.from('v_public_profiles').select(PUBLIC_PROFILE).eq('id', c.created_by).maybeSingle()); owner = r ? Row.lite(r) : null; }
+    return { ...c, memberCount: c.members?.[0]?.count ?? 0, isMember, owner, members: ids.map((x) => by.get(x)).filter(Boolean) };
   }
   async listCrewPosts(crewId, viewerId) { const rows = await this._q(this.sb.from('v_post_cards').select('*').eq('crew_id', crewId).order('created_at', { ascending: false }).limit(50)); const [l, r] = await this._myPostFlags(rows.map((x) => x.id), viewerId); return rows.map((x) => Row.post(x, l, r)).filter((p) => !p.reportedByMe); }
   async joinCrew(crewId, userId) { const { error } = await this.sb.from('crew_members').insert({ crew_id: crewId, user_id: userId }); if (error && error.code !== '23505') throw error; }
   async leaveCrew(crewId, userId) { await this._q(this.sb.from('crew_members').delete().eq('crew_id', crewId).eq('user_id', userId)); }
+  // Owner, slug, system flag and limits are enforced by the crews_guard trigger + RLS (009_user_crews.sql).
+  async createCrew(userId, d) { return this._q(this.sb.from('crews').insert(crewFields(d)).select().single()); }
+  async updateCrew(id, userId, d) { const rows = await this._q(this.sb.from('crews').update(crewFields(d)).eq('id', id).select()); if (!rows.length) throw new Error('Only the crew owner can edit it'); return rows[0]; }
+  async deleteCrew(id) { const rows = await this._q(this.sb.from('crews').delete().eq('id', id).select('id')); if (!rows.length) throw new Error('Only the crew owner can delete it'); }
+  async removeCrewMember(crewId, ownerId, userId) { await this._q(this.sb.rpc('remove_crew_member', { p_crew: crewId, p_user: userId })); }
+  async crewPreview(key) { return this._q(this.sb.rpc('crew_invite_preview', { p_key: String(key) })); }
   async updateProfile(userId, d) {
     const row = { display_name: d.displayName, title: d.title || null, bio: d.bio || null };
     if (d.city) Object.assign(row, { city: d.city, region: d.region, country: d.country || null, lat: d.lat ?? null, lng: d.lng ?? null });
@@ -857,7 +926,7 @@ async function createAdapter() {
   }
   return new MockAdapter({ latency: CONFIG.mockLatencyMs, storageKey: CONFIG.storageKey });
 }
-const API_METHODS = ['listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'updateProfile', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
+const API_METHODS = ['listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
   'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
   'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'signOut', 'completeOnboarding', 'createCompany', 'joinCompany', 'getCompanyCode', 'docUrl'];
@@ -945,7 +1014,8 @@ function qr(text, label = 'QR code for this link', cls = 'share-qr') {
   return `<svg class="${cls}" viewBox="0 0 ${size} ${size}" role="img" aria-label="${esc(label)}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path fill="#111" d="${d}"/></svg>`;
 }
 const inCrew = (id) => (S.me?.crews || []).some((c) => c?.id === id);
-const joinBtn = (id) => `<button class="follow" type="button" data-action="crew-join" data-id="${esc(id)}" aria-pressed="${inCrew(id)}">${inCrew(id) ? 'Joined' : 'Join'}</button>`;
+const ownsCrew = (id) => { const c = (S.crews || []).find((x) => x.id === id) || (S.crewPage?.id === id ? S.crewPage : null); return !!(c && meId() && c.created_by === meId()); };
+const joinBtn = (id) => ownsCrew(id) ? '<span class="follow owner" title="You started this crew">Owner</span>' : `<button class="follow" type="button" data-action="crew-join" data-id="${esc(id)}" aria-pressed="${inCrew(id)}">${inCrew(id) ? 'Joined' : 'Join'}</button>`;
 const byOrder = (a, b) => (a.sort_order ?? a.sortOrder ?? 1e6) - (b.sort_order ?? b.sortOrder ?? 1e6) || String(a.name).localeCompare(String(b.name));
 /** Town / state / country inputs with typeahead. Type "Boise, ID" or pick a suggestion; anything else works too. */
 function placeFields(p, pre, { required = true } = {}) {
@@ -990,7 +1060,7 @@ function asideCrew() {
   const b = S.me?.badge;
   return `<div class="stack">
     ${!isEmployer() && b ? `<div class="card"><div class="row between"><h3>Your badge</h3>${b.verified ? '<span class="pill gold">Verified</span>' : `<span class="pill">${b.criteria.filter((c) => c.met).length}/${b.criteria.length}</span>`}</div><div class="muted xs" style="margin-top:6px">${b.verified ? 'Shows on every post and application.' : 'Finish the checklist in Passport to earn it.'}</div><a class="btn small block" style="margin-top:10px" href="#/passport">Open Passport</a></div>` : ''}
-    <div class="card"><h3 style="margin-bottom:8px">Crews</h3>${S.crews.map((c) => `<div class="row" style="padding:7px 0"><a class="row grow" style="gap:10px;color:inherit;text-decoration:none" href="#/crews/${esc(c.id)}">${crewIcon(c, 'sm')}<span class="grow"><span class="sm name" style="display:block">${esc(c.name)}</span><span class="xs muted">${crewKind(c)} · ${c.memberCount} member${c.memberCount === 1 ? '' : 's'}</span></span></a>${joinBtn(c.id)}</div>`).join('')}</div>
+    <div class="card"><div class="row between" style="margin-bottom:8px"><h3>Crews</h3><a class="xs start-link" href="#/crews/new">${icon('i-plus')} Start a crew</a></div>${S.crews.map((c) => `<div class="row" style="padding:7px 0"><a class="row grow" style="gap:10px;color:inherit;text-decoration:none" href="${crewHref(c)}">${crewIcon(c, 'sm')}<span class="grow"><span class="sm name" style="display:block">${esc(c.name)}</span><span class="xs muted">${crewKind(c)} · ${c.memberCount} member${c.memberCount === 1 ? '' : 's'}</span></span></a>${joinBtn(c.id)}</div>`).join('')}</div>
     <div class="card"><h3 style="margin-bottom:8px">Trades</h3><div class="row wrap">${Object.entries(TRADES).map(([k, v]) => `<button class="chip" type="button" data-action="follow" data-type="trade" data-id="${k}" aria-pressed="${isFollowing('trade', k)}">${esc(v)}</button>`).join('')}</div></div>
     <p class="xs muted" style="padding:0 4px">No ads. Real names. Report anything that isn’t right.</p></div>`;
 }
@@ -1005,7 +1075,7 @@ function postCard(p, full = false) {
       <button class="iconbtn" style="width:34px;height:34px;border:0;background:transparent" type="button" data-action="post-menu" data-id="${esc(p.id)}" aria-label="More options">${icon('i-more')}</button></div>
     ${photo ? `<a href="#/post/${esc(p.id)}" class="photo" aria-label="Open post">${photoHtml(photo)}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : ''}
     <div class="post-b">
-      <div class="row wrap" style="gap:6px"><span class="cat ${safeCat(p.category)}">${esc(CATEGORIES[p.category])}</span>${p.crew ? (() => { const c = crewOf(p.crew); return `<a class="pill crewpill" style="color:${crewColor(c)};border-color:${crewColor(c)}55" href="#/crews/${esc(c.id)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; })() : ''}</div>
+      <div class="row wrap" style="gap:6px"><span class="cat ${safeCat(p.category)}">${esc(CATEGORIES[p.category])}</span>${p.crew ? (() => { const c = crewOf(p.crew); return `<a class="pill crewpill" style="color:${crewColor(c)};border-color:${crewColor(c)}55" href="${crewHref(c)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; })() : ''}</div>
       ${p.body ? `<p>${esc(full || p.body.length < 220 ? p.body : p.body.slice(0, 200) + '…')}</p>` : ''}
       ${p.tags?.length ? `<div class="tags" style="margin-top:6px">${p.tags.map((t) => `<span class="tag">#${esc(t)}</span>`).join('')}</div>` : ''}
       ${p.hourEntry ? `<div class="backed">${icon('i-shield')}<span>Backed by <b>${fmtH(p.hourEntry.hours)} foreman-confirmed hrs</b>${p.hourEntry.confirmedByName ? ` · ${esc(p.hourEntry.confirmedByName)}` : ''}</span></div>` : ''}
@@ -1018,7 +1088,7 @@ function postCard(p, full = false) {
 function viewCrew() {
   const tabsH = `<div class="seg" role="group" aria-label="Feed">${[['following', 'Following'], ['trades', 'Trades'], ['nearby', 'Nearby']].map(([k, l]) => `<button type="button" data-action="feed-tab" data-tab="${k}" aria-pressed="${S.feedTab === k}">${l}</button>`).join('')}</div>`;
   const cats = `<div class="chips" style="margin-top:10px" role="group" aria-label="Category">${[['all', 'All'], ...Object.entries(CATEGORIES)].map(([k, l]) => `<button class="chip" type="button" data-action="feed-cat" data-cat="${k}" aria-pressed="${S.feedCat === k}">${esc(l)}</button>`).join('')}</div>`;
-  const discover = S.feedTab === 'following' ? `<div class="sec-h" style="margin-top:14px"><h3>Crews to join</h3></div><div class="discover">${S.crews.map((c) => `<div class="dcard" style="--cc:${crewColor(c)}"><a href="#/crews/${esc(c.id)}" class="dcard-link" aria-label="Open ${esc(c.name)}">${crewIcon(c, 'md')}<div class="sm name" style="line-height:1.2">${esc(c.name)}</div><div class="xs muted tagline">${esc(c.description || '')}</div><div class="xs muted">${crewKind(c)} · ${c.memberCount}</div></a>${joinBtn(c.id)}</div>`).join('')}</div>`
+  const discover = S.feedTab === 'following' ? `<div class="sec-h" style="margin-top:14px"><h3>Crews to join</h3><a class="xs start-link" href="#/crews/new">${icon('i-plus')} Start a crew</a></div><div class="discover"><a class="dcard dcard-new" href="#/crews/new" aria-label="Start your own crew"><span class="cicon md new-ic">${icon('i-plus')}</span><div class="sm name" style="line-height:1.2">Start a crew</div><div class="xs muted tagline">Your trade, your town, your thing. Invite your people with a link.</div><span class="btn small gold" style="justify-self:start">Start one</span></a>${S.crews.map((c) => `<div class="dcard" style="--cc:${crewColor(c)}"><a href="${crewHref(c)}" class="dcard-link" aria-label="Open ${esc(c.name)}">${crewIcon(c, 'md')}<div class="sm name" style="line-height:1.2">${esc(c.name)}</div><div class="xs muted tagline">${esc(c.description || '')}</div><div class="xs muted meta">${c.region ? esc(c.region) : crewKind(c)} · ${c.memberCount} ${c.memberCount === 1 ? 'member' : 'members'}</div></a>${joinBtn(c.id)}</div>`).join('')}</div>`
     : S.feedTab === 'trades' ? `<div class="chips" style="margin-top:10px">${Object.entries(TRADES).map(([k, v]) => `<button class="chip" type="button" data-action="follow" data-type="trade" data-id="${k}" aria-pressed="${isFollowing('trade', k) || S.me?.trade === k}" ${S.me?.trade === k ? 'disabled title="Your trade"' : ''}>${isFollowing('trade', k) || S.me?.trade === k ? '✓ ' : '+ '}${esc(v)}</button>`).join('')}</div>`
     : `<p class="xs muted" style="margin:10px 2px 0">${icon('i-pin')} Within ${CONFIG.nearbyMiles} mi of ${esc(S.me?.city || '')}</p>`;
   const vibeHead = `<div class="vibe-head" style="margin:2px 2px 12px"><h2 style="font-size:20px;margin:0">Vibe</h2><p class="xs muted" style="margin:2px 0 0">Work and passions from the trades.</p></div>`;
@@ -1035,18 +1105,62 @@ function viewPost() {
       <form data-form="comment" data-id="${esc(p.id)}" class="row" style="margin-top:12px"><label for="cm-in" class="sr-only">Add a comment</label><input id="cm-in" name="body" class="input grow" placeholder="Add a comment…" maxlength="1000" autocomplete="off" required><button class="iconbtn" type="submit" aria-label="Send comment" style="background:var(--gold);color:#16120a;border-color:var(--gold)">${icon('i-send')}</button></form>
     </section>`;
 }
+function crewPreviewCard(d) {
+  const f = crewFields(d);
+  return `<section class="card crew-hero crew-preview" style="--cc:${crewColor(f)}"><div class="xs muted lbl" style="margin-bottom:8px">Preview</div>
+    <div class="row" style="gap:14px;align-items:flex-start">${crewIcon(f, 'lg')}
+      <div class="grow" style="min-width:0"><h2 style="margin:0;font-size:21px;word-wrap:break-word">${esc(f.name || 'Your crew name')}</h2>
+      <div class="xs muted" style="margin-top:2px">${f.kind === 'trade' ? esc(TRADES[f.trade] || 'Trade crew') : 'Passion crew'}${f.region ? ` · ${esc(f.region)}` : ''} · 1 member</div>
+      <p class="sm crew-tagline" style="margin:8px 0 0">${esc(f.description || 'A short line about what this crew is about.')}</p></div></div></section>`;
+}
+function viewCrewForm(c) {
+  if (!S.crewDraft || S.crewDraft.id !== (c?.id || null)) S.crewDraft = c ? { id: c.id, name: c.name, description: c.description || '', kind: c.kind, trade: c.trade || S.me?.trade || 'electrical', region: c.region || '', icon: c.icon || 'hardhat', color: c.color || '#c9a463' }
+    : { id: null, name: '', description: '', kind: 'trade', trade: TRADES[S.me?.trade] ? S.me.trade : Object.keys(TRADES)[0], region: S.me?.city || '', icon: 'hardhat', color: '#ff8a1f' };
+  const d = S.crewDraft, f = crewFields(d);
+  return `<div class="vibe-head" style="margin:2px 2px 12px"><h2 style="font-size:20px;margin:0">${c ? 'Edit crew' : 'Start a crew'}</h2><p class="xs muted" style="margin:2px 0 0">${c ? 'Changes show everywhere right away. The invite link stays the same.' : 'Your own corner of Vibe. You run it, you invite people, they post to it.'}</p></div>
+  <div id="cf-preview">${crewPreviewCard(d)}</div>
+  <form data-form="crew-save" data-id="${esc(c?.id || '')}" class="card section stack crew-form" style="--cc:${crewColor(f)}" novalidate>
+    <div class="field"><label for="cf-name">Crew name <span class="xs muted cf-count" data-for="name">${f.name.length}/40</span></label><input id="cf-name" name="name" class="input" value="${esc(d.name)}" required minlength="2" maxlength="40" placeholder="Gallatin Valley Sparkies" autocomplete="off"></div>
+    <div class="field"><label for="cf-desc">Tagline <span class="xs muted cf-count" data-for="description">${(d.description || '').length}/90</span></label><input id="cf-desc" name="description" class="input" value="${esc(d.description)}" maxlength="90" placeholder="Wiring Bozeman one panel at a time." autocomplete="off"></div>
+    <fieldset class="cf-set"><legend class="lbl">Type</legend><div class="seg cf-kind">
+      <label><input type="radio" name="kind" value="trade" ${f.kind === 'trade' ? 'checked' : ''}><span>Trade crew</span></label>
+      <label><input type="radio" name="kind" value="passion" ${f.kind === 'passion' ? 'checked' : ''}><span>Passion crew</span></label></div></fieldset>
+    <div class="g2"><div class="field" id="cf-trade-wrap" ${f.kind === 'trade' ? '' : 'hidden'}><label for="cf-trade">Trade</label><select id="cf-trade" name="trade" class="input">${typeof tradeOptions === 'function' ? tradeOptions(d.trade) : Object.entries(TRADES).map(([k, v]) => `<option value="${k}" ${d.trade === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+      <div class="field"><label for="cf-region">Home town <span class="xs muted">optional</span></label><input id="cf-region" name="region" class="input" value="${esc(d.region)}" maxlength="60" placeholder="Bozeman, MT or Gallatin Valley" autocomplete="off"></div></div>
+    <fieldset class="cf-set"><legend class="lbl">Icon</legend><div class="icon-grid">${Object.entries(CREW_ICONS).map(([k, g]) => `<label class="ipick" title="${esc(k)}"><input type="radio" name="icon" value="${esc(k)}" ${f.icon === k ? 'checked' : ''} aria-label="${esc(k)} icon"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${g}</svg></span></label>`).join('')}</div></fieldset>
+    <fieldset class="cf-set"><legend class="lbl">Color</legend><div class="swatches">${CREW_PALETTE.map((col) => `<label class="swatch"><input type="radio" name="color" value="${col}" ${f.color === col ? 'checked' : ''} aria-label="Color ${col}"><span style="background:${col}"></span></label>`).join('')}</div></fieldset>
+    <p class="xs muted" style="margin:0">Real crews, real names. No slurs or adult stuff. You can start up to 5 crews a day.</p>
+    <div class="row wrap" style="gap:8px"><button class="btn gold" type="submit">${c ? 'Save changes' : `${icon('i-plus')} Start crew`}</button><a class="btn ghost" href="${c ? crewHref(c) : '#/crew'}">Cancel</a></div>
+  </form>
+  ${c ? `<section class="card section danger-zone"><h3 style="margin:0 0 4px">Delete crew</h3><p class="xs muted" style="margin:0 0 10px">Removes the crew and its member list. Posts stay up without the crew tag.</p><button class="btn small bad" type="button" data-action="open-sheet" data-sheet="crew-delete" data-id="${esc(c.id)}">Delete ${esc(c.name)}</button></section>` : ''}`;
+}
+/** Read the crew form into the draft and refresh the live preview without re-rendering the form. */
+function syncCrewForm(form) {
+  const fd = new FormData(form);
+  Object.assign(S.crewDraft || (S.crewDraft = { id: form.dataset.id || null }), { name: fd.get('name') || '', description: fd.get('description') || '', kind: fd.get('kind') || 'passion', trade: fd.get('trade') || null, region: fd.get('region') || '', icon: fd.get('icon') || 'hardhat', color: fd.get('color') || '#c9a463' });
+  const d = S.crewDraft, pv = document.getElementById('cf-preview'); if (pv) pv.innerHTML = crewPreviewCard(d);
+  form.style.setProperty('--cc', crewColor(crewFields(d)));
+  const tw = document.getElementById('cf-trade-wrap'); if (tw) tw.hidden = d.kind !== 'trade';
+  form.querySelectorAll('.cf-count').forEach((el) => { const k = el.dataset.for; el.textContent = `${String(d[k] || '').length}/${k === 'name' ? 40 : 90}`; });
+}
 function viewCrewPage() {
+  if (S.params[0] === 'new') return viewCrewForm(null);
   const c = S.crewPage; if (!c) return skel(2);
-  const url = `${CONFIG.publicBase}/crews/${c.id}`;
+  const own = !!(meId() && c.created_by === meId());
+  if (S.params[1] === 'edit') return own ? viewCrewForm(c) : empty('Only the person who started this crew can edit it.');
+  const url = crewInvite(c);
   return `<section class="card crew-hero" style="--cc:${crewColor(c)}">
     <div class="row" style="gap:14px;align-items:flex-start">${crewIcon(c, 'lg')}
-      <div class="grow" style="min-width:0"><h2 style="margin:0;font-size:21px">${esc(c.name)}</h2><div class="xs muted" style="margin-top:2px">${crewKind(c)} · ${c.memberCount} member${c.memberCount === 1 ? '' : 's'}</div>
+      <div class="grow" style="min-width:0"><h2 style="margin:0;font-size:21px">${esc(c.name)}</h2><div class="xs muted" style="margin-top:2px">${crewKind(c)}${c.region ? ` · ${esc(c.region)}` : ''} · ${c.memberCount} member${c.memberCount === 1 ? '' : 's'}</div>
+      ${c.owner ? `<div class="xs muted" style="margin-top:2px">Started by <a href="#/u/${esc(c.owner.id)}">${esc(c.owner.displayName || 'a member')}</a>${own ? ' (you)' : ''}</div>` : ''}
       ${c.description ? `<p class="sm crew-tagline" style="margin:8px 0 0">${esc(c.description)}</p>` : ''}</div></div>
     ${c.members?.length ? `<div class="row crew-members" style="margin-top:14px" aria-label="Members">${c.members.slice(0, 10).map((m) => av(m, 'sm')).join('')}${c.memberCount > 10 ? `<span class="xs muted">+${c.memberCount - 10}</span>` : ''}</div>` : ''}
     <div class="row wrap" style="margin-top:14px;gap:8px">
-      ${c.isMember ? `<a class="btn gold small" href="#/compose" data-action="compose-crew" data-id="${esc(c.id)}">${icon('i-plus')} Post to this crew</a><button class="btn small ghost" type="button" data-action="crew-join" data-id="${esc(c.id)}">Leave crew</button>`
+      ${c.isMember ? `<a class="btn gold small" href="#/compose" data-action="compose-crew" data-id="${esc(c.id)}">${icon('i-plus')} Post to this crew</a>${own ? '' : `<button class="btn small ghost" type="button" data-action="crew-join" data-id="${esc(c.id)}">Leave crew</button>`}`
         : `<button class="btn gold small" type="button" data-action="crew-join" data-id="${esc(c.id)}">${icon('i-plus')} Join crew</button>`}
-      <button class="btn small ghost" type="button" data-action="copy" data-text="${esc(url)}">${icon('i-link')} Copy link</button></div>
+      <button class="btn small" type="button" data-action="open-sheet" data-sheet="crew-invite" data-id="${esc(c.id)}">Invite</button>
+      <button class="btn small ghost" type="button" data-action="copy" data-text="${esc(url)}">${icon('i-link')} Copy invite</button>
+      ${own ? `<a class="btn small ghost" href="${crewHref(c)}/edit">Edit</a><button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="crew-members" data-id="${esc(c.id)}">Members</button>` : ''}</div>
   </section>
   <div class="sec-h"><h3>Posts</h3><span class="xs muted">${S.crewPosts ? S.crewPosts.length : ''}</span></div>
   <div class="stack">${!S.crewPosts ? skel(1) : S.crewPosts.length ? S.crewPosts.map((p) => postCard(p)).join('') : empty(c.isMember ? 'No posts yet. Be the first to post to this crew.' : 'No posts yet. Join and be the first.')}</div>`;
@@ -1077,7 +1191,7 @@ function viewUser() {
     <div class="stats" style="border-top:1px solid var(--line);margin-top:14px"><div class="stat"><b>${S.userPosts?.length ?? '–'}</b><span>Posts</span></div><div class="stat"><b>${u.followers}</b><span>Followers</span></div><div class="stat"><b>${u.following}</b><span>Following</span></div><div class="stat"><b>${u.stats ? fmtH(u.stats.confirmedHours12m) : '—'}</b><span>Conf. hrs</span></div></div>
     <div class="row" style="justify-content:center;margin-top:14px">${mine ? `<a class="btn small" href="#/passport">Open my Passport</a><button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button>` : `${followBtn('user', u.id)}`}</div>
     ${u.kind === 'worker' ? `<div class="row wrap" style="justify-content:center;margin-top:12px">${u.badge.verified ? '<span class="pill gold">Verified tradesperson</span>' : u.badge.criteria.length ? `<span class="pill">${u.badge.criteria.filter((c) => c.met).length}/${u.badge.criteria.length} toward Verified</span>` : '<span class="pill">Not verified yet</span>'}</div>` : ''}
-    ${(u.passions || []).length || (u.crews || []).length ? `<div class="row wrap" style="justify-content:center;margin-top:10px">${u.passions.map((p) => `<span class="pill">${esc(p)}</span>`).join('')}${(u.crews || []).filter(Boolean).map((c0) => { const c = crewOf(c0); return `<a class="pill crewpill" style="color:${crewColor(c)};border-color:${crewColor(c)}55" href="#/crews/${esc(c.id)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; }).join('')}</div>` : ''}
+    ${(u.passions || []).length || (u.crews || []).length ? `<div class="row wrap" style="justify-content:center;margin-top:10px">${u.passions.map((p) => `<span class="pill">${esc(p)}</span>`).join('')}${(u.crews || []).filter(Boolean).map((c0) => { const c = crewOf(c0); return `<a class="pill crewpill" style="color:${crewColor(c)};border-color:${crewColor(c)}55" href="${crewHref(c)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; }).join('')}</div>` : ''}
   </section>
   <div class="sec-h"><h3>Posts</h3></div>
   ${!S.userPosts ? skel(1) : S.userPosts.length ? `<div class="grid3">${S.userPosts.map((p) => `<a href="#/post/${esc(p.id)}" aria-label="Post: ${esc((p.body || '').slice(0, 40))}">${p.photos[0] ? photoHtml(p.photos[0], false) : `<div style="padding:8px;font-size:11px">${esc((p.body || '').slice(0, 60))}</div>`}</a>`).join('')}</div>` : empty('No posts yet.')}`;
@@ -1275,6 +1389,7 @@ function viewAuth() {
   const tab = S.authTab, msg = S.authMsg;
   return `<div style="max-width:420px;margin:0 auto;padding-top:24px">
     <div style="text-align:center;margin-bottom:22px"><svg width="44" height="44" aria-hidden="true"><use href="#i-logo"/></svg><div class="wordmark" style="font-size:24px;margin-top:6px">KALLUS</div><p class="sm muted" style="margin:6px 0 0">The work network for the trades. Vibe, Jobs, and a Passport you own.</p></div>
+    ${S.invite ? `<div class="card crew-hero section invite-card" style="--cc:${crewColor(S.invite)}"><div class="row" style="gap:12px">${crewIcon(S.invite, 'md')}<div class="grow" style="min-width:0"><div class="xs muted">You’re invited to join</div><b style="font-size:16px">${esc(S.invite.name)}</b><div class="xs muted">${crewKind(S.invite)}${S.invite.region ? ` · ${esc(S.invite.region)}` : ''} · ${S.invite.memberCount} member${S.invite.memberCount === 1 ? '' : 's'}</div></div></div>${S.invite.description ? `<p class="sm crew-tagline" style="margin:8px 0 0">${esc(S.invite.description)}</p>` : ''}<p class="xs muted" style="margin:8px 0 0">Create an account or sign in and we’ll take you straight to the crew.</p></div>` : ''}
     <div class="seg" role="group" aria-label="Account"><button type="button" data-action="auth-tab" data-tab="signin" aria-pressed="${tab === 'signin'}">Sign in</button><button type="button" data-action="auth-tab" data-tab="signup" aria-pressed="${tab === 'signup'}">Create account</button></div>
     ${msg ? `<div class="card section" role="status" style="border-color:${msg.err ? 'var(--bad-b)' : 'var(--ok-b)'}"><div class="sm">${esc(msg.text)}</div></div>` : ''}
     ${tab === 'signin' ? `<form data-form="sign-in" class="stack section">
@@ -1331,6 +1446,25 @@ function renderSheet(sh) {
     return `${sheetHead('Post options')}<div>
       <button class="opt" type="button" data-action="copy" data-text="${esc(`${CONFIG.publicBase}/post/${sh.id}`)}">${icon('i-link')} Copy link</button>
       ${mine ? `<button class="opt bad" type="button" data-action="delete-post" data-id="${esc(sh.id)}">${icon('i-x')} Delete post</button>` : `<button class="opt bad" type="button" data-action="open-sheet" data-sheet="report" data-id="${esc(sh.id)}">${icon('i-flag')} Report post</button>`}</div>`;
+  }
+  if (k === 'crew-invite' && S.crewPage) {
+    const c = S.crewPage, url = crewInvite(c);
+    return `${sheetHead(sh.fresh ? 'Your crew is live' : `Invite to ${esc(c.name)}`)}<div class="stack" style="align-items:center;text-align:center">
+      ${sh.fresh ? `<p class="sm" style="margin:0">Send this link to your people. Anyone with it can find <b>${esc(c.name)}</b> and join.</p>` : ''}
+      <div style="display:flex;justify-content:center">${qr(url, `QR code that opens the ${c.name} crew`, 'share-qr big')}</div>
+      <div class="xs" style="font-family:var(--mono);word-break:break-all">${esc(url)}</div>
+      <div class="row wrap" style="justify-content:center;gap:8px"><button class="btn gold small" type="button" data-action="copy" data-text="${esc(url)}">${icon('i-link')} Copy invite</button>${navigator.share ? `<button class="btn small" type="button" data-action="share-crew" data-url="${esc(url)}" data-title="${esc(c.name)}">Share…</button>` : ''}</div>
+      <p class="xs muted" style="margin:0">New to Kallus? They sign up first and land right back on this crew.</p></div>`;
+  }
+  if (k === 'crew-members' && S.crewPage) {
+    const c = S.crewPage;
+    return `${sheetHead(`Members · ${c.memberCount}`)}<div>${(c.members || []).map((m) => `<div class="row" style="padding:8px 0;gap:10px">${av(m, 'sm')}<span class="grow sm">${esc(m.displayName || '')}${m.id === c.created_by ? ' <span class="xs muted">· Owner</span>' : ''}</span>${m.id === c.created_by ? '' : `<button class="btn small ghost bad" type="button" data-action="crew-remove" data-id="${esc(m.id)}">Remove</button>`}</div>`).join('') || '<p class="sm muted">No members yet.</p>'}
+      <p class="xs muted" style="margin:10px 0 0">Removed members can’t rejoin this crew.</p></div>`;
+  }
+  if (k === 'crew-delete' && S.crewPage) {
+    const c = S.crewPage;
+    return `${sheetHead('Delete this crew?')}<div class="stack"><p class="sm" style="margin:0"><b>${esc(c.name)}</b> and its member list will be removed. Posts stay up without the crew tag. This can’t be undone.</p>
+      <div class="row" style="gap:8px"><button class="btn bad" type="button" data-action="crew-delete" data-id="${esc(c.id)}">Delete crew</button><button class="btn ghost" type="button" data-action="close-sheet">Keep it</button></div></div>`;
   }
   if (k === 'qr') {
     const url = shareUrl(sh.id);
@@ -1442,7 +1576,7 @@ const closeSheet = () => setState((s) => { s.sheet = null; });
 async function loadBase() {
   if (!meId()) { S.me = null; return; }
   const [me, follows, crews, employers] = await Promise.all([KallusAPI.getProfile(meId()), KallusAPI.listFollows(meId()), KallusAPI.listCrews(), KallusAPI.listEmployers()]);
-  Object.assign(S, { me, follows, crews: [...crews].sort(byOrder), employers });
+  Object.assign(S, { me, follows, crews: sortCrews(crews), employers });
   S.reach = isEmployer() && !me.employerId ? [] : await KallusAPI.listReachOuts(isEmployer() ? { employerId: me.employerId } : { workerId: me.id });
   if (LIVE && isEmployer() && me.employerId && !S.companyCode) S.companyCode = await KallusAPI.getCompanyCode(me.employerId).catch(() => null);
 }
@@ -1466,7 +1600,12 @@ async function loadJobs() {
 async function loadRoute() {
   const [p0] = S.params, r = S.route;
   if (r === 'crew') S.feed = await KallusAPI.listFeed(meId(), { tab: S.feedTab, category: S.feedCat });
-  else if (r === 'crews') { const [crewPage, crewPosts] = await Promise.all([KallusAPI.getCrew(p0, meId()), KallusAPI.listCrewPosts(p0, meId())]); Object.assign(S, { crewPage, crewPosts }); }
+  else if (r === 'crews' && p0 !== 'new') {
+    const crewPage = await KallusAPI.getCrew(p0, meId());
+    const crewPosts = S.params[1] === 'edit' ? [] : await KallusAPI.listCrewPosts(crewPage.id, meId());
+    Object.assign(S, { crewPage, crewPosts });
+    if (S.pendingInvite && [crewPage.slug, crewPage.id].includes(S.pendingInvite)) { S.pendingInvite = null; S.sheet = { key: 'crew-invite', id: crewPage.id, fresh: true }; }
+  }
   else if (r === 'post') { const [post, comments] = await Promise.all([KallusAPI.getPost(p0, meId()), KallusAPI.listComments(p0)]); Object.assign(S, { post, comments }); }
   else if (r === 'u') { const [user, userPosts] = await Promise.all([KallusAPI.getProfile(p0), KallusAPI.listUserPosts(p0, meId())]); Object.assign(S, { user, userPosts }); }
   else if (r === 'compose') { if (!isEmployer()) await loadPP(); }
@@ -1488,13 +1627,21 @@ async function refresh({ base = true } = {}) {
 const NEXT_KEY = 'kallus.next';
 const rememberNext = (h) => { try { if (h && !/^#\/?(auth|onboard)?$/.test(h)) localStorage.setItem(NEXT_KEY, JSON.stringify({ h, t: Date.now() })); } catch {} };
 const takeNext = () => { try { const v = JSON.parse(localStorage.getItem(NEXT_KEY) || 'null'); localStorage.removeItem(NEXT_KEY); return v && Date.now() - v.t < 30 * 6e4 && /^#\/[a-z]/.test(v.h) ? v.h : null; } catch { return null; } };
+// Signed-out visitor holding a crew invite link: show which crew they're joining on the auth screen.
+function loadInvite() {
+  let h = null; try { h = JSON.parse(localStorage.getItem(NEXT_KEY) || 'null')?.h; } catch {}
+  const m = /^#\/crews\/([^/]+)/.exec(h || ''); const key = m && decodeURIComponent(m[1]);
+  if (!key || key === 'new') { S.invite = null; return; }
+  if (S.invite?.key === key) return;
+  KallusAPI.crewPreview(key).then((c) => { if (c && c.name) { const first = !S.invite; S.invite = { ...c, key }; if (first && !S.authMsg) S.authTab = 'signup'; if (S.route === 'auth') render(); } }).catch(() => {});
+}
 async function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   let r = parts[0] || 'crew';
   if (!VIEWS[r]) r = 'crew';
   if (LIVE) {   // auth gate: public token pages stay open; everything else needs a session + finished onboarding
     const pub = ['confirm', 'share'];
-    if (!S.session) { if (!pub.includes(r)) { if (r !== 'auth' && parts.length && parts[0] !== 'crew') rememberNext(location.hash); r = 'auth'; } }
+    if (!S.session) { if (!pub.includes(r)) { if (r !== 'auth' && parts.length && parts[0] !== 'crew') rememberNext(location.hash); r = 'auth'; loadInvite(); } }
     else {
       if (!S.me) { try { await loadBase(); } catch (e) { console.warn(e); } }
       const incomplete = S.me && (!S.me.onboardedAt || (S.me.kind === 'employer' && !S.me.employerId));
@@ -1506,7 +1653,7 @@ async function route() {
   if (r === 'passport' && isEmployer()) r = 'company';
   if (r === 'compose' && S.route !== 'crews') S.compose.crewId = null;
   S.route = r; S.params = parts.slice(1);
-  if (r === 'post') { S.post = null; S.comments = null; } if (r === 'u') { S.user = null; S.userPosts = null; } if (r === 'confirm') { S.confirm = null; S.confirmDispute = false; } if (r === 'share') S.shared = null; if (r === 'job') S.jobDetail = null; if (r === 'crews' && S.crewPage?.id !== parts[1]) { S.crewPage = null; S.crewPosts = null; }
+  if (r === 'post') { S.post = null; S.comments = null; } if (r === 'u') { S.user = null; S.userPosts = null; } if (r === 'confirm') { S.confirm = null; S.confirmDispute = false; } if (r === 'share') S.shared = null; if (r === 'job') S.jobDetail = null; if (r === 'crews' && ![S.crewPage?.id, S.crewPage?.slug].includes(parts[1])) { S.crewPage = null; S.crewPosts = null; } if (r === 'crews') S.crewDraft = null;
   if (S.sheet) S.sheet = null;
   render(); window.scrollTo(0, 0);
   await refresh();
@@ -1563,6 +1710,9 @@ const ACTIONS = {
     await run(() => (on ? KallusAPI.leaveCrew(d.id, meId()) : KallusAPI.joinCrew(d.id, meId())), on ? 'Left the crew' : 'Joined. Their posts now show in your Following feed.');
     await refresh();
   },
+  'crew-remove': async (d) => { const c = S.crewPage; if (!c) return; const ok = await run(() => KallusAPI.removeCrewMember(c.id, meId(), d.id), 'Removed from the crew'); if (ok) { S.sheet = null; await refresh(); } },
+  'crew-delete': async (d) => { const ok = await run(() => KallusAPI.deleteCrew(d.id, meId()), 'Crew deleted'); if (ok) { S.sheet = null; S.crewPage = null; go('#/crew'); } },
+  'share-crew': async (d) => { try { await navigator.share({ title: `${d.title} on Kallus`, text: `Join ${d.title} on Kallus`, url: d.url }); } catch { /* dismissed */ } },
   'compose-crew': (d) => { S.compose.crewId = d.id; go('#/compose'); },
   'auth-next': () => { rememberNext(location.hash); S.authTab = 'signin'; go('#/auth'); },
   'confirm-dispute': (d) => setState((s) => { s.confirmDispute = d.on === '1'; }),
@@ -1629,6 +1779,7 @@ function splitPlaceInput(el) {
   const reg = q('r') || q('r2'), cty = q('k'); if (reg) reg.value = r.region; if (cty) cty.value = r.country;
 }
 document.addEventListener('input', (e) => {
+  const cf = e.target.closest?.('form[data-form="crew-save"]'); if (cf) { syncCrewForm(cf); return; }
   const pl = e.target.dataset?.place; if (pl) { if (e.inputType === 'insertReplacementText' || e.inputType == null) splitPlaceInput(e.target); fillPlaceList(e.target.value, pl); return; }
   const el = e.target; if (el.dataset?.action !== 'job-filter' || el.dataset.key !== 'q') return;
   S.jobF.q = el.value; clearTimeout(qTimer); qTimer = setTimeout(() => refresh({ base: false }), 250);
@@ -1661,6 +1812,14 @@ const FORMS = {
       await KallusAPI.completeOnboarding(meId(), d, { finish: true });
     }, 'You’re all set. Welcome to Kallus!');
     if (ok) { S.me = null; go(takeNext() || '#/crew'); }
+  },
+  'crew-save': async (fd, form) => {
+    syncCrewForm(form); const d = crewFields(S.crewDraft); const err = crewInputError(d); if (err) { toast(err, true); return; }
+    const id = form.dataset.id || null;
+    const c = await run(() => (id ? KallusAPI.updateCrew(id, meId(), d) : KallusAPI.createCrew(meId(), d)), id ? 'Crew updated' : null);
+    if (!c || c === true) return;
+    S.crewDraft = null; S.crewPage = null; if (!id) S.pendingInvite = c.slug || c.id;
+    go(`#/crews/${encodeURIComponent(c.slug || c.id)}`);
   },
   'edit-profile': async (fd) => {
     const d = Object.fromEntries(fd);
