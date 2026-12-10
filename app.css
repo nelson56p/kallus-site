@@ -660,3 +660,30 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .pp-badge-mini>section{border:0;padding:0 0 12px;background:transparent}
 .me-jobs{display:flex;align-items:center;gap:12px;color:inherit;text-decoration:none}
 .me-jobs>span.grow{display:grid}
+
+/* passport trim v30 */
+.ppx-hero{display:flex;align-items:center;gap:14px;padding:6px 2px 10px}
+.ppx-hero .av-hero .av{width:72px;height:72px;font-size:24px}
+.ppx-hero h2{font-size:20px;margin:0;display:flex;align-items:center;gap:5px}
+.ppx-sub{font-size:13.5px;color:var(--mute);margin-top:2px}
+.ppx-meta{font-size:13px;color:var(--mute);margin-top:4px}.ppx-meta a{color:var(--ink);text-decoration:none;font-weight:600}
+.ppx-v{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:0 12px;margin-bottom:12px}
+.ppx-v>summary{display:flex;align-items:center;gap:12px;min-height:56px;cursor:pointer;list-style:none}
+.ppx-v>summary::-webkit-details-marker{display:none}
+.ppx-v>section{border:0;background:transparent;padding:0 0 12px}
+.ppx-vt{flex:1;display:grid;min-width:0}.ppx-vh{font-size:14.5px;margin:0;color:var(--ink)}
+.ppx-next{color:var(--gold);font-weight:600}
+.ppx-ring{--p:0;width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;background:conic-gradient(var(--gold,#c9a463) calc(var(--p)*1%),var(--line2) 0);position:relative;color:var(--ink)}
+.ppx-ring::before{content:'';position:absolute;inset:4px;border-radius:50%;background:var(--card)}
+.ppx-ring>*{position:relative;font-size:10.5px}.ppx-ring svg{width:16px;height:16px}
+.ppx-ring.done{background:var(--gold,#c9a463);color:var(--gold,#c9a463)}
+.ppx-act{display:flex;gap:10px;align-items:stretch}.ppx-act .btn{min-height:48px;font-size:15.5px}
+.ppx-share{width:48px;height:48px;flex:none}
+.credrows{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:0 4px 0 12px}
+.credrow{display:flex;align-items:center;gap:6px;min-height:56px;padding:6px 0;border-top:1px solid var(--line)}
+.credrows .credrow:first-child{border-top:0}
+.credrow .pill{flex:none;font-size:11px}
+.credrow .iconbtn{width:44px;height:44px;border:0;background:transparent;flex:none}
+.credrow-empty{width:100%;border:1px dashed var(--line2);border-radius:14px;background:transparent;color:var(--mute);justify-content:center;gap:8px}
+.ppx-shd>summary,.hours-log>summary{min-height:44px;display:flex;align-items:center}
+.ppx-shd>summary{list-style:none;cursor:pointer;gap:12px}.nw{white-space:nowrap}.ppx-shd>summary::-webkit-details-marker{display:none}
