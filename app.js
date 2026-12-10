@@ -653,7 +653,10 @@ class MockAdapter {
   _post(p, viewerId) {
     const likes = this.db.likes.filter((l) => l.postId === p.id);
     const he = p.hourEntryId && this.db.hourEntries.find((e) => e.id === p.hourEntryId);
-    return { ...p, author: this._lite(p.authorId), crew: this.db.crews.find((c) => c.id === p.crewId) || null, likeCount: likes.length, liked: likes.some((l) => l.userId === viewerId),
+    const conn = new Set(viewerId ? this._connIds(viewerId) : []), blk = viewerId ? this._blk(viewerId) : new Set();
+    const others = likes.filter((l) => l.userId !== viewerId && !blk.has(l.userId)).sort((a, b) => (conn.has(b.userId) - conn.has(a.userId)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const likedBy = others[0] ? this._p(others[0].userId)?.displayName || null : null;
+    return { ...p, author: this._lite(p.authorId), crew: this.db.crews.find((c) => c.id === p.crewId) || null, likeCount: likes.length, liked: likes.some((l) => l.userId === viewerId), likedBy,
       commentCount: this.db.comments.filter((c) => c.postId === p.id).length, reportedByMe: this.db.reports.some((r) => r.postId === p.id && r.reporterId === viewerId),
       hourEntry: he ? { hours: he.hours, status: he.status, confirmedByName: he.confirmedByName, workDate: he.workDate } : null };
   }
@@ -707,7 +710,7 @@ class MockAdapter {
   updateProfile(userId, d) { return this._io(() => { const p = this._p(userId); if (!p) throw new Error('Profile not found'); Object.assign(p, { displayName: d.displayName, title: d.title || null, bio: d.bio || null, ...(p.kind === 'worker' ? { trade: d.trade || p.trade, passions: String(d.passions || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8) } : {}), ...(d.city ? { city: d.city, region: d.region || p.region, country: d.country || '', lat: d.lat ?? null, lng: d.lng ?? null } : {}) }); }); }
 
   // ---- crew ----
-  listFeed(viewerId, { tab = 'everyone', category = 'all' } = {}) {
+  listFeed(viewerId, { tab = 'everyone', category = 'all', limit = 50 } = {}) {
     return this._io(() => {
       const me = this._p(viewerId); const fs = this.db.follows.filter((f) => f.followerId === viewerId);
       const conn = new Set(this._connIds(viewerId)), blk = this._blk(viewerId); const users = new Set([viewerId, ...conn, ...fs.filter((f) => f.targetType === 'user').map((f) => f.targetId)]);
@@ -716,7 +719,7 @@ class MockAdapter {
       return this.db.posts.filter((p) => !p.hidden && !blk.has(p.authorId) && !this.db.reports.some((r) => r.postId === p.id && r.reporterId === viewerId))
         .filter((p) => tab === 'everyone' || p.authorId === viewerId ? true : tab === 'following' ? users.has(p.authorId) || crews.has(p.crewId) : tab === 'connections' ? conn.has(p.authorId) : tab === 'trades' ? trades.has(p.trade) : nearEnough(me, p, CONFIG.nearbyMiles, CONFIG.nearbyMiles))
         .filter((p) => category === 'all' || p.category === category)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((p) => this._post(p, viewerId));
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit).map((p) => this._post(p, viewerId));
     });
   }
   listUserPosts(userId, viewerId) { return this._io(() => this.db.posts.filter((p) => p.authorId === userId && !p.hidden && !this._blk(viewerId).has(userId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((p) => this._post(p, viewerId))); }
@@ -1252,7 +1255,12 @@ class SupabaseAdapter {
   async listFollows(userId) { return (await this._q(this.sb.from('follows').select('*').eq('follower_id', userId))).map((f) => ({ followerId: f.follower_id, targetType: f.target_type, targetId: f.target_user || f.target_crew || f.target_trade })); }
   async follow(userId, targetType, targetId) { await this._q(this.sb.from('follows').insert({ follower_id: userId, target_type: targetType, [targetType === 'user' ? 'target_user' : targetType === 'crew' ? 'target_crew' : 'target_trade']: targetId })); }
   async unfollow(userId, targetType, targetId) { await this._q(this.sb.from('follows').delete().eq('follower_id', userId).eq('target_type', targetType).eq(targetType === 'user' ? 'target_user' : targetType === 'crew' ? 'target_crew' : 'target_trade', targetId)); }
-  async listFeed(viewerId, { tab = 'everyone', category = 'all' } = {}) { const rows = await this._q(this.sb.rpc('crew_feed', { p_tab: tab, p_category: category, p_nearby_miles: CONFIG.nearbyMiles, p_limit: 50 })); const [liked, reported] = await this._myPostFlags(rows.map((r) => r.id), viewerId); return rows.map((r) => Row.post(r, liked, reported)); }
+  async listFeed(viewerId, { tab = 'everyone', category = 'all', limit = 50 } = {}) { const rows = await this._q(this.sb.rpc('crew_feed', { p_tab: tab, p_category: category, p_nearby_miles: CONFIG.nearbyMiles, p_limit: limit })); const [liked, reported] = await this._myPostFlags(rows.map((r) => r.id), viewerId); const out = rows.map((r) => Row.post(r, liked, reported)); await this._likers(out); return out; }
+  async _likers(posts) {   // "Liked by X" (migration 012): one name per post, connections first
+    const ids = posts.filter((p) => p.likeCount > (p.liked ? 1 : 0)).map((p) => p.id); if (!ids.length) return;
+    const rows = await this._q(this.sb.rpc('post_likers', { p_ids: ids.slice(0, 60) })).catch((e) => { console.warn('post_likers', e); return []; });
+    const by = new Map((rows || []).map((r) => [r.post_id, r.liker_name])); for (const p of posts) p.likedBy = by.get(p.id) || null;
+  }
   async listUserPosts(userId, viewerId) { const rows = await this._q(this.sb.from('v_post_cards').select('*').eq('author_id', userId).order('created_at', { ascending: false }).limit(60)); const [l, r] = await this._myPostFlags(rows.map((x) => x.id), viewerId); return rows.map((x) => Row.post(x, l, r)); }
   async getPost(id, viewerId) { const r = await this._q(this.sb.from('v_post_cards').select('*').eq('id', id).single()); const [l, rp] = await this._myPostFlags([id], viewerId); return Row.post(r, l, rp); }
   // ---- social layer (migration 011): connections via RPC, threaded comments, comment likes, notifications ----
@@ -1701,8 +1709,8 @@ function renderChrome() {
   const sub = SUB[S.route];
   document.getElementById('top').innerHTML = sub
     ? `<button class="iconbtn" data-action="back" type="button" aria-label="Back">${icon('i-back')}</button><h1 class="title">${sub}</h1><span class="sp"></span>${demoTag('Demo data')}${searchBtn()}${msgBtn()}${bellBtn()}`
-    : `<a class="logo" href="#/crew" aria-label="Kallus home"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a><span class="sp"></span>${searchBtn()}${msgBtn()}${bellBtn()}${LIVE ? (S.me ? `<a href="#/me" aria-label="My account">${av(S.me, 'sm').replace('<a ', '<span ').replace('</a>', '</span>')}</a>` : '') : `<span class="demo">Demo</span>
-       <button class="role-chip" data-action="toggle-role" type="button" aria-label="Switch demo role, currently ${S.role}">${isEmployer() ? 'Employer' : 'Worker'} ⇄</button>`}`;
+    : `<a class="logo" href="#/crew" aria-label="Kallus home"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a><span class="sp"></span>${searchBtn()}${msgBtn()}${bellBtn()}${LIVE ? '' : `
+       <button class="role-chip" data-action="toggle-role" type="button" aria-label="Demo data. Switch demo role, currently ${S.role}">Demo · ${isEmployer() ? 'Employer' : 'Worker'}</button>`}`;
   document.getElementById('side').innerHTML = `<a class="logo" href="#/crew"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a>
     ${tabs().filter((t) => !t.plus).map((t) => `<a class="nav" href="#/${t.r}" ${cur(t.r)}>${icon(t.i)}${t.l}${t.r === 'me' && unread ? ` <span class="pill bad" style="margin-left:auto">${unread}</span>` : ''}</a>`).join('')}
     ${meId() ? `<a class="nav" href="#/search" ${cur('search')}>${icon('i-search')}Search</a><a class="nav" href="#/messages" ${cur('messages')}>${MSG_SVG}Messages${dmBadge() ? ` <span class="pill bad" style="margin-left:auto">${dmBadge()}</span>` : ''}</a><button class="nav" type="button" data-action="open-notifs">${icon('i-bell')}Notifications${notifUnread() ? ` <span class="pill bad" style="margin-left:auto">${notifUnread()}</span>` : ''}</button><a class="nav" href="#/connections" ${cur('connections')}>${icon('i-crew')}Connections</a>` : ''}
@@ -1943,7 +1951,54 @@ function viewPlace() {
 }
 
 // 11. Crew ----------------------------------------------------------------------------
+// vibe ig (v27) -----------------------------------------------------------------------------
+const PH_RATIO = new Map();   // photo src -> width/height (clamped like Instagram, 4:5 .. 1.91:1), so re-renders don't jump
+const phRatio = (ph) => (ph?.type === 'upload' ? PH_RATIO.get(ph.src) || 0.8 : 4 / 3);
+document.addEventListener('load', (e) => {
+  const img = e.target; if (img.tagName !== 'IMG' || !img.closest?.('.ig-ph')) return;
+  const r = Math.min(1.91, Math.max(0.8, img.naturalWidth / img.naturalHeight || 0.8)); const src = img.getAttribute('src');
+  if (Math.abs((PH_RATIO.get(src) || 0.8) - r) > 0.01 || !PH_RATIO.has(src)) { PH_RATIO.set(src, r); img.closest('.ig-ph').style.aspectRatio = String(r); }
+}, true);
+function likesLine(p) {
+  const n = p.likeCount || 0; if (!n) return '';
+  if (p.likedBy) return `<div class="ig-likes">Liked by <b>${esc(p.likedBy)}</b>${n > 1 ? ` and <b>${n - 1} other${n - 1 === 1 ? '' : 's'}</b>` : ''}</div>`;
+  if (p.liked && n === 1) return '<div class="ig-likes">Liked by <b>you</b></div>';
+  return `<div class="ig-likes"><b>${n} like${n === 1 ? '' : 's'}</b></div>`;
+}
+function captionHtml(p, full) {
+  const body = String(p.body || ''); const tags = (p.tags || []).map((t) => `<button class="ig-tag" type="button" data-action="tag-search" data-v="${esc(t)}">#${esc(t)}</button>`).join(' ');
+  if (!body && !tags) return '';
+  const open = full || (S.capOpen && S.capOpen.has(p.id)) || body.length <= 125;
+  return `<p class="ig-cap"><a class="ig-n" href="#/u/${esc(p.author.id)}">${esc(p.author.displayName)}</a> ${esc(open ? body : body.slice(0, 110).trimEnd() + '…')}${open ? (tags ? ` ${tags}` : '') : ` <button class="ig-moret" type="button" data-action="cap-more" data-id="${esc(p.id)}">more</button>`}</p>`;
+}
 function postCard(p, full = false) {
+  if (p.reportedByMe) return `<div class="empty">You reported this post. A moderator will review it.</div>`;
+  const photo = p.photos?.[0], a = p.author || {}; const c = p.crew ? crewOf(p.crew) : null;
+  const place = [p.city, c ? `<a href="${crewHref(c)}">${esc(c.name)}</a>` : ''].filter(Boolean);
+  return `<article class="ig${full ? ' full' : ''}" aria-label="Post by ${esc(a.displayName)}">
+    <header class="ig-h">${av(a, 'sm')}<div class="ig-meta"><div class="ig-nl"><a class="ig-n" href="#/u/${esc(a.id)}">${esc(a.displayName)}</a>${seal(a.badge?.verified)}</div><div class="ig-l2">${a.handle ? `@${esc(a.handle)}` : ''}${place.length ? ` · ${place.map((x) => (x.startsWith('<a') ? x : esc(x))).join(' · ')}` : ''}</div></div>
+      <button class="iconbtn ig-more" type="button" data-action="post-menu" data-id="${esc(p.id)}" aria-label="More options">${icon('i-more')}</button></header>
+    ${photo ? `<a href="#/post/${esc(p.id)}" class="photo ig-ph" data-post-photo="${esc(p.id)}" style="aspect-ratio:${phRatio(photo)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo, false)}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : `<div class="ig-text">${esc(p.body || '')}</div>`}
+    <div class="ig-acts">
+      <button class="ig-a" type="button" data-action="like" data-id="${esc(p.id)}" aria-pressed="${p.liked}" aria-label="${p.liked ? 'Unlike' : 'Like'}">${icon('i-heart')}</button>
+      <button class="ig-a" type="button" data-action="${full ? 'focus-comment' : 'open-comments'}" data-id="${esc(p.id)}" aria-label="Comment">${icon('i-comment')}</button>
+      <button class="ig-a" type="button" data-action="share-post" data-id="${esc(p.id)}" aria-label="Share">${icon('i-send')}</button>
+      ${canMessage(a) ? `<a class="ig-a" href="#/messages/to/${esc(a.id)}" aria-label="Message ${esc(a.displayName)}">${MSG_SVG}</a>` : ''}
+    </div>
+    <div class="ig-b">${likesLine(p)}${photo ? captionHtml(p, full) : (p.tags?.length ? `<p class="ig-cap">${p.tags.map((t) => `<span class="ig-tag">#${esc(t)}</span>`).join(' ')}</p>` : '')}
+      ${!full && p.commentCount ? `<button class="ig-vc" type="button" data-action="open-comments" data-id="${esc(p.id)}">${p.commentCount === 1 ? 'View 1 comment' : `View all ${p.commentCount} comments`}</button>` : ''}
+      <div class="ig-t">${ago(p.createdAt)}</div></div></article>`;
+}
+function storiesRow() {   // crews + people, Instagram-style circles
+  const mine = new Set((S.follows || []).filter((f) => f.targetType === 'crew').map((f) => f.targetId));
+  const crews = [...(S.crews || [])].sort((x, y) => (mine.has(y.id) - mine.has(x.id))).slice(0, 10);
+  const people = (S.pymk || []).slice(0, 10).map((x) => x.user || x).filter((u) => u && u.id);
+  if (!crews.length && !people.length) return '';
+  const ring = (inner, label, href, cls = '') => `<a class="st ${cls}" href="${href}"><span class="st-r">${inner}</span><span class="st-l">${esc(label)}</span></a>`;
+  return `<div class="stories" role="list" aria-label="Crews and people">${ring(`<span class="st-new">${icon('i-plus')}</span>`, 'New crew', '#/crews/new', 'new')}${crews.map((c) => ring(crewIcon(c, 'md'), c.name, crewHref(c), 'crew')).join('')}${people.map((u) => ring(avBox(u.displayName, u.color, u.avatarUrl, 'md'), (u.displayName || '').split(' ')[0], `#/u/${encodeURIComponent(u.id)}`, 'person')).join('')}</div>`;
+}
+const skelCard = () => '<div class="ig-sk" aria-hidden="true"><div class="ig-sk-h"><span></span><i></i></div><div class="ig-sk-ph"></div><div class="ig-sk-l"></div><div class="ig-sk-l short"></div></div>';
+function postCardV26(p, full = false) {
   if (p.reportedByMe) return `<div class="empty">You reported this post. A moderator will review it.</div>`;
   const photo = p.photos?.[0];
   return `<article class="post" aria-label="Post by ${esc(p.author.displayName)}">
@@ -1964,16 +2019,17 @@ function postCard(p, full = false) {
     </div></article>`;
 }
 function viewCrew() {
-  const tabsH = `<div class="seg" role="group" aria-label="Feed">${[['everyone', 'Everyone'], ['following', 'Following'], ['connections', 'Connections'], ['trades', 'Trades'], ['nearby', 'Nearby']].map(([k, l]) => `<button type="button" data-action="feed-tab" data-tab="${k}" aria-pressed="${S.feedTab === k}">${l}</button>`).join('')}</div>`;
-  const cats = `<div class="chips" style="margin-top:10px" role="group" aria-label="Category">${[['all', 'All'], ...Object.entries(CATEGORIES)].map(([k, l]) => `<button class="chip" type="button" data-action="feed-cat" data-cat="${k}" aria-pressed="${S.feedCat === k}">${esc(l)}</button>`).join('')}</div>`;
-  const discover = S.feedTab === 'connections' ? '' : ['everyone', 'following'].includes(S.feedTab) ? `<div class="sec-h" style="margin-top:14px"><h3>Crews to join</h3><a class="xs start-link" href="#/crews/new">${icon('i-plus')} Start a crew</a></div><div class="discover"><a class="dcard dcard-new" href="#/crews/new" aria-label="Start your own crew"><span class="cicon md new-ic">${icon('i-plus')}</span><div class="sm name" style="line-height:1.2">Start a crew</div><div class="xs muted tagline">Your trade, your town, your thing. Invite your people with a link.</div><span class="btn small gold" style="justify-self:start">Start one</span></a>${S.crews.map((c) => `<div class="dcard" style="--cc:${crewColor(c)}"><a href="${crewHref(c)}" class="dcard-link" aria-label="Open ${esc(c.name)}">${crewIcon(c, 'md')}<div class="sm name" style="line-height:1.2">${esc(c.name)}</div><div class="xs muted tagline">${esc(c.description || '')}</div><div class="xs muted meta">${c.region ? esc(c.region) : crewKind(c)} · ${c.memberCount} ${c.memberCount === 1 ? 'member' : 'members'}</div></a>${joinBtn(c.id)}</div>`).join('')}</div>`
-    : S.feedTab === 'trades' ? `<div class="chips" style="margin-top:10px">${Object.entries(TRADES).map(([k, v]) => `<button class="chip" type="button" data-action="follow" data-type="trade" data-id="${k}" aria-pressed="${isFollowing('trade', k) || S.me?.trade === k}" ${S.me?.trade === k ? 'disabled title="Your trade"' : ''}>${isFollowing('trade', k) || S.me?.trade === k ? '✓ ' : '+ '}${esc(v)}</button>`).join('')}</div>`
-    : `<p class="xs muted" style="margin:10px 2px 0">${icon('i-pin')} Within ${CONFIG.nearbyMiles} mi of ${esc(S.me?.city || '')}</p>`;
-  const vibeHead = `<div class="vibe-head" style="margin:2px 2px 12px"><h2 style="font-size:20px;margin:0">Vibe</h2><p class="xs muted" style="margin:2px 0 0">Work and passions from the trades.</p></div>`;
-  return `${vibeHead}${tabsH}${cats}${discover}
-    ${S.feedTab === 'connections' ? connFeedHead() : ''}
-    <div class="stack" style="margin-top:14px">${!S.feed ? skel() : S.feed.length ? S.feed.map((p, i) => postCard(p) + (i === 1 && PYMK_TABS.includes(S.feedTab) ? pymkRow() : '')).join('') + (S.feed.length < 2 && PYMK_TABS.includes(S.feedTab) ? pymkRow() : '') : (S.feedTab === 'connections' && connFeedHead() ? '' : feedEmpty()) + (PYMK_TABS.includes(S.feedTab) ? pymkRow() : '')}</div>
-    <p class="xs muted" style="text-align:center;margin-top:18px">No ads. Real names. ${icon('i-flag')} Report anything that isn’t right.</p>`;
+  const T = [['everyone', 'Everyone'], ['following', 'Following'], ['connections', 'Connections'], ['nearby', 'Nearby']];
+  const tabsH = `<div class="ig-tabs" role="group" aria-label="Feed">${T.map(([k, l]) => `<button type="button" data-action="feed-tab" data-tab="${k}" aria-pressed="${S.feedTab === k || (k === 'following' && S.feedTab === 'trades')}">${l}</button>`).join('')}</div>`;
+  const extra = S.feedTab === 'connections' ? connFeedHead()
+    : ['following', 'trades'].includes(S.feedTab) ? `<details class="ig-trades"><summary>Trades you follow</summary><div class="chips" style="margin-top:8px">${Object.entries(TRADES).map(([k, v]) => `<button class="chip" type="button" data-action="follow" data-type="trade" data-id="${k}" aria-pressed="${isFollowing('trade', k) || S.me?.trade === k}" ${S.me?.trade === k ? 'disabled title="Your trade"' : ''}>${isFollowing('trade', k) || S.me?.trade === k ? '✓ ' : '+ '}${esc(v)}</button>`).join('')}</div></details>`
+    : S.feedTab === 'nearby' ? `<p class="xs muted ig-near">${icon('i-pin')} Within ${CONFIG.nearbyMiles} mi of ${esc(S.me?.city || '')}</p>` : '';
+  const show = S.feedShow || 6, f = S.feed;
+  const list = !f ? skelCard() + skelCard()
+    : f.length ? f.slice(0, show).map((p, i) => postCard(p) + (i === 1 && PYMK_TABS.includes(S.feedTab) ? pymkRow() : '')).join('') + (f.length < 2 && PYMK_TABS.includes(S.feedTab) ? pymkRow() : '')
+      + (f.length > show || S.feedHasMore ? `<div id="feed-more">${skelCard()}</div>` : `<p class="ig-end">You’re all caught up</p>`)
+    : (S.feedTab === 'connections' && connFeedHead() ? '' : feedEmpty()) + (PYMK_TABS.includes(S.feedTab) ? pymkRow() : '');
+  return `<div id="ptr" class="ptr" aria-hidden="true"><span></span></div>${storiesRow()}${tabsH}${extra}<div class="ig-feed">${list}</div>`;
 }
 function viewPost() {
   const p = S.post;
@@ -2451,6 +2507,11 @@ function viewOnboard() {
 const sheetHead = (t) => `<div class="grab" aria-hidden="true"></div><div class="sheet-h"><h2 id="sheet-title" style="font-size:18px">${t}</h2><button class="iconbtn" type="button" data-action="close-sheet" aria-label="Close">${icon('i-x')}</button></div>`;
 function renderSheet(sh) {
   const k = sh.key;
+  if (k === 'comments') {
+    const p = findPost(sh.id), list = S.comments;
+    return `${sheetHead('Comments')}<div class="cm-sheet"><div class="cwrap">${!list ? skel(1) : list.length ? commentThread(list, p?.author?.id || p?.authorId) : '<div class="cm-empty"><b>No comments yet</b><span class="xs muted">Start the conversation.</span></div>'}</div>
+      ${meId() ? `<div class="cm-foot">${commentForm(`data-id="${esc(sh.id)}"`)}</div>` : ''}</div>`;
+  }
   if (k === 'add-work') return addWorkSheet();
   if (k === 'work') return workSheet(sh);
   if (k === 'notifs') {
@@ -2753,7 +2814,7 @@ async function loadJobs() {
 }
 async function loadRoute() {
   const [p0] = S.params, r = S.route;
-  if (r === 'crew') { const [feed, pymk] = await Promise.all([KallusAPI.listFeed(meId(), { tab: S.feedTab, category: S.feedCat }), PYMK_TABS.includes(S.feedTab) ? KallusAPI.peopleYouMayKnow(meId(), 12).catch(() => []) : Promise.resolve(S.pymk)]); Object.assign(S, { feed, pymk }); }
+  if (r === 'crew') { const lim = S.feedLimit || 50; const [feed, pymk] = await Promise.all([KallusAPI.listFeed(meId(), { tab: S.feedTab, category: S.feedCat, limit: lim }), PYMK_TABS.includes(S.feedTab) ? KallusAPI.peopleYouMayKnow(meId(), 12).catch(() => []) : Promise.resolve(S.pymk)]); Object.assign(S, { feed, pymk }); S.feedHasMore = feed.length >= lim && lim < 100; }
   else if (r === 'crews' && p0 !== 'new') {
     const crewPage = await KallusAPI.getCrew(p0, meId());
     const crewPosts = S.params[1] === 'edit' ? [] : await KallusAPI.listCrewPosts(crewPage.id, meId());
@@ -3057,7 +3118,11 @@ const ACTIONS = {
   'delete-work': async (d) => { if (!confirm('Delete this work entry from your Passport?')) return; if (await run(() => KallusAPI.deleteWorkEntry(d.id, meId()), 'Work entry deleted')) { S.sheet = null; await refresh(); } },
   'vouch-work': async (d) => { if (await run(() => KallusAPI.vouchWorkEntry(d.id, meId(), { withdraw: d.withdraw === '1' }), d.withdraw === '1' ? 'Vouch removed' : 'Vouched')) { await refresh({ base: false }); if (S.sheet) setState((s) => { s.sheet = { ...s.sheet, v: Date.now() }; }); } },
   'open-sheet': (d) => { if (d.sheet === 'log-hours') evidencePhoto = null; if (d.sheet === 'add-work') workDraft = { photos: [] }; setState((s) => { s.sheet = { key: d.sheet, id: d.id || null }; }); },
-  'feed-tab': (d) => { S.feedTab = d.tab; S.feed = null; refresh({ base: false }); },
+  'feed-tab': (d) => { S.feedTab = d.tab; S.feed = null; S.feedShow = 6; S.feedLimit = 50; refresh({ base: false }); },
+  'cap-more': (d) => { S.capOpen = S.capOpen || new Set(); S.capOpen.add(d.id); render(); },
+  'tag-search': (d) => { S.search = { ...(S.search || {}), q: d.v, tab: 'all' }; go('#/search'); setTimeout(() => runSearch?.(), 60); },
+  'focus-comment': () => { const el = document.querySelector('#view #cm-in'); if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); } },
+  'open-comments': async (d) => { S.replyTo = null; S.comments = null; setState((s2) => { s2.sheet = { key: 'comments', id: d.id }; }); const list = await KallusAPI.listComments(d.id, meId()).catch((e) => { toast(e.message, true); return []; }); if (S.sheet?.key === 'comments' && S.sheet.id === d.id) { S.comments = list; rerenderSheet(); } },
   'feed-cat': (d) => { S.feedCat = d.cat; refresh({ base: false }); },
   follow: async (d) => {
     const on = isFollowing(d.type, d.id);
@@ -3338,3 +3403,51 @@ function setupPWA() {
   }
   await route();
 })();
+
+// vibe ig (v27): comments sheet wiring, infinite scroll, pull to refresh ----------------------------
+{
+  const inCm = () => S.sheet?.key === 'comments';
+  const fc = FORMS.comment;
+  FORMS.comment = async (fd, form) => {
+    if (!inCm()) return fc(fd, form);
+    const body = String(fd.get('body') || ''); if (!body.trim()) return;
+    const parentId = fd.get('parentId') || null, id = form.dataset.id;
+    const r = await run(() => KallusAPI.addComment(id, meId(), body, { parentId })); if (r === undefined) return;
+    S.replyTo = null; S.comments = [...(S.comments || []), r]; const p = findPost(id); if (p) p.commentCount = (p.commentCount || 0) + 1;
+    render(); rerenderSheet(); setTimeout(() => { document.querySelector(`#sheet [data-cid="${r.id}"], #sheet .cwrap > :last-child`)?.scrollIntoView({ block: 'nearest' }); document.querySelector('#sheet #cm-in')?.focus(); }, 30);
+  };
+  const cl = ACTIONS['comment-like'];
+  ACTIONS['comment-like'] = async (d) => { await cl(d); if (inCm()) rerenderSheet(); };
+  const cd = ACTIONS['comment-delete'];
+  ACTIONS['comment-delete'] = async (d) => {
+    if (!inCm()) return cd(d);
+    const r = await run(() => KallusAPI.deleteComment(d.id, meId()), 'Comment deleted'); if (r === undefined) return;
+    const before = (S.comments || []).length; S.comments = (S.comments || []).filter((c) => c.id !== d.id && c.parentId !== d.id);
+    const p = findPost(S.sheet.id); if (p) p.commentCount = Math.max(0, (p.commentCount || 0) - (before - S.comments.length));
+    render(); rerenderSheet();
+  };
+}
+window.addEventListener('hashchange', () => { if (S.sheet?.key === 'comments') closeSheet(); });
+let feedIO = null, feedBusy = false;
+async function feedMore() {
+  if (feedBusy || S.route !== 'crew' || !S.feed) return; feedBusy = true;
+  try {
+    if ((S.feedShow || 6) < S.feed.length) { S.feedShow = (S.feedShow || 6) + 6; render(); }
+    else if (S.feedHasMore) { S.feedLimit = Math.min(100, (S.feedLimit || 50) + 50); const tab = S.feedTab; const rows = await KallusAPI.listFeed(meId(), { tab, category: S.feedCat, limit: S.feedLimit }); if (S.feedTab === tab) { S.feed = rows; S.feedHasMore = rows.length >= S.feedLimit && S.feedLimit < 100; S.feedShow = (S.feedShow || 6) + 6; render(); } }
+  } finally { feedBusy = false; }
+}
+new MutationObserver(() => {
+  const el = document.getElementById('feed-more'); if (!el || el.dataset.io) return; el.dataset.io = '1';
+  feedIO?.disconnect(); feedIO = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) feedMore(); }, { rootMargin: '900px 0px' }); feedIO.observe(el);
+}).observe(document.getElementById('view') || document.body, { childList: true, subtree: true });
+{ // pull to refresh (Vibe)
+  let y0 = null, dy = 0, busy = false; const ptr = () => document.getElementById('ptr');
+  document.addEventListener('touchstart', (e) => { if (S.route !== 'crew' || busy || window.scrollY > 0 || S.sheet) { y0 = null; return; } y0 = e.touches[0].clientY; dy = 0; }, { passive: true });
+  document.addEventListener('touchmove', (e) => { if (y0 == null) return; dy = e.touches[0].clientY - y0; const el = ptr(); if (!el) return; if (dy > 0 && window.scrollY <= 0) { el.style.height = `${Math.min(70, dy / 2.2)}px`; el.classList.toggle('ready', dy > 120); } }, { passive: true });
+  document.addEventListener('touchend', async () => {
+    if (y0 == null) return; const el = ptr(); const go2 = dy > 120; y0 = null;
+    if (!el) return; if (!go2) { el.style.height = '0px'; el.classList.remove('ready'); return; }
+    busy = true; el.classList.add('busy'); el.style.height = '48px';
+    try { S.feedLimit = 50; await refresh({ base: false }); S.feedShow = 6; render(); } finally { busy = false; const e2 = ptr(); if (e2) { e2.classList.remove('busy', 'ready'); e2.style.height = '0px'; } }
+  });
+}
