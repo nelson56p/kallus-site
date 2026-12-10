@@ -384,7 +384,7 @@ const TRADES = Object.assign({}, ...TRADE_GROUPS.map(([, g]) => g));
 const tradeOptions = (sel = '', blank = '') => `${blank ? `<option value="">${esc(blank)}</option>` : ''}${TRADE_GROUPS.map(([label, g]) => `<optgroup label="${esc(label)}">${Object.entries(g).map(([k, v]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</optgroup>`).join('')}`;
 const CATEGORIES = { work: 'Jobsite work', build: 'Finished build', tools: 'Tool setup', passion: 'Passions' };
 const CITIES = { Bozeman: { lat: 45.677, lng: -111.043 }, Belgrade: { lat: 45.776, lng: -111.177 }, 'Big Sky': { lat: 45.284, lng: -111.368 }, Livingston: { lat: 45.662, lng: -110.561 }, Billings: { lat: 45.783, lng: -108.501 }, Missoula: { lat: 46.872, lng: -113.994 }, Helena: { lat: 46.589, lng: -112.039 }, 'Great Falls': { lat: 47.506, lng: -111.3 }, Whitefish: { lat: 48.411, lng: -114.338 } };
-const SHARE_FIELDS = { profile: 'Profile & trade', work: 'Work portfolio', work_history: 'Work history', confirmed_hours: 'Hours log (vouched hours)', credentials: 'Licenses & certifications', contact: 'Contact details' };
+const SHARE_FIELDS = { profile: 'Profile & trade', work: 'Work portfolio', work_history: 'Work history', confirmed_hours: 'Hours log (optional)', credentials: 'Licenses & certifications', contact: 'Contact details' };
 const REPORT_REASONS = { spam: 'Spam or scam', harassment: 'Harassment or hate', fake: 'Fake work, hours or credentials', unsafe: 'Unsafe work practice', other: 'Something else' };
 
 // 3. scenes — illustrated stand-ins for demo photos (real uploads replace them) --
@@ -886,7 +886,7 @@ class MockAdapter {
     return this._io(() => {
       const v = Domain.workInput(d); const a = this._p(workerId);
       const now = new Date().toISOString(); let postId = null;
-      if (d.alsoPost) { const p = { id: uid('p'), authorId: workerId, category: 'work', tags: Domain.hashTags(v.tags), body: v.description, photos: v.photos.slice(0, 4), trade: a.trade, city: a.city, region: a.region, lat: a.lat, lng: a.lng, crewId: v.crewId, hourEntryId: null, createdAt: now, hidden: false }; this.db.posts.push(p); postId = p.id; }
+      if (d.alsoPost) { const p = { id: uid('p'), authorId: workerId, category: d.postCategory || 'work', tags: Domain.hashTags(v.tags), body: d.postBody ?? v.description, photos: v.photos.slice(0, 4), trade: a.trade, city: a.city, region: a.region, lat: a.lat, lng: a.lng, crewId: v.crewId, hourEntryId: null, createdAt: now, hidden: false }; this.db.posts.push(p); postId = p.id; }
       const w = { id: uid('we'), workerId, ...v, postId, vouchedById: null, vouchedName: null, vouchNote: null, vouchedAt: null, createdAt: now };
       this.db.workEntries.push(w); return this._work(w);
     });
@@ -944,6 +944,7 @@ class MockAdapter {
   }
   listCredentials(workerId) { return this._io(() => this.db.credentials.filter((c) => c.workerId === workerId)); }
   addCredential(workerId, c) { return this._io(() => { if (!c.name?.trim() || !c.issuer?.trim()) throw new Error('Name and issuer are required'); if (c.expiresOn && c.issuedOn && c.expiresOn <= c.issuedOn) throw new Error('Expiry must be after the issue date'); const x = { id: uid('cr'), workerId, name: c.name.trim(), kind: c.kind || 'certification', issuer: c.issuer.trim(), number: c.number?.trim() || null, region: 'MT', issuedOn: c.issuedOn || null, expiresOn: c.expiresOn || null, fileName: c.fileName || null, reminderDays: Number(c.reminderDays) || 0, createdAt: new Date().toISOString() }; this.db.credentials.push(x); return x; }); }
+  updateCredential(workerId, id, c) { return this._io(() => { const x = this.db.credentials.find((k) => k.id === id && k.workerId === workerId); if (!x) throw new Error('That credential is gone'); if (!c.name?.trim() || !c.issuer?.trim()) throw new Error('Name and issuer are required'); if (c.expiresOn && c.issuedOn && c.expiresOn <= c.issuedOn) throw new Error('Expiry must be after the issue date'); Object.assign(x, { name: c.name.trim(), kind: c.kind || x.kind, issuer: c.issuer.trim(), number: c.number?.trim() || null, issuedOn: c.issuedOn || null, expiresOn: c.expiresOn || null, reminderDays: Number(c.reminderDays) || 0, ...(c.fileName ? { fileName: c.fileName } : {}) }); return x; }); }
   removeCredential(id, workerId) { return this._io(() => { this.db.credentials = this.db.credentials.filter((c) => !(c.id === id && c.workerId === workerId)); }); }
   getVisibility(workerId) { return this._io(() => this.db.visibility[workerId] || {}); }
   updateVisibility(workerId, field, visible) { return this._io(() => { (this.db.visibility[workerId] ||= {})[field] = !!visible; return this.db.visibility[workerId]; }); }
@@ -1239,7 +1240,7 @@ class SupabaseAdapter {
     if (!paths.length) throw new Error('Add at least one photo of the finished work');
     let postId = null, postFailed = false;
     if (d.alsoPost) {
-      try { postId = (await this._q(this.sb.from('posts').insert({ author_id: workerId, category: 'work', body: v.description, tags: Domain.hashTags(v.tags), photo_paths: paths.slice(0, 6), crew_id: v.crewId }).select('id').single())).id; }
+      try { postId = (await this._q(this.sb.from('posts').insert({ author_id: workerId, category: d.postCategory || 'work', body: d.postBody ?? v.description, tags: Domain.hashTags(v.tags), photo_paths: paths.slice(0, 6), crew_id: v.crewId }).select('id').single())).id; }
       catch (e) { console.warn('work → Vibe post', e); postFailed = true; }
     }
     try {
@@ -1284,6 +1285,21 @@ class SupabaseAdapter {
   async respondToConfirm(tok, { decision, name, note }) { return this._q(this.sb.rpc('respond_to_confirm', { p_token: tok, p_decision: decision, p_name: name, p_note: note ?? null })); } // anon
   async listCredentials(workerId) { return (await this._q(this.sb.from('credentials').select('*').eq('worker_id', workerId))).map(Row.credential); }
   async addCredential(workerId, c) { let documentPath = null; if (c.file && c.file.size) { if (c.file.size > 10 * 1024 * 1024) throw new Error('File must be under 10 MB'); documentPath = `${workerId}/creds/${crypto.randomUUID()}/${c.file.name.replace(/[^\w.\-]+/g, '_').slice(-80)}`; await this._q(this.sb.storage.from('passport-docs').upload(documentPath, c.file, { contentType: c.file.type || 'application/octet-stream' })); } return Row.credential(await this._q(this.sb.from('credentials').insert({ worker_id: workerId, name: c.name, kind: c.kind, issuer: c.issuer, number: c.number || null, issued_on: c.issuedOn || null, expires_on: c.expiresOn || null, reminder_days: Number(c.reminderDays) || 0, document_path: documentPath }).select().single())); }
+  async updateCredential(workerId, id, c) {
+    if (!c.name?.trim() || !c.issuer?.trim()) throw new Error('Name and issuer are required');
+    if (c.expiresOn && c.issuedOn && c.expiresOn <= c.issuedOn) throw new Error('Expiry must be after the issue date');
+    const row = { name: c.name.trim(), issuer: c.issuer.trim(), number: c.number?.trim() || null, issued_on: c.issuedOn || null, expires_on: c.expiresOn || null, reminder_days: Number(c.reminderDays) || 0 };
+    let old = null;
+    if (c.file && c.file.size) {
+      if (c.file.size > 10 * 1024 * 1024) throw new Error('File must be under 10 MB');
+      old = (await this._q(this.sb.from('credentials').select('document_path').eq('id', id).single()))?.document_path || null;
+      row.document_path = `${workerId}/creds/${crypto.randomUUID()}/${c.file.name.replace(/[^\w.\-]+/g, '_').slice(-80)}`;
+      await this._q(this.sb.storage.from('passport-docs').upload(row.document_path, c.file, { contentType: c.file.type || 'application/octet-stream' }));
+    }
+    const r = Row.credential(await this._q(this.sb.from('credentials').update(row).eq('id', id).select().single()));
+    if (old) await this.sb.storage.from('passport-docs').remove([old]);
+    return r;
+  }
   async removeCredential(id) { const r = await this._q(this.sb.from('credentials').select('document_path').eq('id', id).single()); await this._q(this.sb.from('credentials').delete().eq('id', id)); if (r.document_path) await this.sb.storage.from('passport-docs').remove([r.document_path]); }
   async getVisibility(workerId) { return { profile: true, work: true, work_history: true, confirmed_hours: true, credentials: true, contact: false, ...Object.fromEntries((await this._q(this.sb.from('passport_visibility').select('field, visible').eq('worker_id', workerId))).map((r) => [r.field, r.visible])) }; }
   async updateVisibility(workerId, field, visible) { await this._q(this.sb.from('passport_visibility').upsert({ worker_id: workerId, field, visible }, { onConflict: 'worker_id,field' })); return this.getVisibility(workerId); }
@@ -1317,7 +1333,7 @@ async function createAdapter() {
   return new MockAdapter({ latency: CONFIG.mockLatencyMs, storageKey: CONFIG.storageKey });
 }
 const API_METHODS = ['listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
-  'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
+  'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
   'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'signOut', 'completeOnboarding', 'createCompany', 'joinCompany', 'getCompanyCode', 'docUrl'];
 const KallusAPI = {
@@ -1379,7 +1395,6 @@ const Domain = {
       const has = ctx.credentials.some((c) => Domain.credState(c).key !== 'expired' && words.filter((w) => c.name.toLowerCase().includes(w)).length >= Math.min(2, words.length));
       return { label: r, met: has ? true : null };
     });
-    out.push({ label: `${job.minConfirmedHours}+ confirmed hrs`, met: ctx.stats.confirmedHours12m >= job.minConfirmedHours });
     return out;
   },
 };
@@ -1714,7 +1729,6 @@ function postCard(p, full = false) {
       ${p.body ? `<p>${esc(full || p.body.length < 220 ? p.body : p.body.slice(0, 200) + '…')}</p>` : ''}
       ${p.tags?.length ? `<div class="tags" style="margin-top:6px">${p.tags.map((t) => `<span class="tag">#${esc(t)}</span>`).join('')}</div>` : ''}
       ${!full && p.commentCount ? `<a class="xs muted cm-more" href="#/post/${esc(p.id)}">${p.commentCount === 1 ? 'View 1 comment' : `View all ${p.commentCount} comments`}</a>` : ''}
-      ${p.hourEntry ? `<div class="backed">${icon('i-shield')}<span>Backed by <b>${fmtH(p.hourEntry.hours)} vouched hrs</b>${p.hourEntry.confirmedByName ? ` · ${esc(p.hourEntry.confirmedByName)}` : ''}</span></div>` : ''}
     </div>
     <div class="acts">
       <button class="act" type="button" data-action="like" data-id="${esc(p.id)}" aria-pressed="${p.liked}" aria-label="${p.liked ? 'Unlike' : 'Like'}, ${p.likeCount} likes">${icon('i-heart')}<span>${p.likeCount}</span></button>
@@ -1815,10 +1829,10 @@ function viewCompose() {
     <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">Category</legend><div class="row wrap">${Object.entries(CATEGORIES).map(([k, l], i) => `<label class="chip" style="cursor:pointer"><input type="radio" name="category" value="${k}" ${i === 0 ? 'checked' : ''} style="accent-color:#c9a463"> ${esc(l)}</label>`).join('')}</div></fieldset>
     <div class="field"><label for="cp-body">What did you build, fix, catch or haul?</label><textarea id="cp-body" name="body" class="input" maxlength="2000" placeholder="Tell the crew about it…"></textarea></div>
     <div class="field"><label for="cp-tags">Tags</label><input id="cp-tags" name="tags" class="input" placeholder="electrical, bozeman, elk" autocomplete="off"></div>
-    <div class="g2"><div class="field"><label for="cp-crew">Post to a crew</label><select id="cp-crew" name="crewId" class="input"><option value="">No crew</option>${S.crews.map((c) => `<option value="${esc(c.id)}" ${S.compose.crewId === c.id ? 'selected' : ''}>${safeEmoji(c.emoji)} ${esc(c.name)}</option>`).join('')}</select></div>
-      ${isEmployer() ? '' : `<div class="field"><label for="cp-hrs">Back it with vouched hours</label><select id="cp-hrs" name="hourEntryId" class="input"><option value="">None</option>${entries.map((e) => `<option value="${e.id}">${fmtDate(e.workDate, { month: 'short', day: 'numeric' })} · ${fmtH(e.hours)}h · ${esc(e.confirmedByName)}</option>`).join('')}</select></div>`}</div>
+    <div class="field"><label for="cp-crew">Post to a crew</label><select id="cp-crew" name="crewId" class="input"><option value="">No crew</option>${S.crews.map((c) => `<option value="${esc(c.id)}" ${S.compose.crewId === c.id ? 'selected' : ''}>${safeEmoji(c.emoji)} ${esc(c.name)}</option>`).join('')}</select></div>
+    ${isEmployer() ? '' : `<label class="card pp-toggle" for="cp-pp"><span class="grow"><b class="sm">Add to my Passport</b><span class="xs muted">Also saves it as a work entry on your Passport. Needs a photo.</span></span><span class="switch"><input type="checkbox" id="cp-pp" name="addToPassport" checked><span class="tr"></span></span></label>`}
     <button class="btn gold block" type="submit">Post to Vibe</button>
-    <p class="xs muted" style="margin:0">Real names only. Posts can link hours a foreman vouched for, never self-reported ones.</p></form>`;
+    <p class="xs muted" style="margin:0;text-align:center">Real names. Real work.</p></form>`;
 }
 function viewUser() {
   const u = S.user; if (!u) return skel(1);
@@ -1852,7 +1866,7 @@ function badgeCard(b, mine = true) {
     <div class="row between"><div class="row">${b.verified ? `<span style="width:30px;height:30px">${icon('i-seal')}</span>` : ''}<div><h2 id="h-badge" style="font-size:16px">${b.verified ? 'Verified tradesperson' : 'Verified badge'}</h2><div class="xs muted">${b.verified ? 'Shown on your posts and applications' : `${met} of ${b.criteria.length} done`}</div></div></div>${b.verified ? '<span class="pill gold">Earned</span>' : `<span class="pill">${met}/${b.criteria.length}</span>`}</div>
     <div style="margin-top:8px">${b.criteria.map((c) => `<div class="crit"><span class="ck ${c.met ? 'y' : 'n'}" aria-label="${c.met ? 'done' : 'not yet'}">${c.met ? '✓' : ''}</span><div><div class="sm name" style="font-weight:600">${esc(c.label)}</div><div class="xs muted">${esc(c.detail)}</div>${!c.met && c.progress > 0 ? `<div class="bar" style="margin-top:5px;height:5px"><span style="width:${Math.round(c.progress * 100)}%;background:var(--gold)"></span></div>` : ''}</div><span class="xs muted">${Math.round(c.progress * 100)}%</span></div>`).join('')}</div>
     ${mine && S.me ? `<div class="crit opt"><span class="ck ${S.me.avatarUrl ? 'y' : 'n'}" aria-label="${S.me.avatarUrl ? 'done' : 'not yet'}">${S.me.avatarUrl ? '✓' : ''}</span><div><div class="sm name" style="font-weight:600">Profile photo <span class="pill" style="margin-left:4px">Optional</span></div><div class="xs muted">${S.me.avatarUrl ? 'Crews and employers can see who they’re working with.' : 'Add a photo so crews and employers know who they’re working with. Not needed for Verified.'}</div></div>${S.me.avatarUrl ? '' : avPickBtn('Add', 'btn small')}</div>` : ''}
-    ${mine ? `<p class="xs muted" style="margin:8px 0 0">Same two rules for everyone, and neither can be bought. Kallus checks that your email is real and that you’ve shown at least ${CONFIG.badge.minWorkEntries} finished jobs with your own photos. Foreman sign-offs and vouches are a bonus, never a requirement. Kallus doesn’t check photo ID.</p>` : ''}</section>`;
+    ${mine ? `<p class="xs muted" style="margin:8px 0 0">Same two rules for everyone, and neither can be bought. Kallus checks that your email is real and that you’ve shown at least ${CONFIG.badge.minWorkEntries} finished jobs with your own photos. Vouches from other members are a bonus, never a requirement. Kallus doesn’t check photo ID.</p>` : ''}</section>`;
 }
 // 12a. Passport portfolio (completed work: photo + short description) -------------------------
 const sinceShort = (d) => { if (!d) return '—'; const x = new Date(d); return `${x.toLocaleDateString('en-US', { month: 'short' })} ’${String(x.getFullYear()).slice(2)}`; };
@@ -1963,7 +1977,7 @@ function viewPassport() {
   <div class="sec-h"><h3>Licenses & certifications</h3><button class="btn small" type="button" data-action="open-sheet" data-sheet="add-cred">${icon('i-plus')} Add</button></div>
   <div class="card" style="padding:4px 14px">${pp.credentials.length ? pp.credentials.map((c) => { const s = Domain.credState(c), rd = Domain.reminderDate(c); return `<div class="entry"><div style="min-width:0"><div class="sm name">${esc(c.name)}</div><div class="xs muted">${esc(c.issuer)}${c.number ? ` · #${esc(c.number)}` : ''}</div>
       <div class="row wrap xs" style="margin-top:4px;gap:8px">${c.fileName ? `<span class="muted">📎 ${esc(c.fileName)}</span>` : '<span style="color:var(--warn)">No file uploaded</span>'}${c.expiresOn ? (rd ? `<span style="color:${rd < new Date() ? 'var(--warn)' : 'var(--mute)'}">${icon('i-bell')} ${rd < new Date() ? 'Renewal reminder active' : `Reminder ${fmtDate(rd.toISOString(), { month: 'short', day: 'numeric' })}`}</span>` : '<span class="muted">No reminder</span>') : ''}</div></div>
-      <div style="text-align:right"><span class="pill ${s.cls}">${esc(s.label)}</span>${c.documentPath ? `<div style="margin-top:6px"><button class="btn small ghost" type="button" data-action="open-doc" data-path="${esc(c.documentPath)}">View file</button></div>` : ''}</div></div>`; }).join('') : '<div class="muted sm" style="padding:12px 0">No credentials yet.</div>'}</div>
+      <div style="text-align:right"><div class="row" style="gap:2px;justify-content:flex-end"><span class="pill ${s.cls}">${esc(s.label)}</span><button class="iconbtn cred-more" type="button" data-action="cred-menu" data-id="${esc(c.id)}" aria-label="Options for ${esc(c.name)}">${icon('i-more')}</button></div>${c.documentPath ? `<div style="margin-top:6px"><button class="btn small ghost" type="button" data-action="open-doc" data-path="${esc(c.documentPath)}">View file</button></div>` : ''}</div></div>`; }).join('') : '<div class="muted sm" style="padding:12px 0">No credentials yet.</div>'}</div>
 
   <div class="sec-h" id="share-sec"><h3>Share your Passport</h3><span class="pill gold">You control it</span></div>
   <section class="card">
@@ -2029,8 +2043,7 @@ function viewJobsEmployer() {
   if (tab === 'seekers') return `${seg}
     <div class="stack" style="gap:8px;margin-top:12px"><div class="g2"><select class="input" data-action="seek-filter" data-key="trade" aria-label="Trade"><option value="all">All trades</option>${tradeOptions(f.trade)}</select>
       <select class="input" data-action="seek-filter" data-key="radius" aria-label="Distance from ${esc(S.me?.city)}">${[[0, 'Any distance'], [60, '≤ 60 mi'], [150, '≤ 150 mi'], [300, '≤ 300 mi']].map(([v, l]) => `<option value="${v}" ${Number(f.radius) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div class="g2"><select class="input" data-action="seek-filter" data-key="minHours" aria-label="Minimum confirmed hours">${[[0, 'Any confirmed hrs'], [40, '40+ confirmed hrs'], [80, '80+ confirmed hrs'], [120, '120+ confirmed hrs']].map(([v, l]) => `<option value="${v}" ${Number(f.minHours) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <label class="row card" style="padding:0 12px;height:44px;justify-content:space-between"><span class="sm">Verified only</span><span class="switch"><input type="checkbox" data-action="seek-filter" data-key="verifiedOnly" ${f.verifiedOnly ? 'checked' : ''}><span class="tr"></span></span></label></div></div>
+      <div>      <label class="row card" style="padding:0 12px;height:44px;justify-content:space-between"><span class="sm">Verified only</span><span class="switch"><input type="checkbox" data-action="seek-filter" data-key="verifiedOnly" ${f.verifiedOnly ? 'checked' : ''}><span class="tr"></span></span></label></div></div>
     <p class="xs muted" style="margin:10px 2px">${S.seekers ? `${S.seekers.length} open to work` : ''} · distances from ${esc(S.me?.city)} · only workers who turned on “Open to work” appear</p>
     <div class="stack">${!S.seekers ? skel() : S.seekers.length ? S.seekers.map(seekerCard).join('') : empty('No seekers match these filters.')}</div>`;
   if (tab === 'listings') return `${seg}<div class="stack" style="margin-top:12px">${!S.myJobs ? skel() : S.myJobs.length ? S.myJobs.map((j) => jobCard(j, { employerView: true })).join('') : empty('No listings yet.')}</div>`;
@@ -2042,14 +2055,13 @@ function viewJobsEmployer() {
     <div class="g2"><div class="field"><label for="pj-min">Pay from ($/hr)</label><input id="pj-min" name="payMin" type="number" inputmode="decimal" min="1" class="input" required value="30"></div><div class="field"><label for="pj-max">Pay to ($/hr)</label><input id="pj-max" name="payMax" type="number" inputmode="decimal" min="1" class="input" required value="38"></div></div>
     <div class="g2"><div class="field"><label for="pj-ty">Type</label><select id="pj-ty" name="type" class="input">${['Full-time', 'Contract', 'Seasonal', 'Part-time'].map((t) => `<option>${t}</option>`).join('')}</select></div><div class="field"><label for="pj-s">Start date</label><input id="pj-s" name="startDate" type="date" class="input" value="${isoDate(14)}"></div></div>
     <div class="field"><label for="pj-r">Requirements (comma-separated)</label><input id="pj-r" name="requirements" class="input" placeholder="MT Journeyman License, OSHA 10"></div>
-    <div class="field"><label for="pj-h">Minimum foreman-confirmed hours</label><input id="pj-h" name="minConfirmedHours" type="number" min="0" class="input" value="40"></div>
     <div class="field"><label for="pj-d">Description</label><textarea id="pj-d" name="description" class="input" maxlength="2000" placeholder="Crew, projects, perks…"></textarea></div>
     <button class="btn gold block" type="submit">Post job</button></form>`;
 }
 function seekerCard(s) {
   const w = s.worker;
   return `<article class="card" aria-label="${esc(w.displayName)}"><div class="row" style="align-items:flex-start">${av(w)}<div class="grow"><div>${nameB(w)}</div><div class="xs muted">${esc(w.title)} · ${esc(w.city)}${s.distance != null ? ` · ${s.distance} mi` : ''}</div></div><span class="pill ${daysUntil(s.availableFrom) <= 0 ? 'ok' : 'info'}">${daysUntil(s.availableFrom) <= 0 ? 'Available now' : `From ${fmtDate(s.availableFrom, { month: 'short', day: 'numeric' })}`}</span></div>
-    <div class="row wrap" style="margin-top:10px;gap:6px">${s.trades.map((t) => `<span class="pill">${esc(TRADES[t])}</span>`).join('')}${w.stats ? `<span class="pill ${w.stats.confirmedHours12m >= CONFIG.badge.minConfirmedHours ? 'ok' : ''}">${fmtH(w.stats.confirmedHours12m)} confirmed hrs</span><span class="pill">${w.stats.activeCreds} credential${w.stats.activeCreds === 1 ? '' : 's'}</span>` : (w.badge?.verified ? '<span class="pill gold">Verified</span>' : '')}<span class="pill">Travels ${s.travelRadiusMi} mi</span></div>
+    <div class="row wrap" style="margin-top:10px;gap:6px">${s.trades.map((t) => `<span class="pill">${esc(TRADES[t])}</span>`).join('')}${w.stats ? `${w.badge?.verified ? '<span class="pill gold">Verified</span>' : ''}<span class="pill">${w.stats.activeCreds} credential${w.stats.activeCreds === 1 ? '' : 's'}</span>` : (w.badge?.verified ? '<span class="pill gold">Verified</span>' : '')}<span class="pill">Travels ${s.travelRadiusMi} mi</span></div>
     ${s.note ? `<p class="sm" style="margin:8px 0 0">“${esc(s.note)}”</p>` : ''}
     <div class="row" style="margin-top:12px">${s.reachedOut ? `<span class="pill ok" style="height:34px;padding:0 12px">✓ Reached out · ${esc(s.reachedOut.status)}</span>` : `<button class="btn gold small" type="button" data-action="open-sheet" data-sheet="reach-out" data-id="${esc(w.id)}">Reach out</button>`}<a class="btn small ghost" href="#/u/${esc(w.id)}">Profile</a></div></article>`;
 }
@@ -2057,7 +2069,7 @@ function viewJob() {
   const j = S.jobDetail; if (!j) return skel(1);
   const applied = (S.apps || []).some((a) => a.jobId === j.id);
   return `${jobCard(j, { applied, fit: isEmployer() ? null : Domain.jobFit(j, fitCtx()), employerView: false })}
-    <section class="card section"><h3>About the job</h3><p class="sm" style="white-space:pre-wrap">${esc(j.description || '—')}</p><h3 style="margin-top:12px">Requirements</h3><ul class="sm" style="margin:6px 0 0;padding-left:18px">${j.requirements.map((r) => `<li>${esc(r)}</li>`).join('')}<li>${j.minConfirmedHours}+ foreman-confirmed hours (last 12 months)</li></ul>
+    <section class="card section"><h3>About the job</h3><p class="sm" style="white-space:pre-wrap">${esc(j.description || '—')}</p><h3 style="margin-top:12px">Requirements</h3><ul class="sm" style="margin:6px 0 0;padding-left:18px">${j.requirements.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
     <p class="xs muted" style="margin-top:12px">Applying shares a private Passport link with ${esc(j.employer?.name)}. You can revoke it any time.</p></section>`;
 }
 function viewCompany() {
@@ -2113,7 +2125,7 @@ function viewShare() {
     ${s.contact ? `<p class="sm" style="margin-top:12px">${esc(s.contact.email || '')} · ${esc(s.contact.phone || '')}</p>` : ''}
     ${s.history ? `<h3 style="margin-top:18px">Work history</h3>${s.history.map((g) => `<div class="entry"><div><div class="name sm">${esc(g.role)} · ${esc(g.employerName)}</div><div class="xs muted">${esc(g.city)} · ${fmtDate(g.startedOn, { month: 'short', year: 'numeric' })} – ${g.endedOn ? fmtDate(g.endedOn, { month: 'short', year: 'numeric' }) : 'Present'}${g.foremen.length ? ` · vouched by ${g.foremen.map(esc).join(', ')}` : ''}</div></div><div style="text-align:right">${g.confirmed ? `<span class="pill ok">${fmtH(g.confirmed)} vouched</span>` : ''}<div class="xs muted">${fmtH(g.logged + (g.priorReportedHours || 0))} reported</div></div></div>`).join('')}` : ''}
     ${s.credentials ? `<h3 style="margin-top:18px">Licenses & certifications</h3>${s.credentials.map((c) => { const st = Domain.credState(c); return `<div class="entry"><div><div class="name sm">${esc(c.name)}</div><div class="xs muted">${esc(c.issuer)}${c.number ? ` · #${esc(c.number)}` : ''}</div></div><span class="pill ${st.cls === 'ok' ? 'ok' : ''}">${esc(st.label)}</span></div>`; }).join('')}` : ''}
-    <p class="xs muted" style="margin-top:18px;border-top:1px solid #e3dccd;padding-top:10px">Shared by the worker for “${esc(s.label)}”${s.expiresAt ? `, valid until ${fmtDate(s.expiresAt)}` : ''}. Work entries are photos and descriptions the worker posted of jobs they finished. “Vouched” means another Kallus member backed that job, or a foreman signed those hours through a one-time link. Self-reported hours are marked “reported.” Credentials are uploaded by the worker; check them with the issuer. “Verified” means the worker confirmed their email and has at least ${CONFIG.badge.minWorkEntries} work entries with their own photos. Kallus doesn’t check photo ID.${LIVE ? '' : ' Demo data.'}</p>
+    <p class="xs muted" style="margin-top:18px;border-top:1px solid #e3dccd;padding-top:10px">Shared by the worker for “${esc(s.label)}”${s.expiresAt ? `, valid until ${fmtDate(s.expiresAt)}` : ''}. Work entries are photos and descriptions the worker posted of jobs they finished. “Vouched” means another Kallus member saw that job and backed it. Any hours shown come from the worker’s own optional hours log. Credentials are uploaded by the worker; check them with the issuer. “Verified” means the worker confirmed their email and has at least ${CONFIG.badge.minWorkEntries} work entries with their own photos. Kallus doesn’t check photo ID.${LIVE ? '' : ' Demo data.'}</p>
   </article><div class="row section no-print"><button class="btn small" type="button" data-action="print">${icon('i-print')} Save as PDF</button><button class="btn small ghost" type="button" data-action="back">← Back</button></div>`;
 }
 
@@ -2332,7 +2344,21 @@ function renderSheet(sh) {
       ${LIVE ? `<p class="xs muted" style="margin:0">Optional: if your foreman signs in to Kallus first, the hours show as vouched by a Kallus member.</p></div>` : `<a class="btn gold block" href="#/confirm/${esc(sh.token)}" data-action="close-sheet-nav">Open as foreman (demo)</a>
       <p class="xs muted" style="margin:0">Demo: “Open as foreman” shows the page your foreman sees on their phone.</p></div>`}`;
   }
-  if (k === 'add-cred') return `${sheetHead('Add credential')}<form data-form="add-cred" class="stack">
+  if (k === 'cred-menu') {
+    const c = (S.pp?.credentials || []).find((x) => x.id === sh.id); if (!c) return `${sheetHead('Credential')}<p class="sm muted">That credential is gone.</p>`;
+    return `${sheetHead(esc(c.name))}<div>
+      <button class="opt" type="button" data-action="open-sheet" data-sheet="add-cred" data-id="${esc(c.id)}"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19.5 8.5l-4-4L4 16z M13.5 6.5l4 4"/></svg> Edit</button>
+      <button class="opt bad" type="button" data-action="open-sheet" data-sheet="cred-delete" data-id="${esc(c.id)}">${icon('i-x')} Delete</button></div>`;
+  }
+  if (k === 'cred-delete') {
+    const c = (S.pp?.credentials || []).find((x) => x.id === sh.id); if (!c) return `${sheetHead('Delete credential')}<p class="sm muted">That credential is gone.</p>`;
+    return `${sheetHead(`Delete ${esc(c.name)}?`)}<div class="stack">
+      <p class="sm" style="margin:0">This also removes any uploaded file.</p>
+      <button class="btn del-solid block" type="button" data-action="cred-delete" data-id="${esc(c.id)}">Delete</button>
+      <button class="btn ghost block" type="button" data-action="close-sheet">Cancel</button></div>`;
+  }
+  if (k === 'add-cred') { const ec = sh.id ? (S.pp?.credentials || []).find((x) => x.id === sh.id) : null; return credSheet(ec); }
+  if (false) return `${sheetHead('Add credential')}<form data-form="add-cred" class="stack">
       <div class="field"><label for="ac-n">Name</label><input id="ac-n" name="name" class="input" required maxlength="100" placeholder="e.g. MT Journeyman Electrician License"></div>
       <div class="g2"><div class="field"><label for="ac-i">Issuer</label><input id="ac-i" name="issuer" class="input" required maxlength="100" placeholder="MT DLI"></div><div class="field"><label for="ac-no">Number (optional)</label><input id="ac-no" name="number" class="input" maxlength="40"></div></div>
       <div class="g2"><div class="field"><label for="ac-is">Issued</label><input id="ac-is" name="issuedOn" type="date" class="input"></div><div class="field"><label for="ac-ex">Expires (blank = never)</label><input id="ac-ex" name="expiresOn" type="date" class="input"></div></div>
@@ -2357,7 +2383,7 @@ function renderSheet(sh) {
       <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">Trades</legend><div class="row wrap">${Object.entries(TRADES).map(([t, l]) => `<label class="chip" style="cursor:pointer"><input type="checkbox" name="trades" value="${t}" ${(s.trades || []).includes(t) ? 'checked' : ''} class="sr-only"> ${esc(l)}</label>`).join('')}</div></fieldset>
       <div class="field"><label for="ow-n">Short note (optional)</label><input id="ow-n" name="note" class="input" maxlength="280" value="${esc(s.note || '')}" placeholder="e.g. Looking for commercial work, have my own truck"></div>
       <button class="btn gold block" type="submit">Save</button>
-      <p class="xs muted" style="margin:0">Employers see your name, trade, town, confirmed hours and credential count. Your full Passport stays private until you apply or share it.</p></form>`;
+      <p class="xs muted" style="margin:0">Employers see your name, trade, town, Verified status and credential count. Your full Passport stays private until you apply or share it.</p></form>`;
   }
   if (k === 'reach-out') {
     const s = (S.seekers || []).find((x) => x.workerId === sh.id); const w = s?.worker; const emp = S.employers.find((e) => e.id === S.me?.employerId);
@@ -2456,6 +2482,37 @@ document.addEventListener('error', (e) => { const t = e.target; if (t?.tagName =
 let notifUnsub = null, notifTimer = null, notifUser = null;
 const workCmLoading = new Set();
 function rerenderSheet() { sheetKey = null; render(); }
+// credential edit/delete (v25)
+function credSheet(c) {
+  const v = (k) => esc(c?.[k] ?? ''), rd = c ? Number(c.reminderDays) || 0 : 60;
+  return `${sheetHead(c ? 'Edit credential' : 'Add credential')}<form data-form="add-cred" class="stack"${c ? ` data-id="${esc(c.id)}"` : ''}>
+      <div class="field"><label for="ac-n">Name</label><input id="ac-n" name="name" class="input" required maxlength="100" placeholder="e.g. MT Journeyman Electrician License" value="${v('name')}"></div>
+      <div class="g2"><div class="field"><label for="ac-i">Issuer</label><input id="ac-i" name="issuer" class="input" required maxlength="100" placeholder="MT DLI" value="${v('issuer')}"></div><div class="field"><label for="ac-no">Number (optional)</label><input id="ac-no" name="number" class="input" maxlength="40" value="${v('number')}"></div></div>
+      <div class="g2"><div class="field"><label for="ac-is">Issued</label><input id="ac-is" name="issuedOn" type="date" class="input" value="${v('issuedOn')}"></div><div class="field"><label for="ac-ex">Expires (blank = never)</label><input id="ac-ex" name="expiresOn" type="date" class="input" value="${v('expiresOn')}"></div></div>
+      <div class="field"><label for="ac-r">Renewal reminder</label><select id="ac-r" name="reminderDays" class="input">${[[0, 'None'], [30, '30 days before'], [60, '60 days before'], [90, '90 days before']].map(([d, l]) => `<option value="${d}" ${rd === d ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field"><label for="ac-f">${c?.fileName ? `Replace file <span class="xs muted">(now: ${esc(c.fileName)})</span>` : 'Photo or PDF of the card'}</label><input id="ac-f" name="file" type="file" accept="image/*,application/pdf" class="input" style="padding-top:9px"></div>
+      <button class="btn gold block" type="submit">${c ? 'Save changes' : 'Save credential'}</button>
+      <p class="xs muted" style="margin:0">Files are stored privately and are only visible through share links you create.</p></form>`;
+}
+function toastUndo(msg, onUndo, ms = 6000) {
+  const w = document.getElementById('toasts'), t = document.createElement('div'); t.className = 'toast toast-undo';
+  const sp = document.createElement('span'); sp.textContent = msg; const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Undo';
+  let done = false; const kill = () => { done = true; t.remove(); };
+  b.addEventListener('click', () => { if (done) return; kill(); onUndo(); }); t.append(sp, b); w.appendChild(t); setTimeout(() => { if (!done) kill(); }, ms);
+}
+// deletes wait out the Undo window (the stored file can't be restored once removed); flushed if the page is hidden
+const pendingCredDeletes = new Map();
+function commitCredDelete(id) { const p = pendingCredDeletes.get(id); if (!p) return; clearTimeout(p.t); pendingCredDeletes.delete(id); KallusAPI.removeCredential(id, meId()).catch((e) => { toast(e.message || 'Couldn’t delete that credential', true); loadPP().then(render); }); }
+window.addEventListener('pagehide', () => { for (const id of [...pendingCredDeletes.keys()]) commitCredDelete(id); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') for (const id of [...pendingCredDeletes.keys()]) commitCredDelete(id); });
+// compose passport toggle (v25)
+const PP_DEFAULT_CATS = ['work', 'build'];
+document.addEventListener('change', (e) => {
+  const t = e.target; if (!t.closest?.('form[data-form="create-post"]')) return;
+  const tog = document.getElementById('cp-pp'); if (!tog) return;
+  if (t === tog) { tog.dataset.touched = '1'; return; }
+  if (t.name === 'category' && !tog.dataset.touched) tog.checked = PP_DEFAULT_CATS.includes(t.value);
+});
 // post photo gestures (v24): single tap = full photo, double tap = like (never unlikes)
 const findPost = (id) => [...(S.feed || []), S.post, ...(S.userPosts || []), ...(S.crewPosts || [])].find((x) => x && x.id === id);
 function openPhotoFull(a) {
@@ -2685,6 +2742,13 @@ const ACTIONS = {
     render(); await run(() => KallusAPI.toggleLike(d.id, meId()));
   },
   'post-menu': (d) => setState((s) => { s.sheet = { key: 'post-menu', id: d.id }; }),
+  'cred-menu': (d) => setState((s) => { s.sheet = { key: 'cred-menu', id: d.id }; }),
+  'cred-delete': (d) => {
+    const list = S.pp?.credentials || [], i = list.findIndex((x) => x.id === d.id); if (i < 0) return closeSheet();
+    const [c] = list.splice(i, 1); S.sheet = null; render();
+    pendingCredDeletes.set(c.id, { t: setTimeout(() => commitCredDelete(c.id), 6000) });
+    toastUndo(`Deleted ${c.name}`, () => { const p = pendingCredDeletes.get(c.id); if (p) { clearTimeout(p.t); pendingCredDeletes.delete(c.id); } S.pp.credentials.splice(Math.min(i, S.pp.credentials.length), 0, c); render(); });
+  },
   'share-post': async (d) => { const url = `${CONFIG.publicBase}/post/${d.id}`; if (navigator.share) { try { await navigator.share({ title: 'Kallus', text: 'Check out this post on Kallus', url }); } catch { /* dismissed */ } } else copyText(url); },
   'delete-post': async (d) => { await run(() => KallusAPI.deletePost(d.id, meId()), 'Post deleted'); S.sheet = null; if (S.route === 'post') go('#/crew'); else refresh(); },
   copy: (d) => copyText(d.text),
@@ -2853,7 +2917,15 @@ const FORMS = {
   },
   search: async (fd) => { S.search.q = String(fd.get('q') || ''); await runSearch(); document.getElementById('sq')?.blur(); },
   'create-post': async (fd) => {
-    const p = await run(() => KallusAPI.createPost(meId(), { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: S.compose.photo ? [S.compose.photo] : [], crewId: fd.get('crewId') || null, hourEntryId: fd.get('hourEntryId') || null  }), 'Posted to Vibe');
+    const d = { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: S.compose.photo ? [S.compose.photo] : [], crewId: fd.get('crewId') || null};
+    const toPP = !isEmployer() && fd.get('addToPassport') === 'on' && d.photos.length > 0;
+    let p;
+    if (toPP) {   // one upload: work entry + linked Vibe post (keeps the chosen category and the full caption)
+      const me = S.me || {};
+      p = await run(() => KallusAPI.addWorkEntry(meId(), { description: d.body.slice(0, 280) || CATEGORIES[d.category] || 'Finished work', trade: me.trade, town: me.city, region: me.region, tags: d.tags.join(','), crewId: d.crewId || null, photos: d.photos, alsoPost: true, postCategory: d.category, postBody: d.body }),
+        (x) => (x.postFailed ? 'Added to your Passport. The Vibe post didn’t go through.' : 'Posted to Vibe and added to your Passport'));
+      if (p) S.pp = null;
+    } else p = await run(() => KallusAPI.createPost(meId(), d));
     if (p) { S.compose.photo = null; S.compose.crewId = null; S.feedTab = 'everyone'; S.feedCat = 'all'; go('#/crew'); }
   },
   report: async (fd, form) => { const r = await run(() => KallusAPI.reportPost(form.dataset.id, meId(), { reason: fd.get('reason'), note: fd.get('note') }), 'Thanks. We’ll review it, and it’s hidden from your feed.'); if (r !== undefined) { S.sheet = null; if (S.route === 'post') go('#/crew'); else refresh(); } },
@@ -2872,7 +2944,7 @@ const FORMS = {
     await refresh(); if (!before && S.me?.badge?.verified) toast('You’re Verified! The badge now shows on your posts and applications.');
   },
   'vouch-work': async (fd, form) => { if (await run(() => KallusAPI.vouchWorkEntry(form.dataset.id, meId(), { note: fd.get('note') }), 'Vouched. Thanks for backing their work.')) { await refresh({ base: false }); if (S.sheet) setState((s) => { s.sheet = { ...s.sheet, v: Date.now() }; }); } },
-  'add-cred': async (fd) => { const f = fd.get('file'); const d = Object.fromEntries(fd); d.fileName = f && f.name ? f.name : null; d.file = f && f.size ? f : null; if (await run(() => KallusAPI.addCredential(meId(), d), 'Credential saved')) { S.sheet = null; refresh(); } },
+  'add-cred': async (fd, form) => { const f = fd.get('file'); const d = Object.fromEntries(fd); d.fileName = f && f.name ? f.name : null; d.file = f && f.size ? f : null; const id = form?.dataset?.id; if (await run(() => (id ? KallusAPI.updateCredential(meId(), id, d) : KallusAPI.addCredential(meId(), d)), id ? 'Credential updated' : 'Credential saved')) { S.sheet = null; refresh(); } },
   'create-share': async (fd) => {
     const fields = Object.entries(S.pp.visibility).filter(([, v]) => v).map(([k]) => k);
     const g = await run(() => KallusAPI.createShareGrant(meId(), { label: fd.get('label').trim() || 'Share link', fields, expiresInDays: Number(fd.get('exp')) }), 'Share link created');
