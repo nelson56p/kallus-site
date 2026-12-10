@@ -43,6 +43,219 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const CREW_EMOJI = ['🛠', '🦌', '🎣', '🛻', '⚡', '🪵', '🔥', '🚜', '🔨', '🧰', '🧱', '🏠', '🌲', '🐟', '👷', '🦺'];
 const safeEmoji = (v) => esc(CREW_EMOJI.includes(String(v ?? '')) ? v : '🛠');
 const safeColor = (v, fallback = '#c9a463') => (/^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(String(v ?? '')) ? String(v) : fallback);
+// Crew icons: 24x24 stroke glyphs (currentColor), keyed by crews.icon. Inline so the CSP (script-src 'self') is untouched.
+const CREW_ICONS = {
+  bolt: '<path d="M13.2 2.5 5 13.6h6L10 21.5l9-12.1h-6.1z"/>',
+  framing: '<path d="m9.6 10.4-6 8.2a1.7 1.7 0 0 0 2.4 2.4l8.2-6"/><path d="m9 6.2 5-3.4 7 7-3.4 5-3.2-1.6-4.5-4.5z"/>',
+  wrench: '<path d="M15.6 3.6a4.6 4.6 0 0 0-4.3 6.2l-7.5 7.5a2.1 2.1 0 0 0 3 3l7.5-7.5a4.6 4.6 0 0 0 6.2-4.3l-3 2.9-2.7-.7-.7-2.7z"/>',
+  snowflake: '<path d="M12 2.5v19M3.8 7.2l16.4 9.6M3.8 16.8l16.4-9.6"/><path d="m9.6 4.2 2.4 2.2 2.4-2.2M9.6 19.8l2.4-2.2 2.4 2.2"/>',
+  barrow: '<path d="M3.5 8.5h13.2L14 15.5H7z"/><path d="M3.5 8.5 2 5.5M7.4 15.5l-2 5M14 15.5l3 1.3"/><circle cx="19" cy="17" r="2.4"/>',
+  roof: '<path d="m2.5 12.2 9.5-8 9.5 8"/><path d="M5 10.4V20h14v-9.6"/><path d="M9.6 20v-5.2h4.8V20"/>',
+  flame: '<path d="M12 2.5c.9 3.6 5.2 5.7 5.2 10.6a5.2 5.2 0 0 1-10.4 0c0-2 .9-3.4 2-4.4.2 1.6.9 2.3 1.8 2.8-.3-3 .1-6.2 1.4-9z"/>',
+  excavator: '<rect x="3" y="16.5" width="12" height="4" rx="2"/><path d="M5 16.5v-5h6.2l2.3 3v2"/><path d="M11 11.5 17 5l3.8 3.8"/><path d="m20.8 8.8-1.2 5h-3.2"/>',
+  piston: '<rect x="7" y="3" width="10" height="9.5" rx="1.6"/><path d="M7 7.2h10M12 12.5v5"/><circle cx="12" cy="19.4" r="2"/>',
+  drywall: '<rect x="4" y="3.5" width="14" height="5" rx="1.6"/><path d="M18 6h2.2v4.2H12v2.6"/><rect x="10.4" y="12.8" width="3.2" height="8" rx="1.1"/>',
+  hardhat: '<path d="M4.5 17.5a7.5 7.5 0 0 1 15 0"/><path d="M2.5 17.5h19"/><path d="M10 17.5V9.8a2 2 0 0 1 4 0v7.7"/>',
+  antlers: '<path d="M12 21v-7"/><path d="M12 14c-4 0-6.5-3-7-8M12 14c4 0 6.5-3 7-8"/><path d="M8 11.6 4 11.2M7 9 3.2 8M16 11.6l4-.4M17 9l3.8-1M9.6 7.4 8.4 3.2M14.4 7.4l1.2-4.2"/>',
+  fly: '<path d="M3 12c3-5 9-6 14-3l4-2v10l-4-2c-5 3-11 2-14-3z"/><circle cx="8" cy="11" r=".9" fill="currentColor"/>',
+  'ice-hole': '<ellipse cx="12" cy="18" rx="8" ry="2.8"/><path d="M12 3v13"/><path d="M12 16c0 2 3.2 2 3.2 0"/>',
+  sled: '<rect x="9.5" y="15.5" width="11" height="3.8" rx="1.9"/><path d="M3.6 15.8 5.2 11h6.4l2.6 2.6h5"/><path d="M8.4 11 9.6 7.6"/><path d="M2.2 17.2c0 1.7 1 2.4 2.6 2.4H9"/>',
+  truck: '<path d="M2.5 17.5v-10h10.8v10"/><path d="M13.3 10.4h4.1l4.1 3.2v3.9h-8.2"/><circle cx="7" cy="18.2" r="2"/><circle cx="17.3" cy="18.2" r="2"/>',
+  mountain: '<path d="M2 20.5 9 7.5l4 7 3-4.2 6 10.2z"/><path d="m7.4 10.4 1.6 1.8 1.6-1.2"/>',
+  workbench: '<path d="M3 9.5h18v3H3z"/><path d="M5 12.5v8M19 12.5v8M5 16.5h14"/><path d="M9 9.5V5h3.2v4.5"/>',
+};
+const crewOf = (c) => (c && (S.crews || []).find((x) => x.id === c.id)) || c;
+const crewColor = (c) => (/^#[0-9a-f]{6}$/i.test(c?.color || '') ? c.color : '#c9a463');
+/** Tile with the crew's own icon + accent color. size: 'sm' | 'md' | 'lg'. Falls back to the emoji glyph. */
+function crewIcon(c, size = 'md') {
+  const col = crewColor(c);
+  const glyph = CREW_ICONS[c?.icon];
+  const inner = glyph ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyph}</svg>` : `<span class="cglyph">${safeEmoji(c?.emoji)}</span>`;
+  return `<span class="cicon ${size}" style="color:${col};background:${col}22;border-color:${col}55" aria-hidden="true">${inner}</span>`;
+}
+/** The seeded crew lineup. Mirrors reference/migrations/006_crew_lineup.sql; the demo data uses it too. */
+const CREW_LINEUP = [
+  {
+   "slug": "live-wire",
+   "name": "Live Wire",
+   "kind": "trade",
+   "trade": "electrical",
+   "emoji": "⚡",
+   "icon": "bolt",
+   "color": "#7c8cff",
+   "description": "Wiremen, service techs and apprentices. Lock out, tag out, go home."
+  },
+  {
+   "slug": "framed-up",
+   "name": "Framed Up",
+   "kind": "trade",
+   "trade": "carpentry",
+   "emoji": "🔨",
+   "icon": "framing",
+   "color": "#e0b872",
+   "description": "Framing, finish, cabinets and timber frame. Measure twice."
+  },
+  {
+   "slug": "pipe-wrench-club",
+   "name": "Pipe Wrench Club",
+   "kind": "trade",
+   "trade": "plumbing",
+   "emoji": "🧰",
+   "icon": "wrench",
+   "color": "#3fa7d6",
+   "description": "Plumbers and pipefitters. Number one in the number two business."
+  },
+  {
+   "slug": "twenty-below",
+   "name": "Twenty Below",
+   "kind": "trade",
+   "trade": "hvac",
+   "emoji": "🛠",
+   "icon": "snowflake",
+   "color": "#9be7ff",
+   "description": "HVAC and refrigeration. Busiest when the thermometer bottoms out."
+  },
+  {
+   "slug": "pour-day",
+   "name": "Pour Day",
+   "kind": "trade",
+   "trade": "concrete",
+   "emoji": "🧱",
+   "icon": "barrow",
+   "color": "#c2b8a3",
+   "description": "Slabs, foundations and stamped work. You only get one pour."
+  },
+  {
+   "slug": "roof-rats",
+   "name": "Roof Rats",
+   "kind": "trade",
+   "trade": null,
+   "emoji": "🏠",
+   "icon": "roof",
+   "color": "#e06c4f",
+   "description": "Shingle, metal and commercial roofing. Heights are the job."
+  },
+  {
+   "slug": "hot-beads",
+   "name": "Hot Beads",
+   "kind": "trade",
+   "trade": "welding",
+   "emoji": "🔥",
+   "icon": "flame",
+   "color": "#ff8a1f",
+   "description": "Structural, pipe and shop fab. Good welds only."
+  },
+  {
+   "slug": "yellow-iron",
+   "name": "Yellow Iron",
+   "kind": "trade",
+   "trade": "heavy_equipment",
+   "emoji": "🚜",
+   "icon": "excavator",
+   "color": "#f2b705",
+   "description": "Excavator, dozer and grader operators. Moving Montana by the yard."
+  },
+  {
+   "slug": "black-smoke",
+   "name": "Black Smoke Diesel",
+   "kind": "trade",
+   "trade": null,
+   "emoji": "🛠",
+   "icon": "piston",
+   "color": "#8e9aaf",
+   "description": "Fleet, ag and heavy-equipment mechanics. Fix it so they can run it."
+  },
+  {
+   "slug": "mud-and-tape",
+   "name": "Mud & Tape",
+   "kind": "trade",
+   "trade": null,
+   "emoji": "🧰",
+   "icon": "drywall",
+   "color": "#efe8d8",
+   "description": "Hang, tape, finish and paint. Flat walls, no ridges."
+  },
+  {
+   "slug": "first-year-club",
+   "name": "First Year Club",
+   "kind": "trade",
+   "trade": null,
+   "emoji": "👷",
+   "icon": "hardhat",
+   "color": "#a3e635",
+   "description": "New to the trades? Ask anything. The veterans answer."
+  },
+  {
+   "slug": "bugle-season",
+   "name": "Bugle Season",
+   "kind": "passion",
+   "trade": null,
+   "emoji": "🦌",
+   "icon": "antlers",
+   "color": "#9c6b3c",
+   "description": "Elk camp setups, pack-outs and opening day."
+  },
+  {
+   "slug": "hatch-chasers",
+   "name": "Hatch Chasers",
+   "kind": "passion",
+   "trade": null,
+   "emoji": "🎣",
+   "icon": "fly",
+   "color": "#2ec4b6",
+   "description": "Montana rivers, flies and the one that got away."
+  },
+  {
+   "slug": "hardwater-club",
+   "name": "Hardwater Club",
+   "kind": "passion",
+   "trade": null,
+   "emoji": "🐟",
+   "icon": "ice-hole",
+   "color": "#5b8def",
+   "description": "Ice shacks, augers and frozen lakes."
+  },
+  {
+   "slug": "sled-heads",
+   "name": "Sled Heads",
+   "kind": "passion",
+   "trade": null,
+   "emoji": "🛠",
+   "icon": "sled",
+   "color": "#ff6b6b",
+   "description": "Sled builds and backcountry rides."
+  },
+  {
+   "slug": "dually-life",
+   "name": "Dually Life",
+   "kind": "passion",
+   "trade": null,
+   "emoji": "🛻",
+   "icon": "truck",
+   "color": "#b23a48",
+   "description": "Work trucks, diesel builds and trailers that earn their keep."
+  },
+  {
+   "slug": "beyond-trailhead",
+   "name": "Beyond the Trailhead",
+   "kind": "passion",
+   "trade": null,
+   "emoji": "🌲",
+   "icon": "mountain",
+   "color": "#34a56f",
+   "description": "Skiing, hiking, horseback and packing in."
+  },
+  {
+   "slug": "saturday-shop",
+   "name": "Saturday Shop",
+   "kind": "passion",
+   "trade": null,
+   "emoji": "🔨",
+   "icon": "workbench",
+   "color": "#b08968",
+   "description": "Garage shops, woodworking and weekend builds."
+  }
+];
 const safeCat = (v) => (Object.prototype.hasOwnProperty.call(CATEGORIES, v) ? v : 'work');
 const safeImg = (src) => {
   const s = String(src ?? '');
@@ -138,16 +351,10 @@ function buildSeed() {
     { id: 'emp_tss', name: 'Treasure State Solar', ...city('Helena'), verified: true, color: '#4a401d', about: 'Residential & ag solar installs.' },
   ];
   const employerMembers = [{ employerId: 'emp_bridger', userId: 'u_tess', role: 'owner' }, { employerId: 'emp_timberworks', userId: 'u_ray', role: 'owner' }];
-  const crews = [
-    { id: 'cr_sparkies', name: 'Gallatin Sparkies', kind: 'trade', trade: 'electrical', emoji: '⚡', city: 'Bozeman', about: 'Electricians of the Gallatin Valley.' },
-    { id: 'cr_frame', name: 'Big Sky Framers', kind: 'trade', trade: 'timber_frame', emoji: '🪵', city: 'Big Sky', about: 'Framers & timber wrights.' },
-    { id: 'cr_elk', name: 'Yellowstone Elk Camp', kind: 'passion', emoji: '🦌', city: 'Livingston', about: 'Tradespeople who hunt. Ethics first.' },
-    { id: 'cr_fly', name: 'Clark Fork Fly Crew', kind: 'passion', emoji: '🎣', city: 'Missoula', about: 'After-shift fly fishing.' },
-    { id: 'cr_diesel', name: 'Diesel & Dirt MT', kind: 'passion', emoji: '🛻', city: 'Billings', about: 'Truck builds, fab, and shop talk.' },
-  ];
-  const crewMembers = [['cr_sparkies', 'u_cody'], ['cr_sparkies', 'u_dakota'], ['cr_sparkies', 'u_ben'], ['cr_frame', 'u_jess'], ['cr_elk', 'u_cody'], ['cr_elk', 'u_marcus'], ['cr_fly', 'u_hannah'], ['cr_fly', 'u_cody'], ['cr_diesel', 'u_marcus'], ['cr_diesel', 'u_kyle']].map(([crewId, userId]) => ({ crewId, userId }));
+  const crews = CREW_LINEUP.map((c) => ({ ...c, id: `cr_${c.slug}`, about: c.description }));
+  const crewMembers = [['cr_live-wire', 'u_cody'], ['cr_live-wire', 'u_dakota'], ['cr_live-wire', 'u_ben'], ['cr_framed-up', 'u_jess'], ['cr_framed-up', 'u_luis'], ['cr_bugle-season', 'u_cody'], ['cr_bugle-season', 'u_marcus'], ['cr_hatch-chasers', 'u_hannah'], ['cr_hatch-chasers', 'u_cody'], ['cr_dually-life', 'u_marcus'], ['cr_dually-life', 'u_kyle'], ['cr_hot-beads', 'u_kyle'], ['cr_hot-beads', 'u_marcus'], ['cr_first-year-club', 'u_dakota'], ['cr_yellow-iron', 'u_marcus'], ['cr_pour-day', 'u_luis']].map(([crewId, userId]) => ({ crewId, userId }));
   const follows = [
-    ['u_cody', 'user', 'u_jess'], ['u_cody', 'user', 'u_ben'], ['u_cody', 'user', 'u_hannah'], ['u_cody', 'trade', 'electrical'], ['u_cody', 'crew', 'cr_elk'], ['u_cody', 'crew', 'cr_sparkies'],
+    ['u_cody', 'user', 'u_jess'], ['u_cody', 'user', 'u_ben'], ['u_cody', 'user', 'u_hannah'], ['u_cody', 'trade', 'electrical'], ['u_cody', 'crew', 'cr_bugle-season'], ['u_cody', 'crew', 'cr_live-wire'],
     ['u_jess', 'user', 'u_cody'], ['u_ben', 'user', 'u_cody'], ['u_dakota', 'user', 'u_cody'], ['u_dakota', 'user', 'u_ben'], ['u_marcus', 'user', 'u_kyle'], ['u_hannah', 'user', 'u_cody'],
     ['u_tess', 'trade', 'electrical'], ['u_tess', 'trade', 'concrete'], ['u_tess', 'user', 'u_cody'],
   ].map(([followerId, targetType, targetId]) => ({ followerId, targetType, targetId, createdAt: at(30) }));
@@ -202,16 +409,16 @@ function buildSeed() {
   const Post = (id, authorId, daysAgo, hour, category, scene, body, tags, extra = {}) => { const a = profiles.find((p) => p.id === authorId); return { id, authorId, category, tags, body, photos: scene ? [{ type: 'scene', scene }] : [], trade: a.trade, city: a.city, region: a.region, lat: a.lat, lng: a.lng, crewId: extra.crewId || null, hourEntryId: extra.hourEntryId || null, createdAt: at(daysAgo, hour), hidden: false }; };
   const posts = [
     Post('p1', 'u_cody', 0.1, 7, 'work', 'panel', '200A service upgrade in a 1962 ranch house off Durston. Fuse box out, new panel + whole-home surge in. Passed rough-in first try.', ['electrical', 'serviceupgrade', 'bozeman'], { hourEntryId: panelEntry }),
-    Post('p2', 'u_jess', 0.3, 5, 'build', 'timber', 'Raised the ridge on a Douglas fir frame above Big Sky today. Lone Peak keeping an eye on us. 🏔️', ['timberframe', 'bigsky', 'joinery'], { crewId: 'cr_frame' }),
-    Post('p3', 'u_marcus', 1, 18, 'passion', 'truck', "Finally got the '06 Cummins on 37s. Leveling kit + a bumper I welded up this winter.", ['truckbuild', 'cummins', 'fab'], { crewId: 'cr_diesel' }),
-    Post('p4', 'u_hannah', 1, 20, 'passion', 'river', 'Clark Fork after work. Skwalas are starting early this year.', ['flyfishing', 'missoula'], { crewId: 'cr_fly' }),
-    Post('p5', 'u_cody', 2, 19, 'passion', 'elk', "Opening weekend in the Gravelly Range. Didn't fill the tag, but what a sunrise.", ['elk', 'hunting', 'montana'], { crewId: 'cr_elk' }),
+    Post('p2', 'u_jess', 0.3, 5, 'build', 'timber', 'Raised the ridge on a Douglas fir frame above Big Sky today. Lone Peak keeping an eye on us. 🏔️', ['timberframe', 'bigsky', 'joinery'], { crewId: 'cr_framed-up' }),
+    Post('p3', 'u_marcus', 1, 18, 'passion', 'truck', "Finally got the '06 Cummins on 37s. Leveling kit + a bumper I welded up this winter.", ['truckbuild', 'cummins', 'fab'], { crewId: 'cr_dually-life' }),
+    Post('p4', 'u_hannah', 1, 20, 'passion', 'river', 'Clark Fork after work. Skwalas are starting early this year.', ['flyfishing', 'missoula'], { crewId: 'cr_hatch-chasers' }),
+    Post('p5', 'u_cody', 2, 19, 'passion', 'elk', "Opening weekend in the Gravelly Range. Didn't fill the tag, but what a sunrise.", ['elk', 'hunting', 'montana'], { crewId: 'cr_bugle-season' }),
     Post('p6', 'u_marcus', 3, 16, 'work', 'excavator', 'Basement dig for a 4-plex in the West End. Frost is coming early — racing it.', ['heavyequipment', 'billings']),
     Post('p7', 'u_luis', 3, 14, 'work', 'concrete', 'Broom finish + saw cuts on a 3,000 sq ft shop slab in Belgrade. 5:30am pour, done by lunch.', ['concrete', 'flatwork']),
-    Post('p8', 'u_ben', 4, 12, 'tools', 'tools', 'Shop wall reorg. Every tool has a home, every home has a label. Apprentices: an organized van saves you an hour a day.', ['toolsetup', 'mentor'], { crewId: 'cr_sparkies' }),
-    Post('p9', 'u_dakota', 5, 17, 'work', 'panel', 'First solo rough-in signed off by my journeyman. Small win, big day.', ['apprentice', 'electrical'], { crewId: 'cr_sparkies' }),
+    Post('p8', 'u_ben', 4, 12, 'tools', 'tools', 'Shop wall reorg. Every tool has a home, every home has a label. Apprentices: an organized van saves you an hour a day.', ['toolsetup', 'mentor'], { crewId: 'cr_live-wire' }),
+    Post('p9', 'u_dakota', 5, 17, 'work', 'panel', 'First solo rough-in signed off by my journeyman. Small win, big day.', ['apprentice', 'electrical'], { crewId: 'cr_live-wire' }),
     Post('p10', 'u_jess', 6, 15, 'build', 'cabin', 'Finished a cedar sauna for a client on the Gallatin. Woodsmoke + snow = done right.', ['sauna', 'finishcarpentry']),
-    Post('p11', 'u_kyle', 7, 11, 'tools', 'truck', 'Rig build is done: welder, bottles, and a drawer for every rod. Ready for travel work.', ['welding', 'rigbuild'], { crewId: 'cr_diesel' }),
+    Post('p11', 'u_kyle', 7, 11, 'tools', 'truck', 'Rig build is done: welder, bottles, and a drawer for every rod. Ready for travel work.', ['welding', 'rigbuild'], { crewId: 'cr_hot-beads' }),
   ];
   const likers = { p1: ['u_jess', 'u_ben', 'u_dakota', 'u_hannah', 'u_tess', 'u_maria'], p2: ['u_cody', 'u_ray', 'u_hannah', 'u_ben', 'u_marcus'], p3: ['u_kyle', 'u_cody', 'u_luis'], p4: ['u_cody', 'u_jess', 'u_ben'], p5: ['u_marcus', 'u_dakota', 'u_jess', 'u_hannah'], p6: ['u_kyle', 'u_luis'], p7: ['u_tess', 'u_marcus'], p8: ['u_cody', 'u_dakota', 'u_maria', 'u_kyle'], p9: ['u_ben', 'u_cody'], p10: ['u_ray', 'u_cody', 'u_hannah'], p11: ['u_marcus'] };
   const likes = Object.entries(likers).flatMap(([postId, us]) => us.map((userId) => ({ postId, userId, createdAt: at(0.5) })));
@@ -554,7 +761,7 @@ class SupabaseAdapter {
     return { ...p, badge: p.stats ? Domain.badge(p, p.stats) : { verified: !!row.verified, criteria: [] }, followers: followers.count, following: following.count, crews: (await this._q(this.sb.from('crew_members').select('crew:crews(*)').eq('user_id', id))).map((x) => x.crew) };
   }
   async listEmployers() { return this._q(this.sb.from('employers').select('*')); }
-  async listCrews() { return (await this._q(this.sb.from('crews').select('*, members:crew_members(count)'))).map((c) => ({ ...c, memberCount: c.members?.[0]?.count ?? 0 })); }
+  async listCrews() { return (await this._q(this.sb.from('crews').select('*, members:crew_members(count)').order('sort_order').order('name'))).map((c) => ({ ...c, memberCount: c.members?.[0]?.count ?? 0 })); }
   async getCrew(id, viewerId) {
     const c = await this._q(this.sb.from('crews').select('*, members:crew_members(count)').eq('id', id).single());
     const ms = await this._q(this.sb.from('crew_members').select('user_id, joined_at').eq('crew_id', id).order('joined_at', { ascending: false }).limit(24));
@@ -765,7 +972,7 @@ function asideCrew() {
   const b = S.me?.badge;
   return `<div class="stack">
     ${!isEmployer() && b ? `<div class="card"><div class="row between"><h3>Your badge</h3>${b.verified ? '<span class="pill gold">Verified</span>' : `<span class="pill">${b.criteria.filter((c) => c.met).length}/${b.criteria.length}</span>`}</div><div class="muted xs" style="margin-top:6px">${b.verified ? 'Shows on every post and application.' : 'Finish the checklist in Passport to earn it.'}</div><a class="btn small block" style="margin-top:10px" href="#/passport">Open Passport</a></div>` : ''}
-    <div class="card"><h3 style="margin-bottom:8px">Crews</h3>${S.crews.map((c) => `<div class="row" style="padding:7px 0"><a class="row grow" style="gap:10px;color:inherit;text-decoration:none" href="#/crews/${esc(c.id)}"><span style="font-size:20px" aria-hidden="true">${safeEmoji(c.emoji)}</span><span class="grow"><span class="sm name" style="display:block">${esc(c.name)}</span><span class="xs muted">${crewKind(c)} · ${c.memberCount} member${c.memberCount === 1 ? '' : 's'}</span></span></a>${joinBtn(c.id)}</div>`).join('')}</div>
+    <div class="card"><h3 style="margin-bottom:8px">Crews</h3>${S.crews.map((c) => `<div class="row" style="padding:7px 0"><a class="row grow" style="gap:10px;color:inherit;text-decoration:none" href="#/crews/${esc(c.id)}">${crewIcon(c, 'sm')}<span class="grow"><span class="sm name" style="display:block">${esc(c.name)}</span><span class="xs muted">${crewKind(c)} · ${c.memberCount} member${c.memberCount === 1 ? '' : 's'}</span></span></a>${joinBtn(c.id)}</div>`).join('')}</div>
     <div class="card"><h3 style="margin-bottom:8px">Trades</h3><div class="row wrap">${Object.entries(TRADES).map(([k, v]) => `<button class="chip" type="button" data-action="follow" data-type="trade" data-id="${k}" aria-pressed="${isFollowing('trade', k)}">${esc(v)}</button>`).join('')}</div></div>
     <p class="xs muted" style="padding:0 4px">No ads. Real names. Report anything that isn’t right.</p></div>`;
 }
@@ -780,7 +987,7 @@ function postCard(p, full = false) {
       <button class="iconbtn" style="width:34px;height:34px;border:0;background:transparent" type="button" data-action="post-menu" data-id="${esc(p.id)}" aria-label="More options">${icon('i-more')}</button></div>
     ${photo ? `<a href="#/post/${esc(p.id)}" class="photo" aria-label="Open post">${photoHtml(photo)}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : ''}
     <div class="post-b">
-      <div class="row wrap" style="gap:6px"><span class="cat ${safeCat(p.category)}">${esc(CATEGORIES[p.category])}</span>${p.crew ? `<a class="pill" style="text-decoration:none" href="#/crews/${esc(p.crew.id)}">${safeEmoji(p.crew.emoji)} ${esc(p.crew.name)}</a>` : ''}</div>
+      <div class="row wrap" style="gap:6px"><span class="cat ${safeCat(p.category)}">${esc(CATEGORIES[p.category])}</span>${p.crew ? (() => { const c = crewOf(p.crew); return `<a class="pill crewpill" style="color:${crewColor(c)};border-color:${crewColor(c)}55" href="#/crews/${esc(c.id)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; })() : ''}</div>
       ${p.body ? `<p>${esc(full || p.body.length < 220 ? p.body : p.body.slice(0, 200) + '…')}</p>` : ''}
       ${p.tags?.length ? `<div class="tags" style="margin-top:6px">${p.tags.map((t) => `<span class="tag">#${esc(t)}</span>`).join('')}</div>` : ''}
       ${p.hourEntry ? `<div class="backed">${icon('i-shield')}<span>Backed by <b>${fmtH(p.hourEntry.hours)} foreman-confirmed hrs</b>${p.hourEntry.confirmedByName ? ` · ${esc(p.hourEntry.confirmedByName)}` : ''}</span></div>` : ''}
@@ -793,7 +1000,7 @@ function postCard(p, full = false) {
 function viewCrew() {
   const tabsH = `<div class="seg" role="group" aria-label="Feed">${[['following', 'Following'], ['trades', 'Trades'], ['nearby', 'Nearby']].map(([k, l]) => `<button type="button" data-action="feed-tab" data-tab="${k}" aria-pressed="${S.feedTab === k}">${l}</button>`).join('')}</div>`;
   const cats = `<div class="chips" style="margin-top:10px" role="group" aria-label="Category">${[['all', 'All'], ...Object.entries(CATEGORIES)].map(([k, l]) => `<button class="chip" type="button" data-action="feed-cat" data-cat="${k}" aria-pressed="${S.feedCat === k}">${esc(l)}</button>`).join('')}</div>`;
-  const discover = S.feedTab === 'following' ? `<div class="sec-h" style="margin-top:14px"><h3>Crews to join</h3></div><div class="discover">${S.crews.map((c) => `<div class="dcard"><a href="#/crews/${esc(c.id)}" class="dcard-link" aria-label="Open ${esc(c.name)}"><div class="ic" aria-hidden="true">${safeEmoji(c.emoji)}</div><div class="sm name" style="line-height:1.2">${esc(c.name)}</div><div class="xs muted">${crewKind(c)} · ${c.memberCount}</div></a>${joinBtn(c.id)}</div>`).join('')}</div>`
+  const discover = S.feedTab === 'following' ? `<div class="sec-h" style="margin-top:14px"><h3>Crews to join</h3></div><div class="discover">${S.crews.map((c) => `<div class="dcard" style="--cc:${crewColor(c)}"><a href="#/crews/${esc(c.id)}" class="dcard-link" aria-label="Open ${esc(c.name)}">${crewIcon(c, 'md')}<div class="sm name" style="line-height:1.2">${esc(c.name)}</div><div class="xs muted tagline">${esc(c.description || '')}</div><div class="xs muted">${crewKind(c)} · ${c.memberCount}</div></a>${joinBtn(c.id)}</div>`).join('')}</div>`
     : S.feedTab === 'trades' ? `<div class="chips" style="margin-top:10px">${Object.entries(TRADES).map(([k, v]) => `<button class="chip" type="button" data-action="follow" data-type="trade" data-id="${k}" aria-pressed="${isFollowing('trade', k) || S.me?.trade === k}" ${S.me?.trade === k ? 'disabled title="Your trade"' : ''}>${isFollowing('trade', k) || S.me?.trade === k ? '✓ ' : '+ '}${esc(v)}</button>`).join('')}</div>`
     : `<p class="xs muted" style="margin:10px 2px 0">${icon('i-pin')} Within ${CONFIG.nearbyMiles} mi of ${esc(S.me?.city || '')}</p>`;
   const vibeHead = `<div class="vibe-head" style="margin:2px 2px 12px"><h2 style="font-size:20px;margin:0">Vibe</h2><p class="xs muted" style="margin:2px 0 0">Work and passions from the trades.</p></div>`;
@@ -813,10 +1020,10 @@ function viewPost() {
 function viewCrewPage() {
   const c = S.crewPage; if (!c) return skel(2);
   const url = `${CONFIG.publicBase}/crews/${c.id}`;
-  return `<section class="card crew-hero">
-    <div class="row" style="gap:14px;align-items:flex-start"><div class="crew-ic" aria-hidden="true">${safeEmoji(c.emoji)}</div>
+  return `<section class="card crew-hero" style="--cc:${crewColor(c)}">
+    <div class="row" style="gap:14px;align-items:flex-start">${crewIcon(c, 'lg')}
       <div class="grow" style="min-width:0"><h2 style="margin:0;font-size:21px">${esc(c.name)}</h2><div class="xs muted" style="margin-top:2px">${crewKind(c)} · ${c.memberCount} member${c.memberCount === 1 ? '' : 's'}</div>
-      ${c.description ? `<p class="sm" style="margin:8px 0 0">${esc(c.description)}</p>` : ''}</div></div>
+      ${c.description ? `<p class="sm crew-tagline" style="margin:8px 0 0">${esc(c.description)}</p>` : ''}</div></div>
     ${c.members?.length ? `<div class="row crew-members" style="margin-top:14px" aria-label="Members">${c.members.slice(0, 10).map((m) => av(m, 'sm')).join('')}${c.memberCount > 10 ? `<span class="xs muted">+${c.memberCount - 10}</span>` : ''}</div>` : ''}
     <div class="row wrap" style="margin-top:14px;gap:8px">
       ${c.isMember ? `<a class="btn gold small" href="#/compose" data-action="compose-crew" data-id="${esc(c.id)}">${icon('i-plus')} Post to this crew</a><button class="btn small ghost" type="button" data-action="crew-join" data-id="${esc(c.id)}">Leave crew</button>`
@@ -852,7 +1059,7 @@ function viewUser() {
     <div class="stats" style="border-top:1px solid var(--line);margin-top:14px"><div class="stat"><b>${S.userPosts?.length ?? '–'}</b><span>Posts</span></div><div class="stat"><b>${u.followers}</b><span>Followers</span></div><div class="stat"><b>${u.following}</b><span>Following</span></div><div class="stat"><b>${u.stats ? fmtH(u.stats.confirmedHours12m) : '—'}</b><span>Conf. hrs</span></div></div>
     <div class="row" style="justify-content:center;margin-top:14px">${mine ? `<a class="btn small" href="#/passport">Open my Passport</a><button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button>` : `${followBtn('user', u.id)}`}</div>
     ${u.kind === 'worker' ? `<div class="row wrap" style="justify-content:center;margin-top:12px">${u.badge.verified ? '<span class="pill gold">Verified tradesperson</span>' : u.badge.criteria.length ? `<span class="pill">${u.badge.criteria.filter((c) => c.met).length}/${u.badge.criteria.length} toward Verified</span>` : '<span class="pill">Not verified yet</span>'}</div>` : ''}
-    ${(u.passions || []).length || (u.crews || []).length ? `<div class="row wrap" style="justify-content:center;margin-top:10px">${u.passions.map((p) => `<span class="pill">${esc(p)}</span>`).join('')}${(u.crews || []).filter(Boolean).map((c) => `<a class="pill" style="text-decoration:none" href="#/crews/${esc(c.id)}">${safeEmoji(c.emoji)} ${esc(c.name)}</a>`).join('')}</div>` : ''}
+    ${(u.passions || []).length || (u.crews || []).length ? `<div class="row wrap" style="justify-content:center;margin-top:10px">${u.passions.map((p) => `<span class="pill">${esc(p)}</span>`).join('')}${(u.crews || []).filter(Boolean).map((c0) => { const c = crewOf(c0); return `<a class="pill crewpill" style="color:${crewColor(c)};border-color:${crewColor(c)}55" href="#/crews/${esc(c.id)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; }).join('')}</div>` : ''}
   </section>
   <div class="sec-h"><h3>Posts</h3></div>
   ${!S.userPosts ? skel(1) : S.userPosts.length ? `<div class="grid3">${S.userPosts.map((p) => `<a href="#/post/${esc(p.id)}" aria-label="Post: ${esc((p.body || '').slice(0, 40))}">${p.photos[0] ? photoHtml(p.photos[0], false) : `<div style="padding:8px;font-size:11px">${esc((p.body || '').slice(0, 60))}</div>`}</a>`).join('')}</div>` : empty('No posts yet.')}`;

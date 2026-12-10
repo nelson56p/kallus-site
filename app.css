@@ -220,3 +220,19 @@ label.chip:has(input:checked){background:var(--gold);color:#16120a;border-color:
 .crew-members .xs{margin-left:12px}
 .share-qr{background:#fff;padding:0}
 .share-qr.big{width:min(260px,72vw);height:min(260px,72vw);border-radius:14px}
+
+/* Crew icon tiles and cards (accent color comes from the crew's own color) */
+.cicon{flex:none;display:inline-grid;place-items:center;border:1px solid;border-radius:11px;vertical-align:middle}
+.cicon svg{width:58%;height:58%}
+.cicon .cglyph{font-size:.9em}
+.cicon.xs{width:18px;height:18px;border-radius:6px;border:0;background:transparent!important}
+.cicon.xs svg{width:100%;height:100%}
+.cicon.sm{width:32px;height:32px;border-radius:10px}
+.cicon.md{width:40px;height:40px;border-radius:12px}
+.cicon.lg{width:64px;height:64px;border-radius:18px}
+.dcard{width:188px;border-top:2px solid var(--cc,var(--line));gap:7px}
+.dcard .tagline{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;min-height:3.9em;line-height:1.3}
+.pill.crewpill{display:inline-flex;align-items:center;gap:5px;background:transparent;text-decoration:none}
+.crew-hero{border-top:3px solid var(--cc,var(--line));background:linear-gradient(180deg,color-mix(in srgb,var(--cc,#c9a463) 12%,var(--card)),var(--card) 62%)}
+.crew-hero h2{letter-spacing:-.01em}
+.crew-hero .crew-tagline{color:var(--ink);opacity:.92}
