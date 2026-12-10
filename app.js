@@ -650,14 +650,14 @@ class MockAdapter {
   updateProfile(userId, d) { return this._io(() => { const p = this._p(userId); if (!p) throw new Error('Profile not found'); Object.assign(p, { displayName: d.displayName, title: d.title || null, bio: d.bio || null, ...(p.kind === 'worker' ? { trade: d.trade || p.trade, passions: String(d.passions || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8) } : {}), ...(d.city ? { city: d.city, region: d.region || p.region, country: d.country || '', lat: d.lat ?? null, lng: d.lng ?? null } : {}) }); }); }
 
   // ---- crew ----
-  listFeed(viewerId, { tab = 'following', category = 'all' } = {}) {
+  listFeed(viewerId, { tab = 'everyone', category = 'all' } = {}) {
     return this._io(() => {
       const me = this._p(viewerId); const fs = this.db.follows.filter((f) => f.followerId === viewerId);
       const users = new Set([viewerId, ...fs.filter((f) => f.targetType === 'user').map((f) => f.targetId)]);
       const crews = new Set([...fs.filter((f) => f.targetType === 'crew').map((f) => f.targetId), ...this.db.crewMembers.filter((m) => m.userId === viewerId).map((m) => m.crewId)]);
       const trades = new Set([...fs.filter((f) => f.targetType === 'trade').map((f) => f.targetId), me.trade].filter(Boolean));
       return this.db.posts.filter((p) => !p.hidden && !this.db.reports.some((r) => r.postId === p.id && r.reporterId === viewerId))
-        .filter((p) => tab === 'following' ? users.has(p.authorId) || crews.has(p.crewId) : tab === 'trades' ? trades.has(p.trade) : nearEnough(me, p, CONFIG.nearbyMiles, CONFIG.nearbyMiles))
+        .filter((p) => tab === 'everyone' || p.authorId === viewerId ? true : tab === 'following' ? users.has(p.authorId) || crews.has(p.crewId) : tab === 'trades' ? trades.has(p.trade) : nearEnough(me, p, CONFIG.nearbyMiles, CONFIG.nearbyMiles))
         .filter((p) => category === 'all' || p.category === category)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((p) => this._post(p, viewerId));
     });
@@ -967,11 +967,11 @@ class SupabaseAdapter {
   async listFollows(userId) { return (await this._q(this.sb.from('follows').select('*').eq('follower_id', userId))).map((f) => ({ followerId: f.follower_id, targetType: f.target_type, targetId: f.target_user || f.target_crew || f.target_trade })); }
   async follow(userId, targetType, targetId) { await this._q(this.sb.from('follows').insert({ follower_id: userId, target_type: targetType, [targetType === 'user' ? 'target_user' : targetType === 'crew' ? 'target_crew' : 'target_trade']: targetId })); }
   async unfollow(userId, targetType, targetId) { await this._q(this.sb.from('follows').delete().eq('follower_id', userId).eq('target_type', targetType).eq(targetType === 'user' ? 'target_user' : targetType === 'crew' ? 'target_crew' : 'target_trade', targetId)); }
-  async listFeed(viewerId, { tab = 'following', category = 'all' } = {}) { const rows = await this._q(this.sb.rpc('crew_feed', { p_tab: tab, p_category: category, p_nearby_miles: CONFIG.nearbyMiles, p_limit: 50 })); const [liked, reported] = await this._myPostFlags(rows.map((r) => r.id), viewerId); return rows.map((r) => Row.post(r, liked, reported)); }
+  async listFeed(viewerId, { tab = 'everyone', category = 'all' } = {}) { const rows = await this._q(this.sb.rpc('crew_feed', { p_tab: tab, p_category: category, p_nearby_miles: CONFIG.nearbyMiles, p_limit: 50 })); const [liked, reported] = await this._myPostFlags(rows.map((r) => r.id), viewerId); return rows.map((r) => Row.post(r, liked, reported)); }
   async listUserPosts(userId, viewerId) { const rows = await this._q(this.sb.from('v_post_cards').select('*').eq('author_id', userId).order('created_at', { ascending: false }).limit(60)); const [l, r] = await this._myPostFlags(rows.map((x) => x.id), viewerId); return rows.map((x) => Row.post(x, l, r)); }
   async getPost(id, viewerId) { const r = await this._q(this.sb.from('v_post_cards').select('*').eq('id', id).single()); const [l, rp] = await this._myPostFlags([id], viewerId); return Row.post(r, l, rp); }
-  async listComments(postId) { return (await this._addBadges(await this._q(this.sb.from('post_comments').select('*, author:profiles(id, kind, display_name, handle, title, trade, city, color, avatar_url, identity_verified)').eq('post_id', postId).order('created_at')), ['author'])).map(Row.comment); }
-  async addComment(postId, authorId, body) { const r = await this._q(this.sb.from('post_comments').insert({ post_id: postId, author_id: authorId, body }).select('*, author:profiles(id, kind, display_name, handle, title, trade, city, color, avatar_url, identity_verified)').single()); await this._addBadges([r], ['author']); return Row.comment(r); }
+  async listComments(postId) { return (await this._addBadges(await this._q(this.sb.from('post_comments').select('*, author:profiles!post_comments_author_id_fkey(id, kind, display_name, handle, title, trade, city, color, avatar_url, identity_verified)').eq('post_id', postId).order('created_at')), ['author'])).map(Row.comment); }
+  async addComment(postId, authorId, body) { const r = await this._q(this.sb.from('post_comments').insert({ post_id: postId, author_id: authorId, body }).select('*, author:profiles!post_comments_author_id_fkey(id, kind, display_name, handle, title, trade, city, color, avatar_url, identity_verified)').single()); await this._addBadges([r], ['author']); return Row.comment(r); }
   async toggleLike(postId, userId) { const { data } = await this.sb.from('post_likes').select('post_id').eq('post_id', postId).eq('user_id', userId).maybeSingle(); if (data) await this._q(this.sb.from('post_likes').delete().eq('post_id', postId).eq('user_id', userId)); else await this._q(this.sb.from('post_likes').insert({ post_id: postId, user_id: userId })); return this.getPost(postId, userId); }
   async _uploadPhotos(bucket, userId, photos = [], sub = '') { const paths = []; for (const p of photos) { if (p.type !== 'upload' || !p.src?.startsWith('data:')) continue; const blob = dataUrlToBlob(p.src); const path = `${userId}/${sub}${crypto.randomUUID()}.jpg`; await this._q(this.sb.storage.from(bucket).upload(path, blob, { contentType: 'image/jpeg' })); paths.push(path); } return paths; }
   async createPost(authorId, d) { const photoPaths = await this._uploadPhotos('post-photos', authorId, d.photos); const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId }).select('id').single()); return this.getPost(r.id, authorId); }
@@ -1141,7 +1141,7 @@ const ACCOUNTS = { worker: 'u_cody', employer: 'u_tess' };   // demo mode only
 const S = {
   role: (() => { try { return localStorage.getItem('kallus.mvp1.role') === 'employer' ? 'employer' : 'worker'; } catch { return 'worker'; } })(), route: 'crew', params: [], loading: true, error: null,
   me: null, profiles: {}, crews: [], follows: [], employers: [],
-  feed: null, feedTab: 'following', feedCat: 'all',
+  feed: null, feedTab: 'everyone', feedCat: 'all',
   post: null, comments: null, user: null, userPosts: null,
   pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {},
   jobTab: { worker: 'listings', employer: 'seekers' }, jobF: { trade: 'all', radius: 0, q: '', minPay: '' }, seekF: { trade: 'all', radius: 150, minHours: 0, verifiedOnly: false },
@@ -1228,6 +1228,12 @@ function asideCrew() {
     <p class="xs muted" style="padding:0 4px">No ads. Real names. Report anything that isn’t right.</p></div>`;
 }
 
+// Empty feed: point people at Everyone instead of a dead end.
+function feedEmpty() {
+  if (S.feedTab === 'everyone') return empty(`No posts yet. Be the first. <a class="btn small gold" style="margin-top:10px" href="#/compose">${icon('i-plus')} Post to Vibe</a>`);
+  const why = { following: 'You’re not following anyone yet, so this tab is quiet.', connections: 'No posts from your connections yet.', trades: 'No posts in your trades yet.', nearby: 'No posts near you yet.' }[S.feedTab] || 'Nothing here yet.';
+  return empty(`${why}<br><button class="btn small gold" type="button" style="margin-top:10px" data-action="feed-tab" data-tab="everyone">See everyone’s posts</button>`);
+}
 // 11. Crew ----------------------------------------------------------------------------
 function postCard(p, full = false) {
   if (p.reportedByMe) return `<div class="empty">You reported this post. A moderator will review it.</div>`;
@@ -1249,14 +1255,14 @@ function postCard(p, full = false) {
     </div></article>`;
 }
 function viewCrew() {
-  const tabsH = `<div class="seg" role="group" aria-label="Feed">${[['following', 'Following'], ['trades', 'Trades'], ['nearby', 'Nearby']].map(([k, l]) => `<button type="button" data-action="feed-tab" data-tab="${k}" aria-pressed="${S.feedTab === k}">${l}</button>`).join('')}</div>`;
+  const tabsH = `<div class="seg" role="group" aria-label="Feed">${[['everyone', 'Everyone'], ['following', 'Following'], ['trades', 'Trades'], ['nearby', 'Nearby']].map(([k, l]) => `<button type="button" data-action="feed-tab" data-tab="${k}" aria-pressed="${S.feedTab === k}">${l}</button>`).join('')}</div>`;
   const cats = `<div class="chips" style="margin-top:10px" role="group" aria-label="Category">${[['all', 'All'], ...Object.entries(CATEGORIES)].map(([k, l]) => `<button class="chip" type="button" data-action="feed-cat" data-cat="${k}" aria-pressed="${S.feedCat === k}">${esc(l)}</button>`).join('')}</div>`;
-  const discover = S.feedTab === 'following' ? `<div class="sec-h" style="margin-top:14px"><h3>Crews to join</h3><a class="xs start-link" href="#/crews/new">${icon('i-plus')} Start a crew</a></div><div class="discover"><a class="dcard dcard-new" href="#/crews/new" aria-label="Start your own crew"><span class="cicon md new-ic">${icon('i-plus')}</span><div class="sm name" style="line-height:1.2">Start a crew</div><div class="xs muted tagline">Your trade, your town, your thing. Invite your people with a link.</div><span class="btn small gold" style="justify-self:start">Start one</span></a>${S.crews.map((c) => `<div class="dcard" style="--cc:${crewColor(c)}"><a href="${crewHref(c)}" class="dcard-link" aria-label="Open ${esc(c.name)}">${crewIcon(c, 'md')}<div class="sm name" style="line-height:1.2">${esc(c.name)}</div><div class="xs muted tagline">${esc(c.description || '')}</div><div class="xs muted meta">${c.region ? esc(c.region) : crewKind(c)} · ${c.memberCount} ${c.memberCount === 1 ? 'member' : 'members'}</div></a>${joinBtn(c.id)}</div>`).join('')}</div>`
+  const discover = ['everyone', 'following'].includes(S.feedTab) ? `<div class="sec-h" style="margin-top:14px"><h3>Crews to join</h3><a class="xs start-link" href="#/crews/new">${icon('i-plus')} Start a crew</a></div><div class="discover"><a class="dcard dcard-new" href="#/crews/new" aria-label="Start your own crew"><span class="cicon md new-ic">${icon('i-plus')}</span><div class="sm name" style="line-height:1.2">Start a crew</div><div class="xs muted tagline">Your trade, your town, your thing. Invite your people with a link.</div><span class="btn small gold" style="justify-self:start">Start one</span></a>${S.crews.map((c) => `<div class="dcard" style="--cc:${crewColor(c)}"><a href="${crewHref(c)}" class="dcard-link" aria-label="Open ${esc(c.name)}">${crewIcon(c, 'md')}<div class="sm name" style="line-height:1.2">${esc(c.name)}</div><div class="xs muted tagline">${esc(c.description || '')}</div><div class="xs muted meta">${c.region ? esc(c.region) : crewKind(c)} · ${c.memberCount} ${c.memberCount === 1 ? 'member' : 'members'}</div></a>${joinBtn(c.id)}</div>`).join('')}</div>`
     : S.feedTab === 'trades' ? `<div class="chips" style="margin-top:10px">${Object.entries(TRADES).map(([k, v]) => `<button class="chip" type="button" data-action="follow" data-type="trade" data-id="${k}" aria-pressed="${isFollowing('trade', k) || S.me?.trade === k}" ${S.me?.trade === k ? 'disabled title="Your trade"' : ''}>${isFollowing('trade', k) || S.me?.trade === k ? '✓ ' : '+ '}${esc(v)}</button>`).join('')}</div>`
     : `<p class="xs muted" style="margin:10px 2px 0">${icon('i-pin')} Within ${CONFIG.nearbyMiles} mi of ${esc(S.me?.city || '')}</p>`;
   const vibeHead = `<div class="vibe-head" style="margin:2px 2px 12px"><h2 style="font-size:20px;margin:0">Vibe</h2><p class="xs muted" style="margin:2px 0 0">Work and passions from the trades.</p></div>`;
   return `${vibeHead}${tabsH}${cats}${discover}
-    <div class="stack" style="margin-top:14px">${!S.feed ? skel() : S.feed.length ? S.feed.map((p) => postCard(p)).join('') : empty(S.feedTab === 'following' ? 'Join a crew or follow people and trades to fill this feed.' : 'Nothing here yet.')}</div>
+    <div class="stack" style="margin-top:14px">${!S.feed ? skel() : S.feed.length ? S.feed.map((p) => postCard(p)).join('') : feedEmpty()}</div>
     <p class="xs muted" style="text-align:center;margin-top:18px">No ads. Real names. ${icon('i-flag')} Report anything that isn’t right.</p>`;
 }
 function viewPost() {
@@ -2104,7 +2110,7 @@ const FORMS = {
   comment: async (fd, form) => { const body = fd.get('body'); if (!body.trim()) return; await run(() => KallusAPI.addComment(form.dataset.id, meId(), body)); form.reset(); refresh({ base: false }); },
   'create-post': async (fd) => {
     const p = await run(() => KallusAPI.createPost(meId(), { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: S.compose.photo ? [S.compose.photo] : [], crewId: fd.get('crewId') || null, hourEntryId: fd.get('hourEntryId') || null  }), 'Posted to Vibe');
-    if (p) { S.compose.photo = null; S.compose.crewId = null; S.feedTab = 'following'; S.feedCat = 'all'; go('#/crew'); }
+    if (p) { S.compose.photo = null; S.compose.crewId = null; S.feedTab = 'everyone'; S.feedCat = 'all'; go('#/crew'); }
   },
   report: async (fd, form) => { const r = await run(() => KallusAPI.reportPost(form.dataset.id, meId(), { reason: fd.get('reason'), note: fd.get('note') }), 'Thanks. We’ll review it, and it’s hidden from your feed.'); if (r !== undefined) { S.sheet = null; if (S.route === 'post') go('#/crew'); else refresh(); } },
   'log-hours': async (fd) => {

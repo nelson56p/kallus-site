@@ -336,3 +336,6 @@ label.chip:has(input:checked){background:var(--gold);color:#16120a;border-color:
 .crit.opt{border-top:1px dashed var(--line);margin-top:4px;padding-top:8px}
 .crit.opt .btn{flex:none}
 @media (max-width:380px){.av.xl{width:88px;height:88px;border-radius:24px}}
+
+/* feed tabs x4 */
+.vibe-head + .seg button,.seg[aria-label="Feed"] button{min-width:0;padding:0 4px;font-size:13px;white-space:nowrap}
