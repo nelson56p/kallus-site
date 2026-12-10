@@ -1,9 +1,9 @@
-/* Kallus service worker. App shell is network-first. Token links and other origins are never cached. */
-const CACHE = 'kallus-live-v5';
+/* Kallus service worker. App shell is network-first and revalidates with the server (cache: 'no-cache'), so a stale HTTP-cached app.js can never be paired with a newer index.html. Token links and other origins are never cached. */
+const CACHE = 'kallus-live-v6';
 const TOKEN_PATH = /^\/(c|p)(\/|$)/;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './app.js', './app.css'])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './app.js?v=f7a3d9ae83', './app.css?v=3dbd658b85'])).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
@@ -16,7 +16,7 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;
   // Foreman and passport links carry the secret in the path. Do not cache them or serve a stale copy offline.
   if (TOKEN_PATH.test(url.pathname)) return;
-  e.respondWith(fetch(req).then((res) => {
+  e.respondWith(fetch(req, { cache: 'no-cache' }).then((res) => {
     if (res.ok) {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(req, copy));
