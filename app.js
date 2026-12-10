@@ -1810,6 +1810,8 @@ function viewReachThread(id) {
 const BARE = ['confirm', 'share', 'auth', 'onboard'];
 const SUB = { messages: 'Messages', post: 'Post', u: 'Profile', job: 'Job', compose: 'New post', crews: 'Crew', connections: 'Connections', search: 'Search', place: 'Place' };
 function tabs() {
+  // cleanup (v28): workers get Search in the bar; Jobs lives in Me and the side nav
+  if (!isEmployer()) return [{ r: 'crew', l: 'Vibe', i: 'i-crew' }, { r: 'search', l: 'Search', i: 'i-search' }, { r: 'compose', l: 'Post', i: 'i-plus', plus: true }, { r: 'passport', l: 'Passport', i: 'i-passport' }, { r: 'me', l: 'Me', i: 'i-user' }];
   return [{ r: 'crew', l: 'Vibe', i: 'i-crew' }, { r: 'jobs', l: 'Jobs', i: 'i-jobs' }, { r: 'compose', l: 'Post', i: 'i-plus', plus: true },
     isEmployer() ? { r: 'company', l: 'Company', i: 'i-briefcase-plus' } : { r: 'passport', l: 'Passport', i: 'i-passport' }, { r: 'me', l: 'Me', i: 'i-user' }];
 }
@@ -1829,7 +1831,7 @@ function renderChrome() {
     : `<a class="logo" href="#/crew" aria-label="Kallus home"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a><span class="sp"></span>${searchBtn()}${msgBtn()}${bellBtn()}${LIVE ? '' : `
        <button class="role-chip" data-action="toggle-role" type="button" aria-label="Demo data. Switch demo role, currently ${S.role}">Demo · ${isEmployer() ? 'Employer' : 'Worker'}</button>`}`;
   document.getElementById('side').innerHTML = `<a class="logo" href="#/crew"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a>
-    ${tabs().filter((t) => !t.plus).map((t) => `<a class="nav" href="#/${t.r}" ${cur(t.r)}>${icon(t.i)}${t.l}${t.r === 'me' && unread ? ` <span class="pill bad" style="margin-left:auto">${unread}</span>` : ''}</a>`).join('')}
+    ${[...tabs().filter((t) => !t.plus && t.r !== 'search'), ...(isEmployer() ? [] : [{ r: 'jobs', l: 'Jobs', i: 'i-jobs' }])].map((t) => `<a class="nav" href="#/${t.r}" ${cur(t.r)}>${icon(t.i)}${t.l}${t.r === 'me' && unread ? ` <span class="pill bad" style="margin-left:auto">${unread}</span>` : ''}</a>`).join('')}
     ${meId() ? `<a class="nav" href="#/search" ${cur('search')}>${icon('i-search')}Search</a><a class="nav" href="#/messages" ${cur('messages')}>${MSG_SVG}Messages${dmBadge() ? ` <span class="pill bad" style="margin-left:auto">${dmBadge()}</span>` : ''}</a><button class="nav" type="button" data-action="open-notifs">${icon('i-bell')}Notifications${notifUnread() ? ` <span class="pill bad" style="margin-left:auto">${notifUnread()}</span>` : ''}</button><a class="nav" href="#/connections" ${cur('connections')}>${icon('i-crew')}Connections</a>` : ''}
     <a class="btn gold post-btn" href="#/compose">${icon('i-plus')} Post to Vibe</a>
     <div class="foot">${LIVE ? '' : `<div class="seg" role="group" aria-label="Demo role">${['worker', 'employer'].map((r) => `<button type="button" data-action="set-role" data-role="${r}" aria-pressed="${S.role === r}">${r === 'worker' ? 'Worker' : 'Employer'}</button>`).join('')}</div>`}
@@ -1846,7 +1848,20 @@ function asideCrew() {
 }
 
 // Empty feed: point people at Everyone instead of a dead end.
+function emptyNext(title, line, href, cta, action = '') {
+  return `<div class="empty2"><b>${esc(title)}</b><span class="sm muted">${esc(line)}</span>${href ? `<a class="btn small gold" href="${href}">${esc(cta)}</a>` : `<button class="btn small gold" type="button" ${action}>${esc(cta)}</button>`}</div>`;
+}
+function ppNudge() {   // the Passport as the next step after posting (dismissible)
+  if (isEmployer() || !S.me || S.me.badge?.verified || !meId() || localStorage.getItem('kallus.ppNudge.' + meId())) return '';
+  if (!(S.feed || []).some((p) => p.author?.id === meId())) return '';
+  return `<div class="pp-nudge">${icon('i-passport')}<a class="grow" href="#/passport"><b class="sm">Build your Passport</b><span class="xs muted">Turn your posts into proof of work.</span></a><button class="iconbtn" type="button" data-action="pp-nudge-x" aria-label="Dismiss">${icon('i-x')}</button></div>`;
+}
 function feedEmpty() {
+  if (S.feedTab === 'everyone') return emptyNext('Nothing here yet', 'Share the first job.', '#/compose', 'New post');
+  const t = { following: ['Follow people and crews', 'Their posts show up here.'], connections: ['No posts from connections yet', 'Connect with people you’ve worked with.'], nearby: ['Quiet around here', 'Nobody nearby has posted yet.'] }[S.feedTab] || ['Nothing here yet', ''];
+  return emptyNext(t[0], t[1], '', 'See everyone', 'data-action="feed-tab" data-tab="everyone"');
+}
+function feedEmptyV27() {
   if (S.feedTab === 'everyone') return empty(`No posts yet. Be the first. <a class="btn small gold" style="margin-top:10px" href="#/compose">${icon('i-plus')} Post to Vibe</a>`);
   const why = { following: 'You’re not following anyone yet, so this tab is quiet.', connections: 'No posts from your connections yet.', trades: 'No posts in your trades yet.', nearby: 'No posts near you yet.' }[S.feedTab] || 'Nothing here yet.';
   return empty(`${why}<br><button class="btn small gold" type="button" style="margin-top:10px" data-action="feed-tab" data-tab="everyone">See everyone’s posts</button>`);
@@ -1995,7 +2010,7 @@ function notifTarget(n) {
 // Search: one box for people, places, projects and crews ---------------------------------------
 const SEARCH_TABS = [['all', 'All'], ['people', 'People'], ['places', 'Places'], ['projects', 'Projects'], ['crews', 'Crews']];
 const searchIdle = () => !S.search.q.trim() && !S.search.trade && !S.search.town;
-function searchBtn() { return meId() ? `<a class="iconbtn srch" href="#/search" aria-label="Search people, places and projects">${icon('i-search')}</a>` : ''; }
+function searchBtn() { return meId() && isEmployer() ? `<a class="iconbtn srch" href="#/search" aria-label="Search people, places and projects">${icon('i-search')}</a>` : ''; }
 function personResult(x) {
   const u = x.user, bits = [TRADES[u.trade] || u.title, u.city].filter(Boolean).map(esc).join(' · ');
   const why = x.crewName ? `In ${esc(x.crewName)}` : x.mutual ? `${x.mutual} mutual connection${x.mutual > 1 ? 's' : ''}` : x.sharedCrews ? `${x.sharedCrews} crew${x.sharedCrews > 1 ? 's' : ''} in common` : x.isNew ? 'New on Kallus' : '';
@@ -2146,7 +2161,7 @@ function viewCrew() {
     : f.length ? f.slice(0, show).map((p, i) => postCard(p) + (i === 1 && PYMK_TABS.includes(S.feedTab) ? pymkRow() : '')).join('') + (f.length < 2 && PYMK_TABS.includes(S.feedTab) ? pymkRow() : '')
       + (f.length > show || S.feedHasMore ? `<div id="feed-more">${skelCard()}</div>` : `<p class="ig-end">You’re all caught up</p>`)
     : (S.feedTab === 'connections' && connFeedHead() ? '' : feedEmpty()) + (PYMK_TABS.includes(S.feedTab) ? pymkRow() : '');
-  return `<div id="ptr" class="ptr" aria-hidden="true"><span></span></div>${storiesRow()}${tabsH}${extra}<div class="ig-feed">${list}</div>`;
+  return `<div id="ptr" class="ptr" aria-hidden="true"><span></span></div>${storiesRow()}${tabsH}${extra}${ppNudge()}<div class="ig-feed">${list}</div>`;
 }
 function viewPost() {
   const p = S.post;
@@ -2220,19 +2235,20 @@ function viewCrewPage() {
   <div class="stack">${!S.crewPosts ? skel(1) : S.crewPosts.length ? S.crewPosts.map((p) => postCard(p)).join('') : empty(c.isMember ? 'No posts yet. Be the first to post to this crew.' : 'No posts yet. Join and be the first.')}</div>`;
 }
 function viewCompose() {
-  const entries = (S.pp?.entries || []).filter((e) => e.status === 'confirmed');
-  const scenes = Object.keys(SCENES);
-  return `<form data-form="create-post" class="stack">
-    ${isEmployer() ? '' : `<button type="button" class="addwork-cta" data-action="open-sheet" data-sheet="add-work"><span class="ic">${icon('i-camera')}</span><span class="grow"><b>Finished a job?</b><span class="xs muted">Add it to your Passport. Photo + a line about it.</span></span><span aria-hidden="true">›</span></button>`}
-    <div class="compose-photo" id="cp-preview" aria-live="polite">${S.compose.photo ? photoHtml(S.compose.photo, false) : `${icon('i-camera')}<span class="sm">Add a photo</span>`}</div>
-    <div class="row"><label class="btn small grow">${icon('i-camera')} Upload photo<input type="file" accept="image/*" class="sr-only" data-action="pick-photo"></label><button class="btn small ghost" type="button" id="cp-clear" data-action="clear-photo" ${S.compose.photo ? '' : 'hidden'}>Remove</button></div>
-    ${LIVE ? '' : `<div><div class="lbl" style="margin-bottom:6px">Or use a demo illustration</div><div class="thumbs" role="group" aria-label="Demo illustrations">${scenes.map((k) => `<button type="button" data-action="pick-scene" data-scene="${k}" aria-pressed="${S.compose.photo?.scene === k}" aria-label="${esc(SCENES[k].label)}"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SCENES[k].svg}</svg></button>`).join('')}</div></div>`}
-    <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">Category</legend><div class="row wrap">${Object.entries(CATEGORIES).map(([k, l], i) => `<label class="chip" style="cursor:pointer"><input type="radio" name="category" value="${k}" ${i === 0 ? 'checked' : ''} style="accent-color:#c9a463"> ${esc(l)}</label>`).join('')}</div></fieldset>
-    <div class="field"><label for="cp-body">What did you build, fix, catch or haul?</label><textarea id="cp-body" name="body" class="input" maxlength="2000" placeholder="Tell the crew about it…"></textarea></div>
-    <div class="field"><label for="cp-tags">Tags</label><input id="cp-tags" name="tags" class="input" placeholder="electrical, bozeman, elk" autocomplete="off"></div>
-    <div class="field"><label for="cp-crew">Post to a crew</label><select id="cp-crew" name="crewId" class="input"><option value="">No crew</option>${S.crews.map((c) => `<option value="${esc(c.id)}" ${S.compose.crewId === c.id ? 'selected' : ''}>${safeEmoji(c.emoji)} ${esc(c.name)}</option>`).join('')}</select></div>
-    ${isEmployer() ? '' : `<label class="card pp-toggle" for="cp-pp"><span class="grow"><b class="sm">Add to my Passport</b><span class="xs muted">Also saves it as a work entry on your Passport. Needs a photo.</span></span><span class="switch"><input type="checkbox" id="cp-pp" name="addToPassport" checked><span class="tr"></span></span></label>`}
-    <button class="btn gold block" type="submit">Post to Vibe</button>
+  const ph = S.compose.photo, crop = S.compose.crop || 'orig', scenes = Object.keys(SCENES);
+  const thumbs = LIVE ? '' : `<div class="cp2-demo"><div class="xs muted">Or try a demo photo</div><div class="thumbs" role="group" aria-label="Demo illustrations">${scenes.map((k) => `<button type="button" data-action="pick-scene" data-scene="${k}" aria-pressed="${ph?.scene === k}" aria-label="${esc(SCENES[k].label)}"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SCENES[k].svg}</svg></button>`).join('')}</div></div>`;
+  return `<form data-form="create-post" class="stack compose2">
+    ${ph ? `<div class="cp2-prev crop-${crop}" id="cp-preview">${photoHtml(ph, false)}<button type="button" class="cp2-x" id="cp-clear" data-action="clear-photo" aria-label="Remove photo">${icon('i-x')}</button><label class="cp2-swap">Change<input type="file" accept="image/*" class="sr-only" data-action="pick-photo"></label></div>
+      ${ph.type === 'upload' ? `<div class="seg cp2-crop" role="group" aria-label="Crop">${[['orig', 'Original'], ['square', 'Square'], ['portrait', '4:5']].map(([k, l]) => `<button type="button" data-action="cp-crop" data-v="${k}" aria-pressed="${crop === k}">${l}</button>`).join('')}</div>` : ''}`
+    : `<label class="cp2-pick" id="cp-preview">${icon('i-camera')}<b>Choose a photo</b><span class="xs muted">Show the work, or just write below</span><input type="file" accept="image/*" class="sr-only" data-action="pick-photo"></label>${thumbs}`}
+    <div class="field"><label for="cp-body" class="sr-only">Caption</label><textarea id="cp-body" name="body" class="input cp2-cap" maxlength="2000" placeholder="${ph ? 'Write a caption…' : 'What did you build, fix, catch or haul?'}"></textarea></div>
+    <div class="cp2-cats" role="radiogroup" aria-label="Type of post">${Object.entries(CATEGORIES).map(([k, l], i) => `<label class="chip"><input type="radio" name="category" value="${k}" ${i === 0 ? 'checked' : ''} class="sr-only"> ${esc(l)}</label>`).join('')}</div>
+    ${isEmployer() ? '' : `<label class="card pp-toggle" for="cp-pp"><span class="grow"><b class="sm">Add to my Passport</b><span class="xs muted">Saves it as finished work. Needs a photo.</span></span><span class="switch"><input type="checkbox" id="cp-pp" name="addToPassport" checked><span class="tr"></span></span></label>`}
+    <details class="cp2-more"${S.compose.crewId ? ' open' : ''}><summary>More options</summary><div class="stack" style="margin-top:10px">
+      <div class="field"><label for="cp-tags">Tags</label><input id="cp-tags" name="tags" class="input" placeholder="electrical, bozeman, elk" autocomplete="off"></div>
+      <div class="field"><label for="cp-crew">Post to a crew</label><select id="cp-crew" name="crewId" class="input"><option value="">No crew</option>${S.crews.map((c) => `<option value="${esc(c.id)}" ${S.compose.crewId === c.id ? 'selected' : ''}>${safeEmoji(c.emoji)} ${esc(c.name)}</option>`).join('')}</select></div>
+      ${ph && !LIVE ? thumbs : ''}</div></details>
+    <button class="btn gold block" type="submit">Share</button>
     <p class="xs muted" style="margin:0;text-align:center">Real names. Real work.</p></form>`;
 }
 function viewUser() {
@@ -2241,23 +2257,25 @@ function viewUser() {
   if (blocked && !mine) return `<section class="card" style="text-align:center;padding:24px 14px">${avBox(u.displayName, u.color, null, 'lg')}<h2 style="margin-top:10px">${esc(u.displayName)}</h2>
     <p class="sm muted" style="max-width:40ch;margin:8px auto 14px">You blocked this person. They can’t connect with you or comment on your posts, and you won’t see their posts.</p>
     <button class="btn small ghost" type="button" data-action="unblock-user" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Unblock</button></section>`;
-  const cn = st?.count;
-  return `<section class="card" style="text-align:center;padding:20px 14px;position:relative">
-    ${!mine && meId() ? `<button class="iconbtn umenu" type="button" data-action="user-menu" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}" aria-label="More options for ${esc(u.displayName)}">${icon('i-more')}</button>` : ''}
-    <div style="display:flex;justify-content:center">${av(u, 'lg')}</div>
-    <h2 style="margin-top:10px">${esc(u.displayName)}${seal(u.badge.verified)}</h2>
-    <div class="muted sm">@${esc(u.handle)} · ${esc(u.title)} · ${esc(u.city)}, ${esc(u.region)}</div>
-    ${u.bio ? `<p class="sm" style="margin:10px auto 0;max-width:46ch">${esc(u.bio)}</p>` : ''}
-    <div class="stats" style="border-top:1px solid var(--line);margin-top:14px"><div class="stat"><b>${S.userPosts?.length ?? '–'}</b><span>Posts</span></div>${mine ? `<a class="stat" href="#/connections" style="color:inherit;text-decoration:none"><b>${cn ?? '–'}</b><span>Connections</span></a>` : `<div class="stat"><b>${cn ?? '–'}</b><span>Connections</span></div>`}<div class="stat"><b>${u.followers}</b><span>Followers</span></div><div class="stat"><b>${S.userWork ? S.userWork.length : '–'}</b><span>Work</span></div></div>
-    ${!mine && st ? `<div style="display:flex;justify-content:center;margin-top:10px">${mutualLine(st)}</div>` : ''}
-    <div class="row" style="justify-content:center;margin-top:14px">${mine ? `<a class="btn small" href="#/passport">Open my Passport</a><button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button>` : meId() ? `${connectBtn(u)}${messageBtn(u)}${followBtn('user', u.id)}` : ''}</div>
+  const cn = st?.count, posts = S.userPosts, work = S.userWork, bd = u.badge || { criteria: [] };
+  const stat = (n, l, href) => (href ? `<a class="igp-st" href="${href}"><b>${n}</b><span>${l}</span></a>` : `<div class="igp-st"><b>${n}</b><span>${l}</span></div>`);
+  return `<section class="igp" aria-label="${esc(u.displayName)} profile">
+    <div class="igp-top"><div class="igp-av">${av(u, 'xl')}</div><div class="igp-stats">${stat(posts?.length ?? '–', 'posts')}${stat(cn ?? '–', cn === 1 ? 'connection' : 'connections', mine ? '#/connections' : '')}${stat(u.followers ?? 0, u.followers === 1 ? 'follower' : 'followers')}</div>
+      ${!mine && meId() ? `<button class="iconbtn umenu" type="button" data-action="user-menu" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}" aria-label="More options for ${esc(u.displayName)}">${icon('i-more')}</button>` : ''}</div>
+    <div class="igp-id"><h2>${esc(u.displayName)}${seal(bd.verified)}</h2>
+      <div class="igp-sub">${[u.handle ? `@${esc(u.handle)}` : '', esc(u.title || '')].filter(Boolean).join(' · ')}</div>
+      ${u.city ? `<div class="igp-sub">${icon('i-pin')} ${esc([u.city, u.region].filter(Boolean).join(', '))}</div>` : ''}
+      ${u.bio ? `<p class="igp-bio">${esc(u.bio)}</p>` : ''}
+      ${(u.crews || []).filter(Boolean).length ? `<div class="row wrap" style="gap:6px;margin-top:8px">${(u.crews || []).filter(Boolean).map((c0) => { const c = crewOf(c0); return `<a class="pill crewpill" style="color:${crewColor(c)};border-color:${crewColor(c)}55" href="${crewHref(c)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; }).join('')}</div>` : ''}
+      ${!mine && st ? `<div style="margin-top:8px">${mutualLine(st)}</div>` : ''}</div>
+    <div class="igp-btns">${mine ? `<button class="btn small" type="button" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button><a class="btn small" href="#/passport">Open my Passport</a>` : meId() ? `${connectBtn(u)}${messageBtn(u)}${followBtn('user', u.id)}` : ''}</div>
     ${!mine && st?.status === 'incoming' ? `<p class="xs muted" style="margin:8px 0 0">${esc(u.displayName.split(' ')[0])} asked to connect. <button class="clink" type="button" data-action="conn-decline" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Decline</button></p>` : ''}
-    ${u.kind === 'worker' ? `<div class="row wrap" style="justify-content:center;margin-top:12px">${u.badge.verified ? '<span class="pill gold">Verified tradesperson</span>' : u.badge.criteria.length ? `<span class="pill">${u.badge.criteria.filter((c) => c.met).length}/${u.badge.criteria.length} toward Verified</span>` : '<span class="pill">Not verified yet</span>'}</div>` : ''}
-    ${(u.passions || []).length || (u.crews || []).length ? `<div class="row wrap" style="justify-content:center;margin-top:10px">${u.passions.map((p) => `<span class="pill">${esc(p)}</span>`).join('')}${(u.crews || []).filter(Boolean).map((c0) => { const c = crewOf(c0); return `<a class="pill crewpill" style="color:${crewColor(c)};border-color:${crewColor(c)}55" href="${crewHref(c)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; }).join('')}</div>` : ''}
   </section>
-  ${u.kind === 'worker' ? `<div class="sec-h"><h3>Work</h3>${S.userWork?.length ? `<span class="xs muted">${S.userWork.length} finished job${S.userWork.length === 1 ? '' : 's'}</span>` : ''}</div>${workReel(S.userWork, 'user', mine)}` : ''}
-  <div class="sec-h"><h3>Posts</h3></div>
-  ${!S.userPosts ? skel(1) : S.userPosts.length ? `<div class="grid3">${S.userPosts.map((p) => `<a href="#/post/${esc(p.id)}" aria-label="Post: ${esc((p.body || '').slice(0, 40))}">${p.photos[0] ? photoHtml(p.photos[0], false) : `<div style="padding:8px;font-size:11px">${esc((p.body || '').slice(0, 60))}</div>`}</a>`).join('')}</div>` : empty('No posts yet.')}`;
+  <div class="igp-tab" role="heading" aria-level="3"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17"/></svg><span>Posts</span></div>
+  ${!posts ? skel(1) : posts.length ? `<div class="igp-grid">${posts.map((p) => `<a class="igp-cell" href="#/post/${esc(p.id)}" aria-label="Post: ${esc((p.body || 'photo').slice(0, 40))}">${p.photos?.[0] ? photoHtml(p.photos[0], false) : `<span class="igp-txt">${esc((p.body || '').slice(0, 90))}</span>`}${(p.photos || []).length > 1 ? '<span class="igp-multi" aria-hidden="true">❐</span>' : ''}</a>`).join('')}</div>`
+    : mine ? emptyNext('Share your first post', 'A photo of a job you’re proud of is a great start.', '#/compose', 'New post') : `<div class="igp-empty">No posts yet</div>`}
+  ${u.kind === 'worker' ? `<section class="card section igp-pp" aria-labelledby="igp-pp-h"><div class="row between"><div><h3 id="igp-pp-h">${icon('i-passport')} Passport</h3><div class="xs muted">${bd.verified ? 'Verified tradesperson' : `${bd.criteria.filter((c) => c.met).length}/${bd.criteria.length} toward Verified`} · ${work ? work.length : '–'} finished job${work?.length === 1 ? '' : 's'}</div></div>${mine ? '<a class="btn small" href="#/passport">Open</a>' : ''}</div>
+    <div style="margin-top:10px">${workReel(work, 'user', mine)}</div></section>` : ''}`;
 }
 
 // 12. Passport ---------------------------------------------------------------------
@@ -2355,7 +2373,7 @@ function viewPassport() {
 
   <div class="sec-h"><h3>Highlight reel</h3>${work.length ? `<div class="seg small" role="group" aria-label="Layout">${[['grid', 'Grid'], ['timeline', 'Timeline']].map(([k, l]) => `<button type="button" data-action="pp-view" data-v="${k}" aria-pressed="${view === k}">${l}</button>`).join('')}</div>` : ''}</div>
   ${view === 'timeline' ? workTimeline(work, 'pp') : workReel(work, 'pp', true)}
-  <div class="section">${badgeCard(b)}</div>
+  <div class="section">${b.verified ? `<details class="pp-badge-mini"><summary>${icon('i-seal')}<h2 id="h-badge" style="font-size:15px;margin:0">Verified tradesperson</h2><span class="xs muted grow">Shown on your posts</span></summary>${badgeCard(b).replace('id="h-badge"', 'id="h-badge-full"')}</details>` : badgeCard(b)}</div>
 
   <details class="card section hours-log" ${pend.length ? 'open' : ''}>
     <summary><div class="row between"><div><h3 style="margin:0">Hours log <span class="pill" style="margin-left:4px">Optional</span></h3><div class="xs muted" style="margin-top:2px">${fmtH(st.reportedHours)} reported · <span style="color:var(--ok)">${fmtH(st.confirmedHoursTotal)} vouched</span>${st.pendingHours ? ` · <span style="color:var(--info)">${fmtH(st.pendingHours)} waiting</span>` : ''}</div></div><span class="muted" aria-hidden="true">▾</span></div></summary>
@@ -2403,6 +2421,7 @@ function viewMe() {
   ${meMsgCard()}
   ${meConnCard()}
   ${LIVE ? '' : `<section class="card section"><h3>Demo role</h3><p class="xs muted" style="margin:4px 0 10px">Switch between the worker and employer side of the app.</p><div class="seg" role="group" aria-label="Demo role">${['worker', 'employer'].map((r) => `<button type="button" data-action="set-role" data-role="${r}" aria-pressed="${S.role === r}">${r === 'worker' ? 'Worker · Cody' : 'Employer · Tess'}</button>`).join('')}</div></section>`}
+  ${worker ? `<a class="card section me-jobs" href="#/jobs"><span class="cicon sm">${icon('i-jobs')}</span><span class="grow"><b class="sm">Jobs</b><span class="xs muted">Find work near you</span></span><span aria-hidden="true">›</span></a>` : ''}
   ${worker ? `<section class="card section"><div class="row between"><div><h3>Open to work</h3><div class="xs muted">${S.seeker?.open ? `Visible to employers · available ${daysUntil(S.seeker.availableFrom) <= 0 ? 'now' : fmtDate(S.seeker.availableFrom, { month: 'short', day: 'numeric' })} · ${S.seeker.travelRadiusMi} mi` : 'Hidden from the seeker directory'}</div></div><button class="btn small" type="button" data-action="open-sheet" data-sheet="open-to-work">${S.seeker?.open ? 'Edit' : 'Turn on'}</button></div></section>
   <div class="sec-h"><h3>Employer messages</h3>${(S.reach || []).filter((r) => r.status === 'sent').length ? `<span class="pill bad">${(S.reach || []).filter((r) => r.status === 'sent').length} new</span>` : ''}</div>
   <div class="stack">${(S.reach || []).length ? S.reach.map((r) => `<div class="card" style="padding:12px"><div class="row">${logoSq(r.employer)}<div class="grow"><div class="sm name">${esc(r.employer?.name)}${r.employer?.verified ? ' <span class="pill ok" style="font-size:10px">Verified employer</span>' : ''}</div><div class="xs muted">${esc(r.sender?.displayName)} · ${ago(r.createdAt)}${r.job ? ` · re: ${esc(r.job.title)}` : ''}</div></div></div><p class="sm" style="margin:8px 0">${esc(r.message)}</p>${r.status === 'sent' ? `<div class="row"><button class="btn small ok" type="button" data-action="reach-respond" data-id="${esc(r.id)}" data-status="interested">I’m interested</button><button class="btn small ghost" type="button" data-action="reach-respond" data-id="${esc(r.id)}" data-status="declined">Not now</button></div>` : `<span class="pill ${r.status === 'interested' ? 'ok' : ''}">${r.status === 'interested' ? 'You said interested' : 'Declined'}</span>`}</div>`).join('') : empty('No messages yet. Turn on “Open to work” so employers can find you.')}</div>` : ''}
@@ -3261,6 +3280,8 @@ const ACTIONS = {
   'vouch-work': async (d) => { if (await run(() => KallusAPI.vouchWorkEntry(d.id, meId(), { withdraw: d.withdraw === '1' }), d.withdraw === '1' ? 'Vouch removed' : 'Vouched')) { await refresh({ base: false }); if (S.sheet) setState((s) => { s.sheet = { ...s.sheet, v: Date.now() }; }); } },
   'open-sheet': (d) => { if (d.sheet === 'log-hours') evidencePhoto = null; if (d.sheet === 'add-work') workDraft = { photos: [] }; setState((s) => { s.sheet = { key: d.sheet, id: d.id || null }; }); },
   'feed-tab': (d) => { S.feedTab = d.tab; S.feed = null; S.feedShow = 6; S.feedLimit = 50; refresh({ base: false }); },
+  'pp-nudge-x': () => { localStorage.setItem('kallus.ppNudge.' + meId(), '1'); render(); },
+  'cp-crop': (d) => { S.compose.crop = d.v; const p = document.getElementById('cp-preview'); if (p) p.className = `cp2-prev crop-${d.v}`; document.querySelectorAll('[data-action="cp-crop"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === d.v))); },
   'cap-more': (d) => { S.capOpen = S.capOpen || new Set(); S.capOpen.add(d.id); render(); },
   'tag-search': (d) => { S.search = { ...(S.search || {}), q: d.v, tab: 'all' }; go('#/search'); setTimeout(() => runSearch?.(), 60); },
   'focus-comment': () => { const el = document.querySelector('#view #cm-in'); if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); } },
@@ -3334,11 +3355,19 @@ async function switchRole(role) {
   const h = S.route === 'passport' ? '#/company' : S.route === 'company' ? '#/passport' : BARE.includes(S.route) ? '#/crew' : location.hash || '#/crew';
   go(h);
 }
-function updateComposePreview() {
-  const box = document.getElementById('cp-preview'); if (!box) return;
-  box.innerHTML = S.compose.photo ? photoHtml(S.compose.photo, false) : `${icon('i-camera')}<span class="sm">Add a photo</span>`;
-  document.querySelectorAll('[data-action="pick-scene"]').forEach((b) => b.setAttribute('aria-pressed', String(S.compose.photo?.scene === b.dataset.scene)));
-  const c = document.getElementById('cp-clear'); if (c) c.hidden = !S.compose.photo;
+function updateComposePreview() {   // cleanup (v28): re-render compose, keep typed values
+  const f = document.querySelector('form[data-form="create-post"]'); if (!f) return;
+  if ((S.compose.photo?.src || S.compose.photo?.scene) !== S.compose._src) { S.compose.crop = 'orig'; S.compose._src = S.compose.photo?.src || S.compose.photo?.scene; }
+  const keep = [...f.elements].filter((e) => e.name || e.id).map((e) => ({ k: e.id || e.name, type: e.type, v: e.value, on: e.checked, t: e.dataset.touched }));
+  const open = f.querySelector('details')?.open;
+  render();
+  const g = document.querySelector('form[data-form="create-post"]'); if (!g) return;
+  for (const x of keep) {
+    if (x.type === 'radio') { if (x.on) { const r = g.querySelector(`input[type=radio][value="${CSS.escape(x.v)}"]`); if (r) r.checked = true; } continue; }
+    const el = g.querySelector('#' + CSS.escape(x.k)) || g.elements[x.k]; if (!el || el.type === 'file' || !el.tagName) continue;
+    if (x.type === 'checkbox') { el.checked = x.on; if (x.t) el.dataset.touched = x.t; } else if ('value' in el) el.value = x.v;
+  }
+  if (open) { const d = g.querySelector('details'); if (d) d.open = true; }
 }
 
 document.addEventListener('click', (e) => {
@@ -3593,3 +3622,25 @@ new MutationObserver(() => {
     try { S.feedLimit = 50; await refresh({ base: false }); S.feedShow = 6; render(); } finally { busy = false; const e2 = ptr(); if (e2) { e2.classList.remove('busy', 'ready'); e2.style.height = '0px'; } }
   });
 }
+
+// cleanup (v28): crop on share, + opens the photo picker on phones -------------------------------------
+function cropDataUrl(src, ratio) {
+  return new Promise((res, rej) => { const img = new Image(); img.onload = () => {
+    const r0 = img.width / img.height; let w = img.width, h = img.height; if (r0 > ratio) w = Math.round(h * ratio); else h = Math.round(w / ratio);
+    const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(img, (img.width - w) / 2, (img.height - h) / 2, w, h, 0, 0, w, h); res(c.toDataURL('image/jpeg', 0.88)); };
+  img.onerror = () => rej(new Error('Could not crop that photo')); img.src = src; });
+}
+{
+  const fcp = FORMS['create-post'];
+  FORMS['create-post'] = async (fd, form, sub) => {
+    const ph = S.compose.photo, crop = S.compose.crop;
+    if (ph?.type === 'upload' && crop && crop !== 'orig') { try { S.compose.photo = { ...ph, src: await cropDataUrl(ph.src, crop === 'square' ? 1 : 0.8) }; } catch (e) { console.warn(e); } }
+    await fcp(fd, form, sub);
+    if (S.compose.photo) S.compose.photo = ph; else { S.compose.crop = 'orig'; S.compose._src = null; }
+  };
+}
+document.addEventListener('click', (e) => {
+  const a = e.target.closest?.('#tabbar a[href="#/compose"]'); if (!a || S.route === 'compose' || S.compose.photo || !matchMedia('(pointer: coarse)').matches) return;
+  let q = document.getElementById('quick-pick'); if (!q) { q = document.createElement('input'); q.type = 'file'; q.accept = 'image/*'; q.id = 'quick-pick'; q.className = 'sr-only'; q.dataset.action = 'pick-photo'; q.tabIndex = -1; q.setAttribute('aria-hidden', 'true'); document.body.append(q); }
+  q.value = ''; try { q.click(); } catch {}
+}, true);
