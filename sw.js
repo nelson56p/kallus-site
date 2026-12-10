@@ -1,5 +1,5 @@
 /* Kallus service worker. App shell is network-first. Token links and other origins are never cached. */
-const CACHE = 'kallus-live-v4';
+const CACHE = 'kallus-live-v5';
 const TOKEN_PATH = /^\/(c|p)(\/|$)/;
 
 self.addEventListener('install', (e) => {
