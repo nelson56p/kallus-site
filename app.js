@@ -606,7 +606,7 @@ function buildSeed() {
 class MockAdapter {
   constructor({ latency = 0, storageKey }) { this.latency = latency; this.key = storageKey; this.db = this._load() || buildSeed(); this._upgrade(); this._save(); }
   /** Demo data saved before work entries existed: add the seeded portfolio and the new share section. */
-  _upgrade() { this._upgradeSocial(); this._upgradeDM(); for (const p of this.db.profiles || []) if (p.avatarUrl === undefined) p.avatarUrl = demoAvatar(p.id); if (!Array.isArray(this.db.workEntries)) this.db.workEntries = buildSeed().workEntries; for (const v of Object.values(this.db.visibility || {})) if (v.work === undefined) v.work = true; }
+  _upgrade() { this._upgradeSocial(); this._upgradeDM(); this._upgradeCG(); for (const p of this.db.profiles || []) if (p.avatarUrl === undefined) p.avatarUrl = demoAvatar(p.id); if (!Array.isArray(this.db.workEntries)) this.db.workEntries = buildSeed().workEntries; for (const v of Object.values(this.db.visibility || {})) if (v.work === undefined) v.work = true; }
   name() { return 'MockAdapter · demo data in this browser'; }
   // auth stubs: demo mode uses fixed invented accounts (see ACCOUNTS)
   async getSession() { return null; }
@@ -803,16 +803,16 @@ class MockAdapter {
   dmInbox(me) { return this._io(() => { this._dmTick(); return this.db.dmConvs.filter((c) => { const p = this._dmPart(c.id, me); return p && p.status !== 'declined' && this.db.dmMsgs.some((m) => m.convId === c.id); })
     .map((c) => this._dmView(c, me)).filter((t) => t.status === 'active' || !t.blocked).sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt))); }); }
   dmUnread(me) { return this._io(() => { this._dmTick(); const ts = this.db.dmConvs.filter((c) => this._dmPart(c.id, me) && this.db.dmMsgs.some((m) => m.convId === c.id)).map((c) => this._dmView(c, me));
-    return { chats: ts.filter((t) => t.status === 'active' && t.unread).length, requests: ts.filter((t) => t.status === 'request' && !t.blocked).length }; }); }
+    return { chats: ts.filter((t) => t.status === 'active' && t.unread).length, requests: ts.filter((t) => t.status === 'request' && !t.blocked).length, crews: this._cgUnreadTotal(me) }; }); }
   dmOpen(me, id) { return this._io(() => {
     if (!id || id === me || !this._p(id)) throw new Error('Person not found'); if (this._blk(me).has(id)) throw new Error('You can’t message this person');
     let c = this.db.dmConvs.find((x) => (x.a === me && x.b === id) || (x.a === id && x.b === me));
     if (!c) { c = { id: uid('dm'), a: me, b: id, createdBy: me, requestedAt: null }; this.db.dmConvs.push(c); this.db.dmParts.push({ convId: c.id, userId: me, status: 'active', lastReadAt: null }, { convId: c.id, userId: id, status: this._dmTrusted(me, id) ? 'active' : 'request', lastReadAt: null }); }
     return c.id;
   }); }
-  dmThread(me, id) { return this._io(() => { this._dmTick(); const c = this.db.dmConvs.find((x) => x.id === id); if (!c || !this._dmPart(id, me)) throw new Error('Conversation not found');
+  dmThread(me, id) { if (String(id).startsWith('g.')) return this.cgThread(me, id.slice(2)); return this._io(() => { this._dmTick(); const c = this.db.dmConvs.find((x) => x.id === id); if (!c || !this._dmPart(id, me)) throw new Error('Conversation not found');
     return { ...this._dmView(c, me), messages: this.db.dmMsgs.filter((m) => m.convId === id).slice(-120).map((m) => ({ ...m, body: m.deletedAt ? null : m.body, photo: m.deletedAt ? null : m.photo })) }; }); }
-  dmSend(me, id, { body, photo }) { return this._io(() => {
+  dmSend(me, id, { body, photo }) { if (String(id).startsWith('g.')) return this.cgSend(me, id.slice(2), { body, photo }); return this._io(() => {
     const c = this.db.dmConvs.find((x) => x.id === id), mine = c && this._dmPart(id, me); if (!mine) throw new Error('You’re not in this conversation');
     const o = this._dmOther(id, me); body = String(body || '').trim() || null; if (!body && !photo) throw new Error('Write a message or add a photo');
     if (body && body.length > 2000) throw new Error('Keep messages under 2,000 characters');
@@ -836,11 +836,70 @@ class MockAdapter {
     }
     return m;
   }); }
-  dmMarkRead(me, id) { return this._io(() => { const p = this._dmPart(id, me); if (p && p.status === 'active') p.lastReadAt = new Date().toISOString(); }); }
+  dmMarkRead(me, id) { if (String(id).startsWith('g.')) return this.cgMarkRead(me, id.slice(2)); return this._io(() => { const p = this._dmPart(id, me); if (p && p.status === 'active') p.lastReadAt = new Date().toISOString(); }); }
   dmRespond(me, id, accept) { return this._io(() => { const p = this._dmPart(id, me); if (!p || p.status !== 'request') throw new Error('That request is no longer waiting'); p.status = accept ? 'active' : 'declined'; if (accept) p.lastReadAt = new Date().toISOString(); }); }
-  dmDelete(me, msgId) { return this._io(() => { const m = this.db.dmMsgs.find((x) => x.id === msgId); if (!m || m.senderId !== me || m.deletedAt) throw new Error('You can only delete your own messages'); Object.assign(m, { deletedAt: new Date().toISOString(), body: null, photo: null }); }); }
+  dmDelete(me, msgId, kind) { if (kind === 'crew') return this.cgDelete(me, msgId); return this._io(() => { const m = this.db.dmMsgs.find((x) => x.id === msgId); if (!m || m.senderId !== me || m.deletedAt) throw new Error('You can only delete your own messages'); Object.assign(m, { deletedAt: new Date().toISOString(), body: null, photo: null }); }); }
   dmSubscribe() { return null; }
   dmSubscribeInbox() { return null; }
+  // ---- crew group chat (demo) ----
+  _upgradeCG() {
+    if (Array.isArray(this.db.cgMsgs)) return;
+    const now = Date.now(), ago = (min) => new Date(now - min * 6e4).toISOString(), msgs = [];
+    const add = (crewId, from, min, body, scene) => msgs.push({ id: uid('cg'), crewId, senderId: from, body: body || null, photo: scene ? { type: 'scene', scene } : null, createdAt: ago(min), deletedAt: null, flagged: false });
+    add('cr_live-wire', 'u_ben', 3100, 'Anyone have a spare 20A AFCI breaker? Square D QO. Mine came in wrong.');
+    add('cr_live-wire', 'u_dakota', 3090, 'I’ve got two in the truck. Bozeman or Belgrade?');
+    add('cr_live-wire', 'u_cody', 3085, 'Belgrade tomorrow, I’ll swing by around 7.');
+    add('cr_live-wire', 'u_ben', 1700, 'Finished the 400A service swap this morning. Inspector signed off first try.', 'panel');
+    add('cr_live-wire', 'u_dakota', 1690, 'Clean labels. Respect.');
+    add('cr_live-wire', 'u_ben', 95, 'Who’s going to the NECA night Thursday?');
+    add('cr_live-wire', 'u_dakota', 41, 'In. Bringing the new apprentice');
+    add('cr_hatch-chasers', 'u_hannah', 800, 'Baetis are hatching on the Madison below Quake Lake. Olive #18 worked all afternoon.');
+    add('cr_hatch-chasers', 'u_cody', 760, 'Saving that for Saturday 🎣');
+    Object.assign(this.db, { cgMsgs: msgs, cgPrefs: [{ crewId: 'cr_live-wire', userId: 'u_cody', lastReadAt: ago(120), muted: false }, { crewId: 'cr_hatch-chasers', userId: 'u_cody', lastReadAt: ago(10), muted: false }], cgMutes: [], cgPending: [] });
+  }
+  _cgTick() {
+    const now = Date.now(), due = (this.db.cgPending || []).filter((x) => x.at <= now); if (!due.length) return;
+    this.db.cgPending = this.db.cgPending.filter((x) => x.at > now);
+    for (const d of due) this.db.cgMsgs.push({ id: uid('cg'), crewId: d.crewId, senderId: d.from, body: d.body, photo: null, createdAt: new Date(d.at).toISOString(), deletedAt: null, flagged: false });
+  }
+  _cgIn(crewId, me) { return this.db.crewMembers.some((m) => m.crewId === crewId && m.userId === me); }
+  _cgPref(crewId, me) { const l = (this.db.cgPrefs ||= []); let p = l.find((x) => x.crewId === crewId && x.userId === me); if (!p) { p = { crewId, userId: me, lastReadAt: null, muted: false }; l.push(p); } return p; }
+  _cgMsgs(crewId, me) { const blk = this._blk(me); return this.db.cgMsgs.filter((m) => m.crewId === crewId && !blk.has(m.senderId)); }
+  _cgUnread(crewId, me) { const p = (this.db.cgPrefs || []).find((x) => x.crewId === crewId && x.userId === me); return this._cgMsgs(crewId, me).filter((m) => m.senderId !== me && !m.deletedAt && (!p?.lastReadAt || m.createdAt > p.lastReadAt)).length; }
+  _cgCrew(c) { return { id: c.id, slug: c.slug, name: c.name, icon: c.icon, color: c.color, emoji: c.emoji, isSystem: isSystemCrew(c), memberCount: this.db.crewMembers.filter((m) => m.crewId === c.id).length }; }
+  _cgUnreadTotal(me) { return this.db.crewMembers.filter((m) => m.userId === me && !(this.db.cgPrefs || []).some((p) => p.crewId === m.crewId && p.userId === me && p.muted)).reduce((n, m) => n + this._cgUnread(m.crewId, me), 0); }
+  crewChatInbox(me) { return this._io(() => { this._cgTick();
+    return this.db.crewMembers.filter((m) => m.userId === me).map((m) => this.db.crews.find((c) => c.id === m.crewId)).filter(Boolean).map((c) => {
+      const ms = this._cgMsgs(c.id, me), l = ms[ms.length - 1], pr = (this.db.cgPrefs || []).find((x) => x.crewId === c.id && x.userId === me);
+      return { ...this._cgCrew(c), muted: !!pr?.muted, unread: this._cgUnread(c.id, me), last: l ? { at: l.createdAt, senderId: l.senderId, sender: (this._p(l.senderId)?.displayName || '').split(' ')[0], preview: l.deletedAt ? 'Message deleted' : l.body ? l.body.slice(0, 140) : 'Photo' } : null };
+    }).sort((a, b) => String(b.last?.at || '').localeCompare(String(a.last?.at || '')) || a.name.localeCompare(b.name)); }); }
+  cgThread(me, crewId) { return this._io(() => { this._cgTick(); const c = this.db.crews.find((x) => x.id === crewId); if (!c || !this._cgIn(crewId, me)) throw new Error('You’re not in this crew');
+    const owner = !isSystemCrew(c) && c.created_by === me, pr = (this.db.cgPrefs || []).find((x) => x.crewId === crewId && x.userId === me), pend = (this.db.cgPending || []).find((x) => x.crewId === crewId);
+    const muted = (this.db.cgMutes || []).filter((x) => x.crewId === crewId);
+    return { id: `g.${crewId}`, kind: 'crew', status: 'active', crew: this._cgCrew(c), isOwner: owner, muted: !!pr?.muted, chatMuted: muted.some((x) => x.userId === me), unread: this._cgUnread(crewId, me),
+      mutedMembers: owner ? muted.map((x) => this._lite(x.userId)).filter(Boolean) : [], typing: !!pend, typingName: pend ? (this._p(pend.from)?.displayName || '').split(' ')[0] : '',
+      messages: this._cgMsgs(crewId, me).slice(-120).map((m) => ({ ...m, sender: this._lite(m.senderId), body: m.deletedAt ? null : m.body, photo: m.deletedAt ? null : m.photo })) }; }); }
+  cgSend(me, crewId, { body, photo }) { return this._io(() => {
+    if (!this._cgIn(crewId, me)) throw new Error('Join this crew to chat'); body = String(body || '').trim() || null; if (!body && !photo) throw new Error('Write a message or add a photo');
+    if (body && body.length > 2000) throw new Error('Keep messages under 2,000 characters');
+    if ((this.db.cgMutes || []).some((x) => x.crewId === crewId && x.userId === me)) throw new Error('The crew owner muted you in this chat');
+    if (this.db.cgMsgs.filter((m) => m.senderId === me && Date.now() - Date.parse(m.createdAt) < 6e4).length + this.db.dmMsgs.filter((m) => m.senderId === me && Date.now() - Date.parse(m.createdAt) < 6e4).length >= 30) throw new Error('Slow down a little. You can send 30 messages a minute.');
+    const m = { id: uid('cg'), crewId, senderId: me, body, photo: photo ? { type: 'upload', src: photo, alt: 'Photo' } : null, createdAt: new Date().toISOString(), deletedAt: null, flagged: !!(body && crewTextBlocked(body)) };
+    this.db.cgMsgs.push(m); this._cgPref(crewId, me).lastReadAt = m.createdAt;
+    const blk = this._blk(me), others = this.db.crewMembers.filter((x) => x.crewId === crewId && x.userId !== me && !blk.has(x.userId) && this._p(x.userId)?.kind === 'worker');
+    if (others.length && !(this.db.cgPending ||= []).some((x) => x.crewId === crewId)) {
+      const lines = ['Sounds good 👍', 'Ha, for sure.', 'I’m in.', 'Send a pic when it’s done.', 'Nice work.']; const from = others[hashStr(m.id) % others.length].userId;
+      this.db.cgPending.push({ crewId, from, body: lines[hashStr(m.id + 'x') % lines.length], at: Date.now() + 2600 });
+    }
+    return m;
+  }); }
+  cgMarkRead(me, crewId) { return this._io(() => { if (this._cgIn(crewId, me)) this._cgPref(crewId, me).lastReadAt = new Date().toISOString(); }); }
+  cgDelete(me, msgId) { return this._io(() => { const m = this.db.cgMsgs.find((x) => x.id === msgId), c = m && this.db.crews.find((x) => x.id === m.crewId);
+    if (!m || m.deletedAt || !(m.senderId === me || (c && !isSystemCrew(c) && c.created_by === me))) throw new Error('You can only delete your own messages'); Object.assign(m, { deletedAt: new Date().toISOString(), body: null, photo: null }); }); }
+  crewChatMute(me, crewId, muted) { return this._io(() => { if (!this._cgIn(crewId, me)) throw new Error('You’re not in this crew'); this._cgPref(crewId, me).muted = !!muted; }); }
+  crewChatMuteMember(me, crewId, userId, mute) { return this._io(() => { const c = this.db.crews.find((x) => x.id === crewId);
+    if (!c || isSystemCrew(c) || c.created_by !== me) throw new Error('Only the crew owner can mute members'); if (userId === me) throw new Error('You can’t mute yourself');
+    const l = (this.db.cgMutes ||= []); this.db.cgMutes = l.filter((x) => !(x.crewId === crewId && x.userId === userId)); if (mute) { if (!this._cgIn(crewId, userId)) throw new Error('That person isn’t in this crew'); this.db.cgMutes.push({ crewId, userId }); } }); }
   _upgradeSocial() {
     if (Array.isArray(this.db.connections)) return;
     const seed = buildSeed(); Object.assign(this.db, { connections: seed.connections, notifications: seed.notifications, commentLikes: seed.commentLikes, blocks: [], userReports: [] });
@@ -1311,35 +1370,59 @@ class SupabaseAdapter {
   }
   _dmRow(t) { return { id: t.id, status: t.status, other: t.other ? Row.lite(t.other) : null, otherStatus: t.other_status, otherReadAt: t.other_read_at, blocked: !!t.blocked, blockedByMe: !!t.blocked_by_me, lastAt: t.last_message_at, preview: t.last_preview, lastSenderId: t.last_sender_id, unread: t.unread || 0 }; }
   async dmInbox() { return (await this._q(this.sb.rpc('dm_inbox'))).map((t) => this._dmRow(t)); }
-  async dmUnread() { return this._q(this.sb.rpc('dm_unread')); }
+  async dmUnread() { const [j, crews] = await Promise.all([this._q(this.sb.rpc('dm_unread')), this._q(this.sb.rpc('crew_chat_unread')).catch(() => 0)]); return { ...j, crews: crews || 0 }; }
   async dmOpen(me, id) { return this._q(this.sb.rpc('dm_open', { p_user: id })); }
   async dmThread(me, id) {
+    if (String(id).startsWith('g.')) return this.cgThread(me, id.slice(2));
     const j = await this._q(this.sb.rpc('dm_thread', { p_conv: id, p_limit: 150 }));
     const url = await this._dmSign((j.messages || []).map((m) => m.photo_path));
     return { ...this._dmRow(j), messages: (j.messages || []).map((m) => ({ id: m.id, senderId: m.sender_id, body: m.body, photoPath: m.photo_path, photo: m.photo_path ? (url(m.photo_path) ? { type: 'upload', src: url(m.photo_path), alt: 'Photo' } : { type: 'missing' }) : null, flagged: m.flagged, createdAt: m.created_at, deletedAt: m.deleted_at })) };
   }
   async dmSend(me, id, { body, photo }) {
+    if (String(id).startsWith('g.')) return this.cgSend(me, id.slice(2), { body, photo });
     let path = null;
     if (photo) { path = `${id}/${me}/${crypto.randomUUID()}.jpg`; await this._q(this.sb.storage.from('dm-photos').upload(path, dataUrlToBlob(photo), { contentType: 'image/jpeg' })); }
     try { return await this._q(this.sb.from('dm_messages').insert({ conversation_id: id, body: body || null, photo_path: path }).select('id, sender_id, body, photo_path, flagged, created_at').single()); }
     catch (e) { if (path) await this.sb.storage.from('dm-photos').remove([path]).catch(() => {}); throw e; }
   }
-  async dmMarkRead(me, id) { await this._q(this.sb.rpc('dm_mark_read', { p_conv: id })); }
+  async dmMarkRead(me, id) { if (String(id).startsWith('g.')) return this.cgMarkRead(me, id.slice(2)); await this._q(this.sb.rpc('dm_mark_read', { p_conv: id })); }
   async dmRespond(me, id, accept) { await this._q(this.sb.rpc('dm_respond', { p_conv: id, p_accept: !!accept })); }
-  async dmDelete(me, msgId) { const path = await this._q(this.sb.rpc('dm_delete_message', { p_id: msgId })); if (path) await this.sb.storage.from('dm-photos').remove([path]).catch(() => {}); }
+  async dmDelete(me, msgId, kind) { if (kind === 'crew') return this.cgDelete(me, msgId); const path = await this._q(this.sb.rpc('dm_delete_message', { p_id: msgId })); if (path) await this.sb.storage.from('dm-photos').remove([path]).catch(() => {}); }
   dmSubscribe(me, id, { onChange, onTyping, onStatus }) {
     try {
-      const ch = this.sb.channel(`dm-${id}`, { config: { broadcast: { self: false } } })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'dm_messages', filter: `conversation_id=eq.${id}` }, () => onChange())
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'dm_participants', filter: `conversation_id=eq.${id}` }, () => onChange())
-        .on('broadcast', { event: 'typing' }, (p) => { if (p?.payload?.u !== me) onTyping(); })
-        .subscribe((st) => onStatus?.(st));
-      return { stop: () => { try { this.sb.removeChannel(ch); } catch {} }, typing: () => ch.send({ type: 'broadcast', event: 'typing', payload: { u: me } }).catch(() => {}) };
+      const cg = String(id).startsWith('g.'), key = cg ? id.slice(2) : id;
+      let ch = this.sb.channel(`${cg ? 'cg' : 'dm'}-${key}`, { config: { broadcast: { self: false } } });
+      ch = cg ? ch.on('postgres_changes', { event: '*', schema: 'public', table: 'crew_messages', filter: `crew_id=eq.${key}` }, () => onChange())
+        : ch.on('postgres_changes', { event: '*', schema: 'public', table: 'dm_messages', filter: `conversation_id=eq.${key}` }, () => onChange())
+            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'dm_participants', filter: `conversation_id=eq.${key}` }, () => onChange());
+      ch.on('broadcast', { event: 'typing' }, (p) => { if (p?.payload?.u !== me) onTyping(p?.payload?.n); }).subscribe((st) => onStatus?.(st));
+      return { stop: () => { try { this.sb.removeChannel(ch); } catch {} }, typing: (n) => ch.send({ type: 'broadcast', event: 'typing', payload: { u: me, n: n || '' } }).catch(() => {}) };
     } catch (e) { console.warn('realtime', e); return null; }
   }
+  // ---- crew group chat (migration 013) ----
+  async crewChatInbox() { return (await this._q(this.sb.rpc('crew_chat_inbox'))).map((c) => ({ id: c.id, slug: c.slug, name: c.name, icon: c.icon, color: c.color, emoji: c.emoji, isSystem: c.is_system, memberCount: c.member_count, muted: !!c.muted, unread: c.unread || 0,
+    last: c.last ? { at: c.last.at, senderId: c.last.sender_id, sender: c.last.sender, preview: c.last.preview } : null })); }
+  async cgThread(me, crewId) {
+    const j = await this._q(this.sb.rpc('crew_chat_thread', { p_crew: crewId, p_limit: 150 })), ms = j.messages || [];
+    const url = await this._dmSign(ms.map((m) => m.photo_path)), who = {}; for (const [k, v] of Object.entries(j.people || {})) who[k] = Row.lite(v);
+    const c = j.crew || {};
+    return { id: `g.${crewId}`, kind: 'crew', status: 'active', crew: { id: c.id, slug: c.slug, name: c.name, icon: c.icon, color: c.color, emoji: c.emoji, isSystem: c.is_system, memberCount: c.member_count },
+      isOwner: !!j.is_owner, muted: !!j.muted, chatMuted: !!j.chat_muted, unread: j.unread || 0, mutedMembers: (j.muted_members || []).map(Row.lite),
+      messages: ms.map((m) => ({ id: m.id, senderId: m.sender_id, sender: who[m.sender_id] || null, body: m.body, photoPath: m.photo_path, photo: m.photo_path ? (url(m.photo_path) ? { type: 'upload', src: url(m.photo_path), alt: 'Photo' } : { type: 'missing' }) : null, flagged: m.flagged, createdAt: m.created_at, deletedAt: m.deleted_at })) };
+  }
+  async cgSend(me, crewId, { body, photo }) {
+    let path = null;
+    if (photo) { path = `${crewId}/${me}/${crypto.randomUUID()}.jpg`; await this._q(this.sb.storage.from('dm-photos').upload(path, dataUrlToBlob(photo), { contentType: 'image/jpeg' })); }
+    try { return await this._q(this.sb.from('crew_messages').insert({ crew_id: crewId, body: body || null, photo_path: path }).select('id, sender_id, body, photo_path, flagged, created_at').single()); }
+    catch (e) { if (path) await this.sb.storage.from('dm-photos').remove([path]).catch(() => {}); throw e; }
+  }
+  async cgMarkRead(me, crewId) { await this._q(this.sb.rpc('crew_chat_mark_read', { p_crew: crewId })); }
+  async cgDelete(me, msgId) { const path = await this._q(this.sb.rpc('crew_chat_delete_message', { p_id: msgId })); if (path) await this.sb.storage.from('dm-photos').remove([path]).catch(() => {}); }
+  async crewChatMute(me, crewId, muted) { await this._q(this.sb.rpc('crew_chat_set_mute', { p_crew: crewId, p_muted: !!muted })); }
+  async crewChatMuteMember(me, crewId, userId, mute) { await this._q(this.sb.rpc('crew_chat_mute_member', { p_crew: crewId, p_user: userId, p_mute: !!mute })); }
   dmSubscribeInbox(me, cb) {
     try {
-      const ch = this.sb.channel(`dm-inbox-${me}`).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'dm_messages' }, (p) => cb(p.new))
+      const ch = this.sb.channel(`dm-inbox-${me}`).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'dm_messages' }, (p) => cb(p.new)).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'crew_messages' }, () => cb(null))
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'dm_participants', filter: `user_id=eq.${me}` }, () => cb(null)).subscribe();
       return () => { try { this.sb.removeChannel(ch); } catch {} };
     } catch (e) { console.warn('realtime', e); return null; }
@@ -1472,7 +1555,7 @@ async function createAdapter() {
   }
   return new MockAdapter({ latency: CONFIG.mockLatencyMs, storageKey: CONFIG.storageKey });
 }
-const API_METHODS = ['dmInbox', 'dmUnread', 'dmOpen', 'dmThread', 'dmSend', 'dmMarkRead', 'dmRespond', 'dmDelete', 'dmSubscribe', 'dmSubscribeInbox', 'listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
+const API_METHODS = ['crewChatInbox', 'crewChatMute', 'crewChatMuteMember', 'dmInbox', 'dmUnread', 'dmOpen', 'dmThread', 'dmSend', 'dmMarkRead', 'dmRespond', 'dmDelete', 'dmSubscribe', 'dmSubscribeInbox', 'listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
   'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
   'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'signOut', 'completeOnboarding', 'createCompany', 'joinCompany', 'getCompanyCode', 'docUrl'];
@@ -1549,7 +1632,7 @@ const S = {
   post: null, comments: null, user: null, userPosts: null, conns: {}, connList: null, pymk: null, notifs: [], blocks: [], replyTo: null, userConn: null, myConn: null, workComments: {}, focusComment: null, search: { tab: 'all', q: '', trade: '', town: '' }, sr: null, sTowns: null, place: null,
   pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {},
   jobTab: { worker: 'listings', employer: 'seekers' }, jobF: { trade: 'all', radius: 0, q: '', minPay: '' }, seekF: { trade: 'all', radius: 150, minHours: 0, verifiedOnly: false },
-  dm: { draft: '', photo: null, warned: null, atBottom: true, scrollBottom: false, typingUntil: 0 }, dmInbox: null, dmThread: null, dmUnread: null,
+  dm: { draft: '', photo: null, warned: null, atBottom: true, scrollBottom: false, typingUntil: 0 }, dmInbox: null, cgInbox: null, dmThread: null, dmUnread: null,
   session: null, authTab: 'signin', authMsg: null, companyCode: null,
   confirm: null, confirmDispute: false, shared: null, compose: { photo: null, crewId: null }, placeKnown: [], crewPage: null, crewPosts: null, sheet: null, lastLink: null, installEvt: null,
 };
@@ -1598,7 +1681,7 @@ const crewKind = (c) => (c.kind === 'passion' ? 'Passion crew' : esc(TRADES[c.tr
 // 10a. Messages ------------------------------------------------------------------------
 const MSG_SVG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.4c0 4.3-3.8 7.7-8.5 7.7-1.2 0-2.3-.2-3.3-.6l-5 1.3 1.4-3.9c-.9-1.3-1.5-2.8-1.5-4.5 0-4.3 3.8-7.7 8.4-7.7s8.5 3.4 8.5 7.7z"/></svg>';
 const reachNew = () => (isEmployer() ? 0 : (S.reach || []).filter((r) => r.status === 'sent').length);
-const dmBadge = () => (S.dmUnread?.chats || 0) + (S.dmUnread?.requests || 0) + reachNew();
+const dmBadge = () => (S.dmUnread?.chats || 0) + (S.dmUnread?.requests || 0) + (S.dmUnread?.crews || 0) + reachNew();
 function msgBtn() {
   if (!meId()) return ''; const n = dmBadge();
   return `<a class="iconbtn bell msgs" href="#/messages" aria-label="Messages${n ? `, ${n} unread` : ''}">${MSG_SVG}${n ? `<span class="dotn">${n > 9 ? '9+' : n}</span>` : ''}</a>`;
@@ -1622,8 +1705,8 @@ function meMsgCard() {
 function viewMessages() {
   const p0 = S.params[0];
   if (p0 === 'ro') return viewReachThread(S.params[1]);
-  if (p0 && p0 !== 'requests') return viewThread();
-  return viewInbox(p0 === 'requests' ? 'requests' : 'chats');
+  if (p0 && p0 !== 'requests' && p0 !== 'crews') return viewThread();
+  return viewInbox(p0 === 'requests' ? 'requests' : p0 === 'crews' ? 'crews' : 'chats');
 }
 function dmRow(t) {
   const o = t.other || { displayName: 'Kallus member' }, mine = t.lastSenderId === meId();
@@ -1637,11 +1720,18 @@ function reachRow(r) {
     <div class="grow" style="min-width:0"><div class="row between" style="gap:8px"><span class="sm name ell">${esc(emp ? who?.displayName || 'Worker' : r.employer?.name || 'Employer')}</span><span class="xs muted dm-t">${dmTime(r.createdAt)}</span></div>
     <div class="xs dm-prev ell"><span class="pill tiny emp">Employer message</span> ${emp ? 'You: ' : ''}${esc(r.message || '')}</div></div>${isNew ? '<span class="udot" aria-label="New"></span>' : ''}</a>`;
 }
+function cgRow(c) {
+  const l = c.last, mine = l && l.senderId === meId();
+  return `<a class="dm-row cg-row${c.unread && !c.muted ? ' unread' : ''}" href="#/messages/g.${esc(c.id)}">${crewIcon(c, 'md')}
+    <div class="grow" style="min-width:0"><div class="row between" style="gap:8px"><span class="sm name ell">${esc(c.name)}</span><span class="xs muted dm-t">${l ? dmTime(l.at) : ''}</span></div>
+    <div class="xs dm-prev ell">${l ? `${mine ? 'You' : esc(l.sender || 'Someone')}: ${esc(l.preview || '')}` : `${c.memberCount} member${c.memberCount === 1 ? '' : 's'} · Say hi`}</div></div>${c.muted ? `<span class="muted cg-mute-i" title="Muted" aria-label="Muted">${icon('i-bell')}</span>` : ''}${c.unread && !c.muted ? '<span class="udot" aria-label="Unread"></span>' : c.unread ? `<span class="xs muted">${c.unread}</span>` : ''}</a>`;
+}
 function viewInbox(tab) {
   const list = S.dmInbox, reqs = (list || []).filter((t) => t.status === 'request'), chats = (list || []).filter((t) => t.status !== 'request');
   const rows = [...chats.map((t) => ({ at: t.lastAt, h: dmRow(t) })), ...(S.reach || []).map((r) => ({ at: r.createdAt, h: reachRow(r) }))].sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  const seg = `<div class="seg dm-seg" role="group" aria-label="Inbox"><button type="button" data-action="dm-tab" data-tab="chats" aria-pressed="${tab === 'chats'}">Chats</button><button type="button" data-action="dm-tab" data-tab="requests" aria-pressed="${tab === 'requests'}">Requests${reqs.length ? ` <span class="pill bad tiny">${reqs.length}</span>` : ''}</button></div>`;
-  const body = !list ? skel(3) : tab === 'requests'
+  const seg = `<div class="seg dm-seg" role="group" aria-label="Inbox"><button type="button" data-action="dm-tab" data-tab="chats" aria-pressed="${tab === 'chats'}">Chats</button><button type="button" data-action="dm-tab" data-tab="crews" aria-pressed="${tab === 'crews'}">Crews${S.dmUnread?.crews ? ` <span class="pill bad tiny">${S.dmUnread.crews > 99 ? '99+' : S.dmUnread.crews}</span>` : ''}</button><button type="button" data-action="dm-tab" data-tab="requests" aria-pressed="${tab === 'requests'}">Requests${reqs.length ? ` <span class="pill bad tiny">${reqs.length}</span>` : ''}</button></div>`;
+  const body = tab === 'crews' ? (!S.cgInbox ? skel(3) : S.cgInbox.length ? `<p class="xs muted" style="margin:0 2px 8px">One chat per crew. Everyone in the crew can see it, and leaving the crew takes you out of the chat.</p><div class="card dm-list">${S.cgInbox.map(cgRow).join('')}</div>` : empty(`You’re not in a crew yet. Join one and its chat shows up here.<br><a class="btn small gold" style="margin-top:10px" href="#/crews">${icon('i-crew')} Find a crew</a>`))
+    : !list ? skel(3) : tab === 'requests'
     ? (reqs.length ? `<p class="xs muted" style="margin:0 2px 8px">From people you’re not connected with. They won’t know you’ve read it unless you accept.</p><div class="card dm-list">${reqs.map(dmRow).join('')}</div>` : empty('No message requests. When someone you’re not connected with messages you, it lands here first.'))
     : (rows.length ? `<div class="card dm-list">${rows.map((x) => x.h).join('')}</div>` : empty(`No messages yet. Message a connection from their profile.<br><a class="btn small gold" style="margin-top:10px" href="#/connections">${icon('i-crew')} Your connections</a>`));
   return `<div class="vibe-head" style="margin:2px 2px 12px"><h2 style="font-size:20px;margin:0">Messages</h2><p class="xs muted" style="margin:2px 0 0">Talk shop with your people.</p></div>${seg}<div style="margin-top:12px">${body}</div>`;
@@ -1652,8 +1742,35 @@ function dmBubble(m, t, isLastMine) {
   const seen = isLastMine ? (m.pending ? 'Sending…' : t.otherReadAt && Date.parse(t.otherReadAt) >= Date.parse(m.createdAt) ? 'Seen' : t.otherStatus === 'request' ? 'Sent as a request' : 'Delivered') : '';
   return `<div class="bub-row ${mine ? 'me' : 'them'}"><div class="bub ${mine ? 'me' : 'them'}${del ? ' del' : ''}${ph && !m.body ? ' photo-only' : ''}${m.pending ? ' pending' : ''}" ${del || m.pending ? '' : `data-action="dm-msg" data-id="${esc(m.id)}" role="button" tabindex="0"`} title="${esc(dmTime(m.createdAt, true))}">${del ? '<span class="xs">Message deleted</span>' : `${ph}${m.body ? `<div class="bub-t">${linkify(esc(m.body))}</div>` : ''}`}</div></div>${seen ? `<div class="seen xs muted">${seen}</div>` : ''}`;
 }
+function cgBubble(m, prev, t) {
+  const mine = m.senderId === meId(), del = !!m.deletedAt, s = m.sender || { id: m.senderId, displayName: 'Former member', color: '#555' };
+  const ph = m.photo && !del ? (m.photo.type === 'missing' ? '<div class="bub-ph missing xs muted">Photo unavailable</div>' : `<button class="bub-ph" type="button" data-action="dm-photo" data-id="${esc(m.id)}" aria-label="Open photo">${photoHtml(m.photo, false)}</button>`) : '';
+  const run = !!prev && prev.senderId === m.senderId && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < 3e5;
+  const bub = `<div class="bub ${mine ? 'me' : 'them'}${del ? ' del' : ''}${ph && !m.body ? ' photo-only' : ''}${m.pending ? ' pending' : ''}" ${del || m.pending ? '' : `data-action="dm-msg" data-id="${esc(m.id)}" role="button" tabindex="0"`} title="${esc(dmTime(m.createdAt, true))}">${del ? `<span class="xs">${m.pending ? '' : 'Message deleted'}</span>` : `${ph}${m.body ? `<div class="bub-t">${linkify(esc(m.body))}</div>` : ''}`}</div>`;
+  if (mine) return `<div class="bub-row me${run ? ' run' : ''}">${bub}</div>${m.pending ? '<div class="seen xs muted">Sending…</div>' : ''}`;
+  return `<div class="bub-row them grp${run ? ' run' : ''}">${av(s, 'sm')}<div class="grp-col">${run ? '' : `<div class="bub-who xs">${esc(s.displayName)}</div>`}${bub}</div></div>`;
+}
+function viewCrewThread() {
+  const t = S.dmThread, c = t.crew || {}, ms = t.messages || [];
+  let prev = null; const items = ms.map((m) => { const gap = !prev || Date.parse(m.createdAt) - Date.parse(prev.createdAt) > 3600e3; const h = `${gap ? `<div class="dm-day xs muted">${dmTime(m.createdAt, true)}</div>` : ''}${cgBubble(m, gap ? null : prev, t)}`; prev = m; return h; }).join('');
+  const head = `<div class="dm-head"><a class="row grow" style="gap:10px;min-width:0;color:inherit;text-decoration:none" href="${crewHref(c)}">${crewIcon(c, 'md')}<span style="min-width:0"><span class="sm name ell" style="display:block">${esc(c.name || 'Crew')}</span><span class="xs muted ell" style="display:block">${c.memberCount || 0} member${c.memberCount === 1 ? '' : 's'}${t.muted ? ' · Muted' : ''}</span></span></a>
+    <button class="iconbtn" type="button" data-action="dm-menu" aria-label="Chat options">${icon('i-more')}</button></div>`;
+  const typing = t.typing || S.dm.typingUntil > Date.now(), who = t.typingName || S.dm.typingName || '';
+  const foot = t.chatMuted ? '<div class="dm-note sm muted">The crew owner muted you in this chat. You can still read it.</div>'
+    : `${S.dm.warned ? '<div class="dm-warn xs">Heads up: this message has wording that may break Kallus community rules. Tap send again to send it anyway.</div>' : ''}
+    <form data-form="dm-send" class="dm-composer" id="dm-composer">
+      ${S.dm.photo ? `<div class="dm-att"><img src="${safeImg(S.dm.photo)}" alt="Photo to send"><button class="dm-att-x" type="button" data-action="dm-clear-photo" aria-label="Remove photo">${icon('i-x')}</button></div>` : ''}
+      <div class="dm-bar"><label class="iconbtn dm-cam" aria-label="Add a photo">${icon('i-camera')}<input type="file" accept="image/*" class="sr-only" data-action="dm-pick-photo"></label>
+      <label for="dm-in" class="sr-only">Message</label><textarea id="dm-in" name="body" rows="1" maxlength="2000" placeholder="Message ${esc(c.name || 'the crew')}" autocomplete="off" enterkeyhint="send">${esc(S.dm.draft)}</textarea>
+      <button class="iconbtn send dm-send" type="submit" aria-label="Send">${icon('i-send')}</button></div></form>`;
+  return `<div class="dm-thread cg-thread">${head}
+    <div class="dm-msgs" id="dm-msgs">${ms.length ? '' : `<div class="dm-empty">${crewIcon(c, 'lg')}<div class="sm name" style="margin-top:8px">${esc(c.name || 'Crew')}</div><p class="xs muted" style="margin:4px 0 0">Everyone in this crew can see this chat. Say hi. Photos work too.</p></div>`}${items}
+      <div class="bub-row them grp" id="dm-typing" ${typing ? '' : 'hidden'}><div class="bub them typing" aria-label="Someone is typing"><span></span><span></span><span></span></div><span class="xs muted" id="dm-typing-n">${who ? `${esc(who)} is typing` : ''}</span></div></div>
+    <div class="dm-foot" id="dm-foot">${foot}</div></div>`;
+}
 function viewThread() {
-  const t = S.dmThread; if (!t) return `<div class="dm-thread">${skel(2)}</div>`;
+  const t = S.dmThread; if (!t) return S.dmGone ? empty(`This chat isn’t available. You may have left the crew, or the conversation is gone.<br><a class="btn small gold" style="margin-top:10px" href="#/messages">Back to messages</a>`) : `<div class="dm-thread">${skel(2)}</div>`;
+  if (t.kind === 'crew') return viewCrewThread();
   const o = t.other || { displayName: 'Kallus member' }, first = esc((o.displayName || '').split(' ')[0] || 'They');
   const ms = t.messages || [], lastMine = [...ms].reverse().find((m) => m.senderId === meId());
   let prev = null; const items = ms.map((m) => { const gap = !prev || Date.parse(m.createdAt) - Date.parse(prev.createdAt) > 3600e3; prev = m; return `${gap ? `<div class="dm-day xs muted">${dmTime(m.createdAt, true)}</div>` : ''}${dmBubble(m, t, m === lastMine)}`; }).join('');
@@ -2094,6 +2211,7 @@ function viewCrewPage() {
     <div class="row wrap" style="margin-top:14px;gap:8px">
       ${c.isMember ? `<a class="btn gold small" href="#/compose" data-action="compose-crew" data-id="${esc(c.id)}">${icon('i-plus')} Post to this crew</a>${own ? '' : `<button class="btn small ghost" type="button" data-action="crew-join" data-id="${esc(c.id)}">Leave crew</button>`}`
         : `<button class="btn gold small" type="button" data-action="crew-join" data-id="${esc(c.id)}">${icon('i-plus')} Join crew</button>`}
+      ${c.isMember || own ? `<a class="btn small gold cg-btn" href="#/messages/g.${esc(c.id)}">${MSG_SVG} Chat</a>` : ''}
       <button class="btn small" type="button" data-action="open-sheet" data-sheet="crew-invite" data-id="${esc(c.id)}">Invite</button>
       <button class="btn small ghost" type="button" data-action="copy" data-text="${esc(url)}">${icon('i-link')} Copy invite</button>
       ${own ? `<a class="btn small ghost" href="${crewHref(c)}/edit">Edit</a>` : ''}${c.isMember || own ? `<button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="crew-members" data-id="${esc(c.id)}">Members</button>` : ''}</div>
@@ -2524,6 +2642,24 @@ function renderSheet(sh) {
       <a class="opt" href="#/u/${esc(sh.id)}" data-action="close-sheet-nav">${icon('i-user')} View profile</a>
       <button class="opt bad" type="button" data-action="conn-remove" data-id="${esc(sh.id)}" data-name="${esc(sh.name || '')}">${icon('i-x')} Remove connection</button>
       <p class="xs muted" style="margin:8px 4px 0">They won’t be told. You’ll both stop following each other.</p></div>`;
+  if (k === 'dm-menu' && S.dmThread?.kind === 'crew') {
+    const t = S.dmThread, c = t.crew || {};
+    return `${sheetHead(esc(c.name || 'Crew chat'))}<div>
+      <a class="opt" href="${crewHref(c)}" data-action="close-sheet-nav">${icon('i-crew')} Open crew page</a>
+      <button class="opt" type="button" data-action="cg-mute" data-mute="${t.muted ? '0' : '1'}">${icon('i-bell')} ${t.muted ? 'Unmute this chat' : 'Mute this chat'}</button>
+      <p class="xs muted" style="margin:6px 4px 0">${t.muted ? 'Muted: new messages don’t add to your inbox badge.' : 'Muting stops this chat from adding to your inbox badge. You can still read it any time.'}</p>
+      ${t.isOwner && (t.mutedMembers || []).length ? `<div class="sec-h" style="margin-top:14px"><h3>Muted by you</h3></div>${t.mutedMembers.map((m) => `<div class="row" style="padding:6px 0;gap:10px"><span class="grow sm">${esc(m.displayName || '')}</span><button class="btn small ghost" type="button" data-action="cg-mute-member" data-id="${esc(m.id)}" data-name="${esc(m.displayName || '')}" data-mute="0">Unmute</button></div>`).join('')}` : ''}</div>`;
+  }
+  if (k === 'dm-msg' && S.dmThread?.kind === 'crew') {
+    const t = S.dmThread, m = (t.messages || []).find((x) => x.id === sh.id); if (!m) return sheetHead('Message');
+    const mine = m.senderId === meId(), who = m.sender?.displayName || 'this member', isMuted = (t.mutedMembers || []).some((x) => x.id === m.senderId);
+    return `${sheetHead(mine ? 'Your message' : esc(who))}<div><p class="xs muted" style="margin:0 4px 8px">${esc(dmTime(m.createdAt, true))}</p>
+      ${m.body ? `<button class="opt" type="button" data-action="copy" data-text="${esc(m.body)}">${icon('i-link')} Copy text</button>` : ''}
+      ${mine || t.isOwner ? `<button class="opt bad" type="button" data-action="dm-delete" data-id="${esc(m.id)}">${icon('i-x')} ${mine ? 'Delete for everyone' : 'Delete (crew owner)'}</button>` : ''}
+      ${!mine && t.isOwner ? `<button class="opt bad" type="button" data-action="cg-mute-member" data-id="${esc(m.senderId)}" data-name="${esc(who)}" data-mute="${isMuted ? '0' : '1'}">${icon('i-bell')} ${isMuted ? `Unmute ${esc(who)} in this chat` : `Mute ${esc(who)} in this chat`}</button>` : ''}
+      ${!mine ? `<button class="opt bad" type="button" data-action="open-sheet-x" data-sheet="report-user" data-id="${esc(m.senderId)}" data-name="${esc(who)}">${icon('i-flag')} Report ${esc(who)}</button>
+      <button class="opt bad" type="button" data-action="block-user" data-id="${esc(m.senderId)}" data-name="${esc(who)}">${icon('i-shield')} Block ${esc(who)}</button>` : ''}</div>`;
+  }
   if (k === 'dm-menu' && S.dmThread) {
     const o = S.dmThread.other || {};
     return `${sheetHead(esc(o.displayName || 'Conversation'))}<div>
@@ -2744,6 +2880,7 @@ async function pollDM() {
   const me = meId(); if (!me || document.hidden || S.route === 'auth') return;
   const before = JSON.stringify(S.dmUnread);
   try { S.dmUnread = await KallusAPI.dmUnread(me); } catch (e) { console.warn('dm', e); return; }
+  if (S.route === 'messages' && S.params[0] === 'crews') { try { const ib = await KallusAPI.crewChatInbox(me); if (JSON.stringify(ib) !== JSON.stringify(S.cgInbox) || JSON.stringify(S.dmUnread) !== before) { S.cgInbox = ib; render(); } } catch {} return; }
   if (S.route === 'messages' && !S.params[0] || S.params[0] === 'requests' && S.route === 'messages') { try { const ib = await KallusAPI.dmInbox(me); if (JSON.stringify(ib) !== JSON.stringify(S.dmInbox) || JSON.stringify(S.dmUnread) !== before) { S.dmInbox = ib; render(); } } catch {} return; }
   if (S.route === 'messages' && S.dmThread && !dmRt) await refreshThread();
   if (JSON.stringify(S.dmUnread) !== before) renderChrome();
@@ -2761,14 +2898,14 @@ async function refreshThread({ markRead = true } = {}) {
   const id = S.dmThread?.id; if (!id || dmRefreshing) return; dmRefreshing = true;
   try {
     const t = await KallusAPI.dmThread(meId(), id); if (S.dmThread?.id !== id || S.route !== 'messages') return;
-    const sig = (x) => JSON.stringify([(x.messages || []).map((m) => [m.id, !!m.deletedAt]), x.otherReadAt, x.status, x.otherStatus, x.blocked, x.typing]);
+    const sig = (x) => JSON.stringify([(x.messages || []).map((m) => [m.id, !!m.deletedAt]), x.otherReadAt, x.status, x.otherStatus, x.blocked, x.typing, x.muted, x.chatMuted, (x.mutedMembers || []).length]);
     if (sig(t) === sig(S.dmThread)) return;
     const had = new Set((S.dmThread.messages || []).map((m) => m.id)), fresh = (t.messages || []).filter((m) => !had.has(m.id));
     if (fresh.some((m) => m.senderId !== meId())) S.dm.typingUntil = 0;
     S.dmThread = t; if (S.dm.atBottom || fresh.some((m) => m.senderId === meId())) S.dm.scrollBottom = true;
     if (markRead && t.status === 'active' && t.unread && !document.hidden) { KallusAPI.dmMarkRead(meId(), id).then(() => pollDM()).catch(() => {}); }
     render();
-  } catch (e) { console.warn('thread', e); } finally { dmRefreshing = false; }
+  } catch (e) { console.warn('thread', e); if (/not in this crew|Conversation not found/i.test(e?.message || '') && S.dmThread?.id === id) { S.dmThread = null; S.dmGone = id; render(); } } finally { dmRefreshing = false; }
 }
 function stopThreadSub() { if (dmSub) { try { dmSub.stop(); } catch {} } dmSub = null; dmSubConv = null; dmRt = false; }
 function startThreadSub(id) {
@@ -2776,12 +2913,12 @@ function startThreadSub(id) {
   let t = null;
   dmSub = KallusAPI.dmSubscribe(meId(), id, {
     onChange: () => { clearTimeout(t); t = setTimeout(() => refreshThread(), 120); },
-    onTyping: () => { S.dm.typingUntil = Date.now() + 4000; const el = document.getElementById('dm-typing'); if (el) { el.hidden = false; if (S.dm.atBottom) window.scrollTo(0, document.body.scrollHeight); } setTimeout(() => { if (S.dm.typingUntil <= Date.now()) { const e2 = document.getElementById('dm-typing'); if (e2 && !S.dmThread?.typing) e2.hidden = true; } }, 4100); },
+    onTyping: (n) => { S.dm.typingUntil = Date.now() + 4000; if (n) { S.dm.typingName = n; const tn = document.getElementById('dm-typing-n'); if (tn) tn.textContent = `${n} is typing`; } const el = document.getElementById('dm-typing'); if (el) { el.hidden = false; if (S.dm.atBottom) window.scrollTo(0, document.body.scrollHeight); } setTimeout(() => { if (S.dm.typingUntil <= Date.now()) { const e2 = document.getElementById('dm-typing'); if (e2 && !S.dmThread?.typing) e2.hidden = true; } }, 4100); },
     onStatus: (st) => { dmRt = st === 'SUBSCRIBED'; },
   });
 }
 function afterRenderDM() {
-  const inThread = S.route === 'messages' && !!S.params[0] && S.params[0] !== 'requests';
+  const inThread = S.route === 'messages' && !!S.params[0] && S.params[0] !== 'requests' && S.params[0] !== 'crews';
   document.body.classList.toggle('dm-on', inThread);
   if (!(S.route === 'messages' && S.dmThread && S.params[0] === S.dmThread.id)) { if (dmSub) stopThreadSub(); return; }
   const v = document.getElementById('view'), r = v.getBoundingClientRect(), foot = document.getElementById('dm-foot');
@@ -2834,8 +2971,9 @@ async function loadRoute() {
   else if (r === 'me') { S.myConn = await KallusAPI.connectionState(meId(), meId()).catch(() => null); if (!isEmployer()) S.seeker = await KallusAPI.getSeeker(meId()); else if (LIVE && S.me?.employerId) S.companyCode = await KallusAPI.getCompanyCode(S.me.employerId); }
   else if (r === 'messages') {
     if (!p0 || p0 === 'requests') S.dmInbox = await KallusAPI.dmInbox(meId());
+    else if (p0 === 'crews') S.cgInbox = await KallusAPI.crewChatInbox(meId());
     else if (p0 !== 'ro') {
-      const t = await KallusAPI.dmThread(meId(), p0); const first = S.dmThread?.id !== t.id; S.dmThread = t; if (first) S.dm.scrollBottom = true;
+      const t = await KallusAPI.dmThread(meId(), p0).catch((e) => { S.dmThread = null; S.dmGone = p0; throw e; }); S.dmGone = null; const first = S.dmThread?.id !== t.id; S.dmThread = t; if (first) S.dm.scrollBottom = true;
       if (t.status === 'active' && t.unread) { await KallusAPI.dmMarkRead(meId(), p0).catch(() => {}); S.dmUnread = await KallusAPI.dmUnread(meId()).catch(() => S.dmUnread); }
       startThreadSub(t.id);
     }
@@ -3022,7 +3160,7 @@ async function route() {
   if (r === 'passport' && isEmployer()) r = 'company';
   if (r === 'compose' && S.route !== 'crews') S.compose.crewId = null;
   S.route = r; S.params = parts.slice(1);
-  if (r === 'messages' && S.dmThread?.id !== parts[1]) { S.dmThread = null; S.dm = { ...S.dm, draft: '', photo: null, warned: null, typingUntil: 0 }; }
+  if (r === 'messages' && S.dmThread?.id !== parts[1]) { S.dmThread = null; S.dmGone = null; S.dm = { ...S.dm, draft: '', photo: null, warned: null, typingUntil: 0 }; }
   if (r === 'post') { S.post = null; S.comments = null; S.replyTo = null; } if (r === 'u') S.userConn = null; if (r === 'place') S.place = null; if (r === 'u') { S.user = null; S.userPosts = null; S.userWork = null; } if (r === 'confirm') { S.confirm = null; S.confirmDispute = false; } if (r === 'share') S.shared = null; if (r === 'job') S.jobDetail = null; if (r === 'crews' && ![S.crewPage?.id, S.crewPage?.slug].includes(parts[1])) { S.crewPage = null; S.crewPosts = null; } if (r === 'crews') S.crewDraft = null;
   if (S.sheet) S.sheet = null;
   render(); window.scrollTo(0, 0);
@@ -3041,14 +3179,18 @@ async function copyText(t) {
 }
 let evidencePhoto = null, qTimer = null;
 const ACTIONS = {
-  'dm-tab': (d) => go(d.tab === 'requests' ? '#/messages/requests' : '#/messages'),
+  'dm-tab': (d) => go(d.tab === 'requests' ? '#/messages/requests' : d.tab === 'crews' ? '#/messages/crews' : '#/messages'),
+  'cg-mute': async (d) => { const t = S.dmThread; if (!t || t.kind !== 'crew') return; const on = d.mute === '1';
+    if (await run(() => KallusAPI.crewChatMute(meId(), t.crew.id, on), on ? 'Chat muted. It won’t add to your badge.' : 'Chat unmuted')) { S.sheet = null; await refreshThread({ markRead: false }); pollDM(); } },
+  'cg-mute-member': async (d) => { const t = S.dmThread; if (!t || t.kind !== 'crew') return; const on = d.mute === '1';
+    if (await run(() => KallusAPI.crewChatMuteMember(meId(), t.crew.id, d.id, on), on ? `${d.name || 'Member'} can’t send in this chat now` : `${d.name || 'Member'} can send again`)) { S.sheet = null; await refreshThread({ markRead: false }); } },
   'dm-menu': () => setState((s) => { s.sheet = { key: 'dm-menu' }; }),
   'dm-msg': (d) => setState((s) => { s.sheet = { key: 'dm-msg', id: d.id }; }),
   'dm-photo': (d) => setState((s) => { s.sheet = { key: 'dm-photo', id: d.id }; }),
   'dm-clear-photo': () => { S.dm.photo = null; render(); },
   'dm-accept': async () => { const t = S.dmThread; if (!t) return; if (await run(() => KallusAPI.dmRespond(meId(), t.id, true), 'Accepted. You can reply now.')) { await refreshThread(); pollDM(); } },
   'dm-decline': async () => { const t = S.dmThread; if (!t) return; if (await run(() => KallusAPI.dmRespond(meId(), t.id, false), 'Declined. They aren’t told.')) { S.dmUnread = await KallusAPI.dmUnread(meId()).catch(() => S.dmUnread); go('#/messages/requests'); } },
-  'dm-delete': async (d) => { const ok = await run(() => KallusAPI.dmDelete(meId(), d.id), 'Message deleted'); S.sheet = null; if (ok) await refreshThread(); else render(); },
+  'dm-delete': async (d) => { const ok = await run(() => KallusAPI.dmDelete(meId(), d.id, S.dmThread?.kind), 'Message deleted'); S.sheet = null; if (ok) await refreshThread(); else render(); },
   'pick-handle': (d) => { const inp = document.querySelector('[data-handle-input]'); if (!inp) return; inp.value = d.v; checkHandle(inp); inp.focus(); },
   'keep-handle': async () => { const r = await run(() => KallusAPI.setHandle(meId(), S.me.handle), (x) => `Keeping @${x}`); if (r) { S.sheet = null; S.me = await KallusAPI.getProfile(meId()); render(); } },
   // ---- social layer actions (connections, notifications, comments, block/report) ----
@@ -3253,7 +3395,7 @@ function authErr(e) {
   return m;
 }
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'dm-in') { S.dm.draft = e.target.value; if (S.dm.warned && S.dm.warned !== S.dm.draft.trim()) { S.dm.warned = null; document.querySelector('.dm-warn')?.remove(); } growTa(e.target); if (dmSub?.typing && Date.now() - dmTypingSent > 2500 && e.target.value) { dmTypingSent = Date.now(); dmSub.typing(); } return; }
+  if (e.target.id === 'dm-in') { S.dm.draft = e.target.value; if (S.dm.warned && S.dm.warned !== S.dm.draft.trim()) { S.dm.warned = null; document.querySelector('.dm-warn')?.remove(); } growTa(e.target); if (dmSub?.typing && Date.now() - dmTypingSent > 2500 && e.target.value) { dmTypingSent = Date.now(); dmSub.typing(String(S.me?.displayName || '').split(' ')[0]); } return; }
 });
 document.addEventListener('keydown', (e) => {
   if (e.target.id === 'dm-in' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover: hover) and (pointer: fine)').matches) { e.preventDefault(); e.target.form?.requestSubmit(); }
