@@ -321,7 +321,7 @@ class MockAdapter {
   createPost(authorId, { category, body, tags = [], photos = [], crewId = null, hourEntryId = null }) {
     return this._io(() => {
       const a = this._p(authorId);
-      if (!a.identityVerified) throw new Error('Confirm your identity before posting — Crew is real names only');
+      if (!a.identityVerified) throw new Error('Confirm your identity before posting — Vibe is real names only');
       if (!(body || '').trim() && !photos.length) throw new Error('Add a photo or write something');
       if (!CATEGORIES[category]) throw new Error('Pick a category');
       if (hourEntryId && !this.db.hourEntries.some((e) => e.id === hourEntryId && e.workerId === authorId && e.status === 'confirmed')) throw new Error('You can only attach your own foreman-confirmed hours');
@@ -705,7 +705,7 @@ function qr(tok) {
 const BARE = ['confirm', 'share', 'auth', 'onboard'];
 const SUB = { post: 'Post', u: 'Profile', job: 'Job', compose: 'New post' };
 function tabs() {
-  return [{ r: 'crew', l: 'Crew', i: 'i-crew' }, { r: 'jobs', l: 'Jobs', i: 'i-jobs' }, { r: 'compose', l: 'Post', i: 'i-plus', plus: true },
+  return [{ r: 'crew', l: 'Vibe', i: 'i-crew' }, { r: 'jobs', l: 'Jobs', i: 'i-jobs' }, { r: 'compose', l: 'Post', i: 'i-plus', plus: true },
     isEmployer() ? { r: 'company', l: 'Company', i: 'i-briefcase-plus' } : { r: 'passport', l: 'Passport', i: 'i-passport' }, { r: 'me', l: 'Me', i: 'i-user' }];
 }
 function renderChrome() {
@@ -725,7 +725,7 @@ function renderChrome() {
        <button class="role-chip" data-action="toggle-role" type="button" aria-label="Switch demo role, currently ${S.role}">${isEmployer() ? 'Employer' : 'Worker'} ⇄</button>`}`;
   document.getElementById('side').innerHTML = `<a class="logo" href="#/crew"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a>
     ${tabs().filter((t) => !t.plus).map((t) => `<a class="nav" href="#/${t.r}" ${cur(t.r)}>${icon(t.i)}${t.l}${t.r === 'me' && unread ? ` <span class="pill bad" style="margin-left:auto">${unread}</span>` : ''}</a>`).join('')}
-    <a class="btn gold post-btn" href="#/compose">${icon('i-plus')} Post to Crew</a>
+    <a class="btn gold post-btn" href="#/compose">${icon('i-plus')} Post to Vibe</a>
     <div class="foot">${LIVE ? '' : `<div class="seg" role="group" aria-label="Demo role">${['worker', 'employer'].map((r) => `<button type="button" data-action="set-role" data-role="${r}" aria-pressed="${S.role === r}">${r === 'worker' ? 'Worker' : 'Employer'}</button>`).join('')}</div>`}
       <div class="xs muted">${S.me ? `Signed in as <b style="color:var(--ink)">${esc(S.me.displayName)}</b>` : ''}</div>${LIVE ? '<button class="btn small ghost" type="button" data-action="sign-out" style="justify-self:start">Sign out</button>' : '<span class="demo" style="justify-self:start">Demo data · invented people</span>'}</div>`;
   document.getElementById('aside').innerHTML = S.route === 'crew' && !bare ? asideCrew() : '';
@@ -765,7 +765,8 @@ function viewCrew() {
   const discover = S.feedTab === 'following' ? `<div class="sec-h" style="margin-top:14px"><h3>Crews to follow</h3></div><div class="discover">${S.crews.map((c) => `<div class="dcard"><div class="ic" aria-hidden="true">${safeEmoji(c.emoji)}</div><div class="sm name" style="line-height:1.2">${esc(c.name)}</div><div class="xs muted">${c.kind === 'passion' ? 'Passion crew' : esc(TRADES[c.trade])} · ${c.memberCount}</div>${followBtn('crew', c.id)}</div>`).join('')}</div>`
     : S.feedTab === 'trades' ? `<div class="chips" style="margin-top:10px">${Object.entries(TRADES).map(([k, v]) => `<button class="chip" type="button" data-action="follow" data-type="trade" data-id="${k}" aria-pressed="${isFollowing('trade', k) || S.me?.trade === k}" ${S.me?.trade === k ? 'disabled title="Your trade"' : ''}>${isFollowing('trade', k) || S.me?.trade === k ? '✓ ' : '+ '}${esc(v)}</button>`).join('')}</div>`
     : `<p class="xs muted" style="margin:10px 2px 0">${icon('i-pin')} Within ${CONFIG.nearbyMiles} mi of ${esc(S.me?.city || '')}</p>`;
-  return `${tabsH}${cats}${discover}
+  const vibeHead = `<div class="vibe-head" style="margin:2px 2px 12px"><h2 style="font-size:20px;margin:0">Vibe</h2><p class="xs muted" style="margin:2px 0 0">Work and passions from the trades.</p></div>`;
+  return `${vibeHead}${tabsH}${cats}${discover}
     <div class="stack" style="margin-top:14px">${!S.feed ? skel() : S.feed.length ? S.feed.map((p) => postCard(p)).join('') : empty(S.feedTab === 'following' ? 'Follow people, trades or crews to fill this feed.' : 'Nothing here yet.')}</div>
     <p class="xs muted" style="text-align:center;margin-top:18px">No ads. Real names. ${icon('i-flag')} Report anything that isn’t right.</p>`;
 }
@@ -790,7 +791,7 @@ function viewCompose() {
     <div class="field"><label for="cp-tags">Tags</label><input id="cp-tags" name="tags" class="input" placeholder="electrical, bozeman, elk" autocomplete="off"></div>
     <div class="g2"><div class="field"><label for="cp-crew">Post to a crew</label><select id="cp-crew" name="crewId" class="input"><option value="">No crew</option>${S.crews.map((c) => `<option value="${esc(c.id)}">${safeEmoji(c.emoji)} ${esc(c.name)}</option>`).join('')}</select></div>
       ${isEmployer() ? '' : `<div class="field"><label for="cp-hrs">Back it with hours</label><select id="cp-hrs" name="hourEntryId" class="input"><option value="">None</option>${entries.map((e) => `<option value="${e.id}">${fmtDate(e.workDate, { month: 'short', day: 'numeric' })} · ${fmtH(e.hours)}h · ${esc(e.confirmedByName)}</option>`).join('')}</select></div>`}</div>
-    <button class="btn gold block" type="submit">Post to Crew</button>
+    <button class="btn gold block" type="submit">Post to Vibe</button>
     <p class="xs muted" style="margin:0">Real names only. Posts can link your foreman-confirmed hours — never self-reported ones.</p></form>`;
 }
 function viewUser() {
@@ -997,7 +998,7 @@ function viewShare() {
 function viewAuth() {
   const tab = S.authTab, msg = S.authMsg;
   return `<div style="max-width:420px;margin:0 auto;padding-top:24px">
-    <div style="text-align:center;margin-bottom:22px"><svg width="44" height="44" aria-hidden="true"><use href="#i-logo"/></svg><div class="wordmark" style="font-size:24px;margin-top:6px">KALLUS</div><p class="sm muted" style="margin:6px 0 0">The work network for the trades. Crew, Jobs, and a Passport you own.</p></div>
+    <div style="text-align:center;margin-bottom:22px"><svg width="44" height="44" aria-hidden="true"><use href="#i-logo"/></svg><div class="wordmark" style="font-size:24px;margin-top:6px">KALLUS</div><p class="sm muted" style="margin:6px 0 0">The work network for the trades. Vibe, Jobs, and a Passport you own.</p></div>
     <div class="seg" role="group" aria-label="Account"><button type="button" data-action="auth-tab" data-tab="signin" aria-pressed="${tab === 'signin'}">Sign in</button><button type="button" data-action="auth-tab" data-tab="signup" aria-pressed="${tab === 'signup'}">Create account</button></div>
     ${msg ? `<div class="card section" role="status" style="border-color:${msg.err ? 'var(--bad-b)' : 'var(--ok-b)'}"><div class="sm">${esc(msg.text)}</div></div>` : ''}
     ${tab === 'signin' ? `<form data-form="sign-in" class="stack section">
@@ -1007,7 +1008,7 @@ function viewAuth() {
       <button class="btn ghost block" type="button" data-action="magic-link">Email me a sign-in link instead</button></form>`
     : `<form data-form="sign-up" class="stack section">
       <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">I’m joining as</legend><div class="g2">
-        <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="worker" checked class="sr-only"><b style="color:var(--ink)">🛠 Tradesperson</b><div class="xs muted">Post to Crew, build your Passport, find work</div></label>
+        <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="worker" checked class="sr-only"><b style="color:var(--ink)">🛠 Tradesperson</b><div class="xs muted">Post to Vibe, build your Passport, find work</div></label>
         <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="employer" class="sr-only"><b style="color:var(--ink)">🏗 Employer</b><div class="xs muted">Post jobs, find verified crew</div></label></div></fieldset>
       <div class="field"><label for="su-name">Full name (real names only)</label><input id="su-name" name="displayName" class="input" autocomplete="name" required minlength="2" maxlength="80"></div>
       <div class="field"><label for="su-email">Email</label><input id="su-email" name="email" type="email" class="input" autocomplete="email" required></div>
@@ -1332,7 +1333,7 @@ const FORMS = {
   },
   comment: async (fd, form) => { const body = fd.get('body'); if (!body.trim()) return; await run(() => KallusAPI.addComment(form.dataset.id, meId(), body)); form.reset(); refresh({ base: false }); },
   'create-post': async (fd) => {
-    const p = await run(() => KallusAPI.createPost(meId(), { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: S.compose.photo ? [S.compose.photo] : [], crewId: fd.get('crewId') || null, hourEntryId: fd.get('hourEntryId') || null }), 'Posted to Crew');
+    const p = await run(() => KallusAPI.createPost(meId(), { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: S.compose.photo ? [S.compose.photo] : [], crewId: fd.get('crewId') || null, hourEntryId: fd.get('hourEntryId') || null  }), 'Posted to Vibe');
     if (p) { S.compose.photo = null; S.feedTab = 'following'; S.feedCat = 'all'; go('#/crew'); }
   },
   report: async (fd, form) => { const r = await run(() => KallusAPI.reportPost(form.dataset.id, meId(), { reason: fd.get('reason'), note: fd.get('note') }), 'Thanks. We’ll review it, and it’s hidden from your feed.'); if (r !== undefined) { S.sheet = null; if (S.route === 'post') go('#/crew'); else refresh(); } },
@@ -1367,7 +1368,7 @@ window.addEventListener('hashchange', route);
 function setupPWA() {
   const icon192 = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0a0a0a"/><path d="M256 92l144 64v96c0 92-62 156-144 180-82-24-144-88-144-180v-96z" fill="none" stroke="#c9a463" stroke-width="28"/><path d="M200 168v176M200 260l92-92M232 236l64 108" stroke="#f4f1ea" stroke-width="30" stroke-linecap="round"/></svg>')}`;
   const base = location.href.split('#')[0];
-  const manifest = { name: 'Kallus: Crew, Jobs, Passport', short_name: 'Kallus', description: 'The social network and work passport for the trades.', start_url: base + '#/crew', scope: base.replace(/[^/]*$/, ''), display: 'standalone', orientation: 'portrait', background_color: '#0a0a0a', theme_color: '#0a0a0a', icons: [{ src: icon192, sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }] };
+  const manifest = { name: 'Kallus: Vibe, Jobs, Passport', short_name: 'Kallus', description: 'The social network and work passport for the trades.', start_url: base + '#/crew', scope: base.replace(/[^/]*$/, ''), display: 'standalone', orientation: 'portrait', background_color: '#0a0a0a', theme_color: '#0a0a0a', icons: [{ src: icon192, sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }] };
   if (location.protocol.startsWith('http')) document.getElementById('pwa-manifest').href = URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' }));
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; if (S.route === 'me') render(); });
   if ('serviceWorker' in navigator && location.protocol.startsWith('http') && CONFIG.serviceWorker) {
