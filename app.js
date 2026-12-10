@@ -301,7 +301,7 @@ const safeImg = (src) => {
   const ok = s.startsWith('data:image/jpeg') || s.startsWith('data:image/png') || s.startsWith('data:image/webp') || s.startsWith('data:image/gif') || s.startsWith('blob:') || (CONFIG.supabaseUrl && s.startsWith(`${CONFIG.supabaseUrl}/storage/`));
   return ok ? esc(s) : '';
 };
-const PUBLIC_PROFILE = 'id, kind, display_name, handle, trade, title, city, region, country, color, identity_verified, created_at, verified';
+const PUBLIC_PROFILE = 'id, kind, display_name, handle, trade, title, city, region, country, color, avatar_url, identity_verified, created_at, verified';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const uid = (p) => `${p}_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`;
@@ -338,6 +338,28 @@ function readPhoto(file, max = 1080) {
     img.src = url;
   });
 }
+
+/** Profile photo: center-crop to a square and compress to JPEG (client side, before upload). */
+function cropSquare(file, size = 640) {
+  return new Promise((res, rej) => {
+    if (file.type && !file.type.startsWith('image/')) return rej(new Error('Pick an image file'));
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = () => { const side = Math.min(img.width, img.height); const out = Math.min(size, side); const c = document.createElement('canvas'); c.width = out; c.height = out;
+      const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, out, out); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.84)); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Could not read that image')); };
+    img.src = url;
+  });
+}
+/** Demo-only illustrated headshots (flat drawings, never photos of real people). */
+function avatarArt(bg, hat, skin, hair, beard = false) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" fill="${bg}"/><circle cx="60" cy="128" r="46" fill="#2a2620"/><path d="M34 120c2-18 12-28 26-28s24 10 26 28z" fill="${hat}" opacity=".85"/><rect x="52" y="74" width="16" height="16" rx="6" fill="${skin}"/><ellipse cx="60" cy="58" rx="21" ry="24" fill="${skin}"/>${beard ? `<path d="M40 60c2 18 10 24 20 24s18-6 20-24c-4 8-10 10-20 10s-16-2-20-10z" fill="${hair}"/>` : `<path d="M39 52c2-10 8-14 21-14s19 4 21 14c-6-4-12-5-21-5s-15 1-21 5z" fill="${hair}"/>`}<circle cx="52" cy="58" r="2.4" fill="#2a2620"/><circle cx="68" cy="58" r="2.4" fill="#2a2620"/><path d="M54 68q6 4 12 0" stroke="#2a2620" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M34 44c0-16 12-24 26-24s26 8 26 24z" fill="${hat}"/><rect x="28" y="42" width="64" height="7" rx="3.5" fill="${hat}"/><rect x="57" y="20" width="6" height="22" rx="3" fill="#00000022"/></svg>`;
+  return 'data:image/svg+xml,' + encodeURIComponent(svg);
+}
+const DEMO_AVATARS = {
+  u_jess: ['#2f4a3a', '#e8c35a', '#e9c3a0', '#7a4a26'], u_ben: ['#3a3f52', '#f0f0ea', '#c99673', '#3b2a1e', true], u_marcus: ['#4a3626', '#d9773c', '#8d5b3c', '#1f1712', true],
+  u_kyle: ['#26404d', '#3d7fbf', '#f0cfae', '#c59a5a'], u_hannah: ['#4d2f3c', '#f2f2f2', '#dcae8c', '#5a3220'], u_luis: ['#3d3a26', '#f2c230', '#b07a52', '#1d1712', true], u_tess: ['#2e2a24', '#c9a463', '#eac7a6', '#8a5a30'],
+};
+const demoAvatar = (id) => (DEMO_AVATARS[id] ? avatarArt(...DEMO_AVATARS[id]) : null);
 
 // Trades, grouped so long pickers stay scannable. Keys must match is_trade() in the database (migration 008).
 const TRADE_GROUPS = [
@@ -539,7 +561,7 @@ function buildSeed() {
 class MockAdapter {
   constructor({ latency = 0, storageKey }) { this.latency = latency; this.key = storageKey; this.db = this._load() || buildSeed(); this._upgrade(); this._save(); }
   /** Demo data saved before work entries existed: add the seeded portfolio and the new share section. */
-  _upgrade() { if (!Array.isArray(this.db.workEntries)) this.db.workEntries = buildSeed().workEntries; for (const v of Object.values(this.db.visibility || {})) if (v.work === undefined) v.work = true; }
+  _upgrade() { for (const p of this.db.profiles || []) if (p.avatarUrl === undefined) p.avatarUrl = demoAvatar(p.id); if (!Array.isArray(this.db.workEntries)) this.db.workEntries = buildSeed().workEntries; for (const v of Object.values(this.db.visibility || {})) if (v.work === undefined) v.work = true; }
   name() { return 'MockAdapter · demo data in this browser'; }
   // auth stubs: demo mode uses fixed invented accounts (see ACCOUNTS)
   async getSession() { return null; }
@@ -582,7 +604,7 @@ class MockAdapter {
     return { workEntries: w.length, workEntriesWithPhotos: Math.min(withPhoto.length, keys.size), vouchedEntries: w.filter((x) => x.vouchedById).length };
   }
   _profile(p) { if (!p) return null; const stats = p.kind === 'worker' ? this._stats(p.id) : null; return { ...p, stats, badge: Domain.badge(p, stats) }; }
-  _lite(id) { const p = this._profile(this._p(id)); return p && { id: p.id, kind: p.kind, displayName: p.displayName, handle: p.handle, title: p.title, trade: p.trade, city: p.city, color: p.color, employerId: p.employerId || null, badge: { verified: p.badge.verified, identity: p.identityVerified } }; }
+  _lite(id) { const p = this._profile(this._p(id)); return p && { id: p.id, kind: p.kind, displayName: p.displayName, handle: p.handle, title: p.title, trade: p.trade, city: p.city, color: p.color, avatarUrl: p.avatarUrl || null, employerId: p.employerId || null, badge: { verified: p.badge.verified, identity: p.identityVerified } }; }
   _post(p, viewerId) {
     const likes = this.db.likes.filter((l) => l.postId === p.id);
     const he = p.hourEntryId && this.db.hourEntries.find((e) => e.id === p.hourEntryId);
@@ -624,6 +646,7 @@ class MockAdapter {
     this.db.crewMembers = this.db.crewMembers.filter((m) => !(m.crewId === crewId && m.userId === userId)); (this.db.crewBlocks ||= []).push({ crewId, userId });
   }); }
   crewPreview(key) { return this._io(() => { const c = this.db.crews.find((x) => x.id === key || x.slug === key); return c ? { ...c, description: c.description ?? c.about, memberCount: this.db.crewMembers.filter((m) => m.crewId === c.id).length } : null; }); }
+  setAvatar(userId, src) { return this._io(() => { const p = this._p(userId); if (!p) throw new Error('Profile not found'); p.avatarUrl = src || null; return { avatarUrl: p.avatarUrl }; }); }
   updateProfile(userId, d) { return this._io(() => { const p = this._p(userId); if (!p) throw new Error('Profile not found'); Object.assign(p, { displayName: d.displayName, title: d.title || null, bio: d.bio || null, ...(p.kind === 'worker' ? { trade: d.trade || p.trade, passions: String(d.passions || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8) } : {}), ...(d.city ? { city: d.city, region: d.region || p.region, country: d.country || '', lat: d.lat ?? null, lng: d.lng ?? null } : {}) }); }); }
 
   // ---- crew ----
@@ -713,7 +736,7 @@ class MockAdapter {
       if (!e) return { state: 'invalid' };
       const w = this._p(e.workerId), eg = this.db.engagements.find((g) => g.id === e.engagementId);
       const expired = new Date(e.tokenExpiresAt) < new Date() && e.status === 'pending';
-      return { state: expired ? 'expired' : e.status, workerName: w.displayName, workerTitle: w.title, workerColor: w.color, employerName: eg?.employerName, role: eg?.role, workDate: e.workDate, hours: e.hours, description: e.description, jobsite: e.jobsite, foremanName: e.foremanName, photos: e.photos, confirmedByName: e.confirmedByName, confirmedAt: e.confirmedAt, foremanNote: e.foremanNote };
+      return { state: expired ? 'expired' : e.status, workerName: w.displayName, workerTitle: w.title, workerColor: w.color, workerAvatar: w.avatarUrl || null, employerName: eg?.employerName, role: eg?.role, workDate: e.workDate, hours: e.hours, description: e.description, jobsite: e.jobsite, foremanName: e.foremanName, photos: e.photos, confirmedByName: e.confirmedByName, confirmedAt: e.confirmedAt, foremanNote: e.foremanNote };
     });
   }
   /** Public — no account. Supabase: rpc('respond_to_confirm', {...}) granted to anon; single use. */
@@ -749,7 +772,7 @@ class MockAdapter {
       const p = this._profile(this._p(g.workerId)); const f = new Set(g.fields); const showWork = f.has('work') || f.has('profile');
       const work = showWork ? this.db.workEntries.filter((w) => w.workerId === g.workerId).sort((a, b) => b.workDate.localeCompare(a.workDate)).map((w) => { const x = this._work(w); return { id: x.id, description: x.description, trade: x.trade, town: x.town, region: x.region, workDate: x.workDate, tags: x.tags, photos: x.photos, crew: x.crew, vouched: x.vouched, vouchedName: x.vouchedName }; }) : null;
       return { state: 'ok', label: g.label, fields: g.fields, expiresAt: g.expiresAt,
-        profile: showWork ? { displayName: p.displayName, title: p.title, trade: p.trade, city: p.city, region: p.region, color: p.color, identityVerified: p.identityVerified, memberSince: p.joinedAt, badge: { verified: p.badge.verified, criteria: [] } } : null,
+        profile: showWork ? { displayName: p.displayName, title: p.title, trade: p.trade, city: p.city, region: p.region, color: p.color, avatarUrl: p.avatarUrl || null, identityVerified: p.identityVerified, memberSince: p.joinedAt, badge: { verified: p.badge.verified, criteria: [] } } : null,
         work: work ? { stats: Domain.portfolio(work, p.joinedAt), entries: work } : null,
         contact: f.has('contact') ? { email: p.email, phone: p.phone } : null,
         hours: f.has('confirmed_hours') ? p.stats : null,
@@ -825,15 +848,16 @@ class MockAdapter {
 
 /* SupabaseAdapter — swap-in. Exact table/column/RPC names from schema.sql. Photos go to Storage bucket 'post-photos'
    (public read) and 'passport-docs' (private); here `photos` holds storage paths. */
+const pubUrl = (path) => (path ? `${CONFIG.supabaseUrl}/storage/v1/object/public/post-photos/${path}` : null);
 const pubPhoto = (path) => ({ type: 'upload', src: `${CONFIG.supabaseUrl}/storage/v1/object/public/post-photos/${path}`, alt: 'Work photo' });
 const WORK_COLS = 'id, worker_id, description, trade, town, region, work_date, tags, photo_paths, crew_id, post_id, vouched_by, vouched_name, vouch_note, vouched_at, created_at, crew:crews(id, name, icon, color)';
 const Row = {
-  lite: (r) => r && ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, title: r.title, trade: r.trade, city: r.city, color: r.color, employerId: r.employer_id ?? null, badge: { verified: !!r.verified, identity: !!r.identity_verified } }),
-  profile: (r) => ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, trade: r.trade, title: r.title, city: r.city, region: r.region, country: r.country || '', lat: r.lat, lng: r.lng, color: r.color, bio: r.bio, passions: r.passions || [], identityVerified: r.identity_verified, employerId: r.employer_id, joinedAt: r.created_at, onboardedAt: r.onboarded_at ?? null,
+  lite: (r) => r && ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, title: r.title, trade: r.trade, city: r.city, color: r.color, avatarUrl: pubUrl(r.avatar_url), employerId: r.employer_id ?? null, badge: { verified: !!r.verified, identity: !!r.identity_verified } }),
+  profile: (r) => ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, trade: r.trade, title: r.title, city: r.city, region: r.region, country: r.country || '', lat: r.lat, lng: r.lng, color: r.color, avatarUrl: pubUrl(r.avatar_url), bio: r.bio, passions: r.passions || [], identityVerified: r.identity_verified, employerId: r.employer_id, joinedAt: r.created_at, onboardedAt: r.onboarded_at ?? null,
     stats: r.stats && { confirmedHours12m: Number(r.stats.confirmed_hours_12m), confirmedHoursTotal: Number(r.stats.confirmed_hours_total), loggedHours: Number(r.stats.logged_hours), reportedHours: Number(r.stats.reported_hours), pendingHours: Number(r.stats.pending_hours), foremen12m: r.stats.foremen_12m, activeCreds: r.stats.active_creds, emailConfirmed: !!r.stats.email_confirmed, accountSignedEntries: Number(r.stats.account_signed_entries || 0), workEntries: Number(r.stats.work_entries || 0), workEntriesWithPhotos: Number(r.stats.work_entries_with_photos || 0), vouchedEntries: Number(r.stats.vouched_entries || 0) } }),
   /** v_post_cards row → domain post (fixes v2 gap: Crew mapper). */
   post: (r, likedIds = new Set(), reportedIds = new Set()) => ({ id: r.id, authorId: r.author_id, category: r.category, tags: r.tags || [], body: r.body, photos: (r.photo_paths || []).map((path) => ({ type: 'upload', src: `${CONFIG.supabaseUrl}/storage/v1/object/public/post-photos/${path}` })), trade: r.trade, city: r.city, region: r.region, lat: r.lat, lng: r.lng, crewId: r.crew_id, hourEntryId: r.hour_entry_id, createdAt: r.created_at, hidden: r.hidden,
-    author: { id: r.author_id, kind: 'worker', displayName: r.author_name, handle: r.author_handle, title: r.author_title, trade: r.trade, city: r.city, color: r.author_color, badge: { verified: r.author_verified, identity: r.author_identity_verified } },
+    author: { id: r.author_id, kind: 'worker', displayName: r.author_name, handle: r.author_handle, title: r.author_title, trade: r.trade, city: r.city, color: r.author_color, avatarUrl: pubUrl(r.author_avatar_url), badge: { verified: r.author_verified, identity: r.author_identity_verified } },
     crew: r.crew_id ? { id: r.crew_id, name: r.crew_name, emoji: r.crew_emoji } : null,
     likeCount: r.like_count, commentCount: r.comment_count, liked: likedIds.has(r.id), reportedByMe: reportedIds.has(r.id),
     hourEntry: r.hour_entry_hours ? { hours: Number(r.hour_entry_hours), status: 'confirmed', confirmedByName: r.hour_entry_confirmed_by, workDate: r.hour_entry_date } : null }),
@@ -923,6 +947,17 @@ class SupabaseAdapter {
   async deleteCrew(id) { const rows = await this._q(this.sb.from('crews').delete().eq('id', id).select('id')); if (!rows.length) throw new Error('Only the crew owner can delete it'); }
   async removeCrewMember(crewId, ownerId, userId) { await this._q(this.sb.rpc('remove_crew_member', { p_crew: crewId, p_user: userId })); }
   async crewPreview(key) { return this._q(this.sb.rpc('crew_invite_preview', { p_key: String(key) })); }
+  /** Profile photo: upload a square JPEG to post-photos/<uid>/avatar/, point profiles.avatar_url at it, then drop the old file. */
+  async setAvatar(userId, src) {
+    const { data: { user } } = await this.sb.auth.getUser(); if (!user || user.id !== userId) throw new Error('Sign in to change your photo');
+    const old = (await this._q(this.sb.rpc('get_own_profile')))?.avatar_url || null;
+    let path = null;
+    if (src) { path = `${userId}/avatar/${crypto.randomUUID()}.jpg`; await this._q(this.sb.storage.from('post-photos').upload(path, dataUrlToBlob(src), { contentType: 'image/jpeg', cacheControl: '31536000' })); }
+    try { await this._q(this.sb.from('profiles').update({ avatar_url: path }).eq('id', userId)); }
+    catch (e) { if (path) await this.sb.storage.from('post-photos').remove([path]).catch(() => {}); throw e; }
+    if (old && old !== path) await this.sb.storage.from('post-photos').remove([old]).catch(() => {});
+    return { avatarUrl: pubUrl(path) };
+  }
   async updateProfile(userId, d) {
     const row = { display_name: d.displayName, title: d.title || null, bio: d.bio || null };
     if (d.city) Object.assign(row, { city: d.city, region: d.region, country: d.country || null, lat: d.lat ?? null, lng: d.lng ?? null });
@@ -935,8 +970,8 @@ class SupabaseAdapter {
   async listFeed(viewerId, { tab = 'following', category = 'all' } = {}) { const rows = await this._q(this.sb.rpc('crew_feed', { p_tab: tab, p_category: category, p_nearby_miles: CONFIG.nearbyMiles, p_limit: 50 })); const [liked, reported] = await this._myPostFlags(rows.map((r) => r.id), viewerId); return rows.map((r) => Row.post(r, liked, reported)); }
   async listUserPosts(userId, viewerId) { const rows = await this._q(this.sb.from('v_post_cards').select('*').eq('author_id', userId).order('created_at', { ascending: false }).limit(60)); const [l, r] = await this._myPostFlags(rows.map((x) => x.id), viewerId); return rows.map((x) => Row.post(x, l, r)); }
   async getPost(id, viewerId) { const r = await this._q(this.sb.from('v_post_cards').select('*').eq('id', id).single()); const [l, rp] = await this._myPostFlags([id], viewerId); return Row.post(r, l, rp); }
-  async listComments(postId) { return (await this._addBadges(await this._q(this.sb.from('post_comments').select('*, author:profiles(id, kind, display_name, handle, title, trade, city, color, identity_verified)').eq('post_id', postId).order('created_at')), ['author'])).map(Row.comment); }
-  async addComment(postId, authorId, body) { const r = await this._q(this.sb.from('post_comments').insert({ post_id: postId, author_id: authorId, body }).select('*, author:profiles(id, kind, display_name, handle, title, trade, city, color, identity_verified)').single()); await this._addBadges([r], ['author']); return Row.comment(r); }
+  async listComments(postId) { return (await this._addBadges(await this._q(this.sb.from('post_comments').select('*, author:profiles(id, kind, display_name, handle, title, trade, city, color, avatar_url, identity_verified)').eq('post_id', postId).order('created_at')), ['author'])).map(Row.comment); }
+  async addComment(postId, authorId, body) { const r = await this._q(this.sb.from('post_comments').insert({ post_id: postId, author_id: authorId, body }).select('*, author:profiles(id, kind, display_name, handle, title, trade, city, color, avatar_url, identity_verified)').single()); await this._addBadges([r], ['author']); return Row.comment(r); }
   async toggleLike(postId, userId) { const { data } = await this.sb.from('post_likes').select('post_id').eq('post_id', postId).eq('user_id', userId).maybeSingle(); if (data) await this._q(this.sb.from('post_likes').delete().eq('post_id', postId).eq('user_id', userId)); else await this._q(this.sb.from('post_likes').insert({ post_id: postId, user_id: userId })); return this.getPost(postId, userId); }
   async _uploadPhotos(bucket, userId, photos = [], sub = '') { const paths = []; for (const p of photos) { if (p.type !== 'upload' || !p.src?.startsWith('data:')) continue; const blob = dataUrlToBlob(p.src); const path = `${userId}/${sub}${crypto.randomUUID()}.jpg`; await this._q(this.sb.storage.from(bucket).upload(path, blob, { contentType: 'image/jpeg' })); paths.push(path); } return paths; }
   async createPost(authorId, d) { const photoPaths = await this._uploadPhotos('post-photos', authorId, d.photos); const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId }).select('id').single()); return this.getPost(r.id, authorId); }
@@ -983,6 +1018,7 @@ class SupabaseAdapter {
   async resendConfirm(entryId) { return Row.entry(await this._q(this.sb.rpc('rotate_confirm_token', { p_entry: entryId }))); }
   async getConfirmRequest(tok) {
     const r = await this._q(this.sb.rpc('get_confirm_request', { p_token: tok }));
+    if (r?.workerAvatar) r.workerAvatar = pubUrl(r.workerAvatar);
     if (!r?.photos?.length || r.state !== 'pending') return r;
     // A separate client so the confirm token is sent only on this storage sign request.
     // The bucket policy accepts the URL only when this header matches the pending entry.
@@ -1005,18 +1041,18 @@ class SupabaseAdapter {
   async listShareGrants(workerId) { return (await this._q(this.sb.from('share_grants').select('*').eq('worker_id', workerId).order('created_at', { ascending: false }))).map(Row.grant); }
   async createShareGrant(workerId, { label, fields, expiresInDays, purpose = 'manual' }) { return Row.grant(await this._q(this.sb.from('share_grants').insert({ worker_id: workerId, label, fields, purpose, expires_at: expiresInDays ? new Date(Date.now() + expiresInDays * DAY).toISOString() : null }).select().single())); }
   async revokeShareGrant(id) { return Row.grant(await this._q(this.sb.from('share_grants').update({ revoked_at: new Date().toISOString() }).eq('id', id).select().single())); }
-  async getSharedPassport(tok) { const r = await this._q(this.sb.rpc('get_shared_passport', { p_token: tok })); if (r?.work?.entries) r.work.entries = r.work.entries.map((w) => ({ ...w, photos: (w.photos || []).map(pubPhoto) })); return r; }  // anon
+  async getSharedPassport(tok) { const r = await this._q(this.sb.rpc('get_shared_passport', { p_token: tok })); if (r?.work?.entries) r.work.entries = r.work.entries.map((w) => ({ ...w, photos: (w.photos || []).map(pubPhoto) })); if (r?.profile?.avatarUrl) r.profile.avatarUrl = pubUrl(r.profile.avatarUrl); return r; }  // anon
   async listJobs(f = {}) { let q = this.sb.from('jobs').select('*, employer:employers(id, name, verified, color, city), applicants:job_applications(count)').order('created_at', { ascending: false }); if (f.employerId) q = q.eq('employer_id', f.employerId); else q = q.eq('status', 'open'); if (f.trade && f.trade !== 'all') q = q.eq('trade', f.trade); if (f.minPay) q = q.gte('pay_max', f.minPay); if (f.q) q = q.ilike('title', `%${f.q}%`); let rows = (await this._q(q)).map(Row.job); if (f.near && f.radius) rows = rows.filter((j) => nearEnough(f.near, j, f.radius)); return rows; }
   async getJob(id) { return Row.job(await this._q(this.sb.from('jobs').select('*, employer:employers(id, name, verified, color, city)').eq('id', id).single())); }
   async createJob(employerId, postedBy, d) { return Row.job(await this._q(this.sb.from('jobs').insert({ employer_id: employerId, posted_by: postedBy, title: d.title, trade: d.trade, city: d.city, region: d.region || 'MT', country: d.country || null, lat: d.lat ?? null, lng: d.lng ?? null, pay_min: d.payMin, pay_max: d.payMax, pay_unit: d.payUnit, job_type: d.type, start_date: d.startDate, requirements: (d.requirements || '').split(',').map((s) => s.trim()).filter(Boolean), min_confirmed_hours: Number(d.minConfirmedHours) || 0, description: d.description }).select().single())); }
   async closeJob(jobId) { const j = await this.getJob(jobId); return Row.job(await this._q(this.sb.from('jobs').update({ status: j.status === 'open' ? 'closed' : 'open' }).eq('id', jobId).select().single())); }
-  async listApplications({ workerId, jobId }) { let q = this.sb.from('job_applications').select('*, worker:profiles(id, kind, display_name, handle, title, trade, city, color, identity_verified), job:jobs(*), grant:share_grants(token, revoked_at, fields)'); if (workerId) q = q.eq('worker_id', workerId); if (jobId) q = q.eq('job_id', jobId); return (await this._addBadges(await this._q(q), ['worker'])).map((a) => ({ id: a.id, jobId: a.job_id, workerId: a.worker_id, shareGrantId: a.share_grant_id, note: a.note, status: a.status, createdAt: a.created_at, worker: Row.lite(a.worker), job: Row.job(a.job), grant: a.grant && { token: a.grant.token, revokedAt: a.grant.revoked_at, fields: a.grant.fields } })); }
+  async listApplications({ workerId, jobId }) { let q = this.sb.from('job_applications').select('*, worker:profiles(id, kind, display_name, handle, title, trade, city, color, avatar_url, identity_verified), job:jobs(*), grant:share_grants(token, revoked_at, fields)'); if (workerId) q = q.eq('worker_id', workerId); if (jobId) q = q.eq('job_id', jobId); return (await this._addBadges(await this._q(q), ['worker'])).map((a) => ({ id: a.id, jobId: a.job_id, workerId: a.worker_id, shareGrantId: a.share_grant_id, note: a.note, status: a.status, createdAt: a.created_at, worker: Row.lite(a.worker), job: Row.job(a.job), grant: a.grant && { token: a.grant.token, revokedAt: a.grant.revoked_at, fields: a.grant.fields } })); }
   async applyWithPassport(workerId, jobId, { note, fields }) { return this._q(this.sb.rpc('apply_with_passport', { p_job: jobId, p_fields: fields, p_note: note ?? null })); }
   async getSeeker(workerId) { const r = await this._q(this.sb.from('seeker_profiles').select('*').eq('worker_id', workerId).maybeSingle()); return r ? Row.seeker(r) : { workerId, open: false, availableFrom: isoDate(0), trades: [], travelRadiusMi: 50, note: '' }; }
   async upsertSeeker(workerId, d) { return Row.seeker(await this._q(this.sb.from('seeker_profiles').upsert({ worker_id: workerId, open: d.open, available_from: d.availableFrom, trades: d.trades, travel_radius_mi: d.travelRadiusMi, note: d.note }, { onConflict: 'worker_id' }).select().single())); }
   async listSeekers({ trade = 'all', near, radius = 0, minHours = 0, verifiedOnly = false }) { const rows = await this._q(this.sb.rpc('search_seekers', { p_trade: trade === 'all' ? null : trade, p_lat: near?.lat ?? null, p_lng: near?.lng ?? null, p_radius_mi: radius || null, p_min_hours: Number(minHours) || 0, p_verified_only: verifiedOnly, p_city: near?.city ?? null, p_region: near?.region ?? null })); return rows.map((r) => { const p = Row.profile(r.profile); return { ...Row.seeker(r), distance: r.distance_mi, reachedOut: r.reached_out_at ? { status: r.reach_out_status, createdAt: r.reached_out_at } : null, worker: { ...p, badge: { verified: !!r.profile?.verified, criteria: [] } } }; }); }
   async reachOut(employerId, senderId, workerId, { message, jobId }) { return this._q(this.sb.from('reach_outs').insert({ employer_id: employerId, sender_id: senderId, worker_id: workerId, job_id: jobId || null, message }).select().single()); }
-  async listReachOuts({ workerId, employerId }) { let q = this.sb.from('reach_outs').select('*, employer:employers(*), sender:profiles!reach_outs_sender_id_fkey(id, kind, display_name, handle, title, color, identity_verified), worker:profiles!reach_outs_worker_id_fkey(id, kind, display_name, handle, title, trade, city, color, identity_verified), job:jobs(id, title)').order('created_at', { ascending: false }); if (workerId) q = q.eq('worker_id', workerId); if (employerId) q = q.eq('employer_id', employerId); return (await this._addBadges(await this._q(q), ['sender', 'worker'])).map((r) => ({ id: r.id, employerId: r.employer_id, senderId: r.sender_id, workerId: r.worker_id, jobId: r.job_id, message: r.message, status: r.status, createdAt: r.created_at, employer: r.employer, sender: Row.lite(r.sender), worker: Row.lite(r.worker), job: r.job })); }
+  async listReachOuts({ workerId, employerId }) { let q = this.sb.from('reach_outs').select('*, employer:employers(*), sender:profiles!reach_outs_sender_id_fkey(id, kind, display_name, handle, title, color, avatar_url, identity_verified), worker:profiles!reach_outs_worker_id_fkey(id, kind, display_name, handle, title, trade, city, color, avatar_url, identity_verified), job:jobs(id, title)').order('created_at', { ascending: false }); if (workerId) q = q.eq('worker_id', workerId); if (employerId) q = q.eq('employer_id', employerId); return (await this._addBadges(await this._q(q), ['sender', 'worker'])).map((r) => ({ id: r.id, employerId: r.employer_id, senderId: r.sender_id, workerId: r.worker_id, jobId: r.job_id, message: r.message, status: r.status, createdAt: r.created_at, employer: r.employer, sender: Row.lite(r.sender), worker: Row.lite(r.worker), job: r.job })); }
   async respondReachOut(id, workerId, status) { return this._q(this.sb.from('reach_outs').update({ status }).eq('id', id).eq('worker_id', workerId).select().single()); }
 }
 
@@ -1032,7 +1068,7 @@ async function createAdapter() {
   return new MockAdapter({ latency: CONFIG.mockLatencyMs, storageKey: CONFIG.storageKey });
 }
 const API_METHODS = ['listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
-  'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
+  'setAvatar', 'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
   'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'signOut', 'completeOnboarding', 'createCompany', 'joinCompany', 'getCompanyCode', 'docUrl'];
 const KallusAPI = {
@@ -1120,7 +1156,10 @@ const setState = (fn) => { fn(S); render(); };
 // 9. view helpers -------------------------------------------------------------------
 const icon = (id, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
 const seal = (v) => (v ? `<span class="vbadge" title="Verified: confirmed email + 3 completed-work entries with photos" aria-label="Verified">${icon('i-seal')}</span>` : '');
-const av = (u, size = '') => `<a href="#/u/${esc(u.id)}" class="av ${size}" style="background:${safeColor(u.color)}" aria-label="${esc(u.displayName)} profile">${esc(initials(u.displayName))}</a>`;
+const avIn = (name, src) => (src ? `<img class="av-img" src="${esc(src)}" alt="" loading="lazy" decoding="async" data-ini="${esc(initials(name || '?'))}">` : esc(initials(name || '?')));
+const av = (u, size = '') => `<a href="#/u/${esc(u.id)}" class="av ${size}${u.avatarUrl ? ' has-img' : ''}" style="background:${safeColor(u.color)}" aria-label="${esc(u.displayName)} profile"${u.id === meId() ? ' data-av-me' : ''}>${avIn(u.displayName, u.avatarUrl)}</a>`;
+const avBox = (name, color, src, size = '', me = false) => `<div class="av ${size}${src ? ' has-img' : ''}" style="background:${safeColor(color)}" aria-hidden="true"${me ? ' data-av-me' : ''}>${avIn(name, src)}</div>`;
+const avPickBtn = (label = 'Add photo', cls = 'btn small') => `<label class="${cls}">${icon('i-camera')} ${label}<input type="file" accept="image/*" class="sr-only" data-action="pick-avatar"></label>`;
 const nameB = (u) => `<a href="#/u/${esc(u.id)}" class="name">${esc(u.displayName)}</a>${seal(u.badge?.verified)}`;
 const isFollowing = (type, id) => S.follows.some((f) => f.targetType === type && f.targetId === id);
 const followBtn = (type, id, label = '') => `<button class="follow" type="button" data-action="follow" data-type="${type}" data-id="${esc(id)}" aria-pressed="${isFollowing(type, id)}">${isFollowing(type, id) ? 'Following' : `Follow${label ? ' ' + esc(label) : ''}`}</button>`;
@@ -1329,6 +1368,7 @@ function badgeCard(b, mine = true) {
   return `<section class="card" aria-labelledby="h-badge">
     <div class="row between"><div class="row">${b.verified ? `<span style="width:30px;height:30px">${icon('i-seal')}</span>` : ''}<div><h2 id="h-badge" style="font-size:16px">${b.verified ? 'Verified tradesperson' : 'Verified badge'}</h2><div class="xs muted">${b.verified ? 'Shown on your posts and applications' : `${met} of ${b.criteria.length} done`}</div></div></div>${b.verified ? '<span class="pill gold">Earned</span>' : `<span class="pill">${met}/${b.criteria.length}</span>`}</div>
     <div style="margin-top:8px">${b.criteria.map((c) => `<div class="crit"><span class="ck ${c.met ? 'y' : 'n'}" aria-label="${c.met ? 'done' : 'not yet'}">${c.met ? '✓' : ''}</span><div><div class="sm name" style="font-weight:600">${esc(c.label)}</div><div class="xs muted">${esc(c.detail)}</div>${!c.met && c.progress > 0 ? `<div class="bar" style="margin-top:5px;height:5px"><span style="width:${Math.round(c.progress * 100)}%;background:var(--gold)"></span></div>` : ''}</div><span class="xs muted">${Math.round(c.progress * 100)}%</span></div>`).join('')}</div>
+    ${mine && S.me ? `<div class="crit opt"><span class="ck ${S.me.avatarUrl ? 'y' : 'n'}" aria-label="${S.me.avatarUrl ? 'done' : 'not yet'}">${S.me.avatarUrl ? '✓' : ''}</span><div><div class="sm name" style="font-weight:600">Profile photo <span class="pill" style="margin-left:4px">Optional</span></div><div class="xs muted">${S.me.avatarUrl ? 'Crews and employers can see who they’re working with.' : 'Add a photo so crews and employers know who they’re working with. Not needed for Verified.'}</div></div>${S.me.avatarUrl ? '' : avPickBtn('Add', 'btn small')}</div>` : ''}
     ${mine ? `<p class="xs muted" style="margin:8px 0 0">Same two rules for everyone, and neither can be bought. Kallus checks that your email is real and that you’ve shown at least ${CONFIG.badge.minWorkEntries} finished jobs with your own photos. Foreman sign-offs and vouches are a bonus, never a requirement. Kallus doesn’t check photo ID.</p>` : ''}</section>`;
 }
 // 12a. Passport portfolio (completed work: photo + short description) -------------------------
@@ -1407,7 +1447,7 @@ function viewPassport() {
   const vis = pp.visibility, live = pp.grants.filter((g) => !g.revokedAt && (!g.expiresAt || new Date(g.expiresAt) > new Date()));
   const pst = Domain.portfolio(work, me.joinedAt), view = S.ppView || 'grid';
   return `<section class="pp pp-hero" aria-labelledby="pp-n">
-    <div class="row" style="align-items:flex-start;gap:14px"><div class="av lg" style="background:${safeColor(me.color)}" aria-hidden="true">${esc(initials(me.displayName))}</div>
+    <div class="row" style="align-items:flex-start;gap:14px"><div class="av-hero">${avBox(me.displayName, me.color, me.avatarUrl, 'xl', true)}<label class="av-edit" title="${me.avatarUrl ? 'Change photo' : 'Add a photo'}">${icon('i-camera')}<span class="sr-only">${me.avatarUrl ? 'Change profile photo' : 'Add a profile photo'}</span><input type="file" accept="image/*" class="sr-only" data-action="pick-avatar"></label></div>
       <div class="grow" style="min-width:0"><div class="kicker">Your Passport</div><h2 id="pp-n" style="font-size:22px;margin-top:4px">${esc(me.displayName)}${seal(b.verified)}</h2><div class="muted sm">${esc([me.title, [me.city, me.region].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</div>
       <div class="row wrap" style="margin-top:8px;gap:6px"><span class="pill gold">${icon('i-shield')} Worker-owned</span>${b.verified ? '<span class="pill ok">Verified</span>' : ''}${pst.vouched ? `<span class="pill">${icon('i-check')} ${pst.vouched} vouched</span>` : ''}</div></div></div>
     ${portfolioStats(pst)}
@@ -1556,7 +1596,7 @@ function viewConfirm() {
       <p class="xs muted">Want your crew on Kallus? Workers own their records, and it’s free for foremen.</p></section>${demoBack}`;
   return `${head}<div class="kicker">Hours confirmation · ~10 seconds</div><h2 style="margin:6px 0 14px">Did ${esc(c.workerName.split(' ')[0])} work these hours?</h2>
     <section class="confirm-hero">
-      <div class="row"><div class="av" style="background:${safeColor(c.workerColor)}" aria-hidden="true">${esc(initials(c.workerName))}</div><div><div class="name">${esc(c.workerName)}</div><div class="xs muted">${esc(c.role || c.workerTitle)}</div></div></div>
+      <div class="row">${avBox(c.workerName, c.workerColor, c.workerAvatar)}<div><div class="name">${esc(c.workerName)}</div><div class="xs muted">${esc(c.role || c.workerTitle)}</div></div></div>
       <div class="row" style="margin-top:16px;align-items:flex-end;gap:10px"><div class="big-num">${fmtH(c.hours)}</div><div class="muted" style="padding-bottom:5px">hours on<br><b style="color:var(--ink)">${fmtDate(c.workDate, { weekday: 'short', month: 'short', day: 'numeric' })}</b></div></div>
       <div class="sm" style="margin-top:12px"><b style="color:var(--ink)">${esc(c.employerName || '')}</b>${c.jobsite ? ` · ${esc(c.jobsite)}` : ''}</div>
       ${c.description ? `<div class="sm muted" style="margin-top:4px">“${esc(c.description)}”</div>` : ''}
@@ -1580,7 +1620,7 @@ function viewShare() {
   const view = S.ppView || 'grid';
   return `${head}<article class="doc">
     <div class="row between"><div class="kicker" style="color:#7a6438">Kallus Passport · shared link</div><svg width="28" height="28" aria-hidden="true"><use href="#i-logo"/></svg></div>
-    ${p ? `<div class="row" style="margin-top:12px;gap:12px"><div class="av lg" style="background:${safeColor(p.color)}" aria-hidden="true">${esc(initials(p.displayName))}</div><div style="min-width:0"><h2>${esc(p.displayName)}${seal(p.badge.verified)}</h2><div class="muted sm">${esc([p.title, [p.city, p.region].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</div><div class="row wrap" style="margin-top:6px;gap:6px">${p.badge.verified ? '<span class="pill ok">Verified tradesperson</span>' : ''}${p.trade && TRADES[p.trade] ? `<span class="pill">${esc(TRADES[p.trade])}</span>` : ''}</div></div></div>` : ''}
+    ${p ? `<div class="row" style="margin-top:12px;gap:14px">${avBox(p.displayName, p.color, p.avatarUrl, 'xl')}<div style="min-width:0"><h2>${esc(p.displayName)}${seal(p.badge.verified)}</h2><div class="muted sm">${esc([p.title, [p.city, p.region].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</div><div class="row wrap" style="margin-top:6px;gap:6px">${p.badge.verified ? '<span class="pill ok">Verified tradesperson</span>' : ''}${p.trade && TRADES[p.trade] ? `<span class="pill">${esc(TRADES[p.trade])}</span>` : ''}</div></div></div>` : ''}
     ${wk ? `${portfolioStats(wk.stats, true)}
       <div class="row between" style="margin-top:18px"><h3 style="margin:0">Completed work</h3>${wk.entries.length > 1 ? `<div class="seg small no-print" role="group" aria-label="Layout">${[['grid', 'Grid'], ['timeline', 'Timeline']].map(([k, l]) => `<button type="button" data-action="pp-view" data-v="${k}" aria-pressed="${view === k}">${l}</button>`).join('')}</div>` : ''}</div>
       <div style="margin-top:10px">${view === 'timeline' ? workTimeline(wk.entries, 'share') : workReel(wk.entries, 'share')}</div>` : ''}
@@ -1596,7 +1636,7 @@ function viewShare() {
 function viewAuth() {
   const tab = S.authTab, msg = S.authMsg;
   return `<div style="max-width:420px;margin:0 auto;padding-top:24px">
-    <div style="text-align:center;margin-bottom:22px"><svg width="44" height="44" aria-hidden="true"><use href="#i-logo"/></svg><div class="wordmark" style="font-size:24px;margin-top:6px">KALLUS</div><p class="sm muted" style="margin:6px 0 0">The work network for the trades. Vibe, Jobs, and a Passport you own.</p></div>
+    <div style="text-align:center;margin-bottom:22px"><svg width="44" height="44" aria-hidden="true"><use href="#i-logo"/></svg><div class="wordmark" style="font-size:24px;margin-top:6px">KALLUS</div><p class="sm muted" style="margin:6px 0 0">Where the trades connect.</p></div>
     ${S.invite ? `<div class="card crew-hero section invite-card" style="--cc:${crewColor(S.invite)}"><div class="row" style="gap:12px">${crewIcon(S.invite, 'md')}<div class="grow" style="min-width:0"><div class="xs muted">You’re invited to join</div><b style="font-size:16px">${esc(S.invite.name)}</b><div class="xs muted">${crewKind(S.invite)}${S.invite.region ? ` · ${esc(S.invite.region)}` : ''} · ${S.invite.memberCount} member${S.invite.memberCount === 1 ? '' : 's'}</div></div></div>${S.invite.description ? `<p class="sm crew-tagline" style="margin:8px 0 0">${esc(S.invite.description)}</p>` : ''}<p class="xs muted" style="margin:8px 0 0">Create an account or sign in and we’ll take you straight to the crew.</p></div>` : ''}
     <div class="seg" role="group" aria-label="Account"><button type="button" data-action="auth-tab" data-tab="signin" aria-pressed="${tab === 'signin'}">Sign in</button><button type="button" data-action="auth-tab" data-tab="signup" aria-pressed="${tab === 'signup'}">Create account</button></div>
     ${msg ? `<div class="card section" role="status" style="border-color:${msg.err ? 'var(--bad-b)' : 'var(--ok-b)'}"><div class="sm">${esc(msg.text)}</div></div>` : ''}
@@ -1615,7 +1655,7 @@ function viewAuth() {
       <button class="btn gold block" type="submit">Create account</button>
       <p class="xs muted" style="margin:0">We’ll email you a link to confirm your address.</p></form>`}
     <div style="text-align:center;margin-top:22px;border-top:1px solid var(--line);padding-top:16px"><button class="btn small" type="button" data-action="try-demo">Try the demo</button><div class="xs muted" style="margin-top:6px">Demo uses invented people and data and stays in this browser.</div></div>
-    <p class="xs muted" style="text-align:center;margin-top:14px">Foremen confirming hours don’t need an account.</p></div>`;
+    <p class="xs muted" style="text-align:center;margin-top:14px">Your Passport is built from photos of work you’ve finished. No sign-off needed.</p></div>`;
 }
 function viewOnboard() {
   const me = S.me; if (!me) return skel(1);
@@ -1623,6 +1663,7 @@ function viewOnboard() {
   return `<div style="max-width:480px;margin:0 auto;padding-top:12px">
     <div class="kicker">Welcome to Kallus</div><h2 style="margin:6px 0 4px">Set up your profile</h2><p class="sm muted" style="margin:0 0 14px">Takes a minute. You can change it later.</p>
     <form data-form="onboard" class="stack">
+      <div class="card av-nudge"><div class="row" style="gap:12px">${avBox(me.displayName, me.color, me.avatarUrl, 'lg', true)}<div class="grow"><div class="sm" style="font-weight:700">Profile photo <span class="xs muted" style="font-weight:400">· optional</span></div><div class="xs muted" style="margin:2px 0 8px">Add a photo so crews and employers know who they’re working with.</div>${avPickBtn(me.avatarUrl ? 'Change photo' : 'Add photo')}</div></div></div>
       <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">Account type</legend><div class="g2">
         <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="worker" ${kind === 'worker' ? 'checked' : ''} class="sr-only" data-action="ob-kind"><b style="color:var(--ink)">🛠 Tradesperson</b></label>
         <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="employer" ${kind === 'employer' ? 'checked' : ''} class="sr-only" data-action="ob-kind"><b style="color:var(--ink)">🏗 Employer</b></label></div></fieldset>
@@ -1687,6 +1728,7 @@ function renderSheet(sh) {
   if (k === 'edit-profile') {
     const me = S.me || {}, worker = me.kind === 'worker';
     return `${sheetHead('Edit profile')}<form data-form="edit-profile" class="stack">
+      <div class="row" style="gap:12px">${avBox(me.displayName, me.color, me.avatarUrl, 'lg', true)}<div class="grow"><div class="sm" style="font-weight:700">Profile photo</div><div class="xs muted" style="margin:2px 0 8px">Square, shown on your posts, crews and Passport.</div><div class="row wrap" style="gap:6px">${avPickBtn(me.avatarUrl ? 'Change' : 'Add photo')}<button class="btn small ghost" type="button" data-action="remove-avatar" data-av-remove ${me.avatarUrl ? '' : 'hidden'}>Remove</button></div></div></div>
       <input type="hidden" name="kind" value="${esc(me.kind || '')}">
       <div class="field"><label for="ep-n">Full name</label><input id="ep-n" name="displayName" class="input" value="${esc(me.displayName || '')}" required minlength="2" maxlength="80" autocomplete="name"></div>
       ${worker ? `<div class="field"><label for="ep-t">Trade</label><select id="ep-t" name="trade" class="input">${tradeOptions(me.trade)}</select></div>` : ''}
@@ -1827,6 +1869,16 @@ async function loadRoute() {
   else if (r === 'confirm') S.confirm = await KallusAPI.getConfirmRequest(p0);
   else if (r === 'share') S.shared = await KallusAPI.getSharedPassport(p0);
 }
+/** Save (or clear) the profile photo, then update every avatar of mine in place so half-filled forms keep their text. */
+async function saveAvatar(src) {
+  const r = await run(() => KallusAPI.setAvatar(meId(), src), src ? 'Photo saved' : 'Photo removed'); if (!r || !S.me) return;
+  S.me.avatarUrl = r.avatarUrl || null;
+  document.querySelectorAll('[data-av-me]').forEach((n) => { n.classList.toggle('has-img', !!S.me.avatarUrl); n.innerHTML = avIn(S.me.displayName, S.me.avatarUrl); });
+  document.querySelectorAll('[data-av-remove]').forEach((b) => (b.hidden = !S.me.avatarUrl));
+  if (!S.sheet && S.route !== 'onboard') render();
+}
+// A photo that fails to load falls back to initials.
+document.addEventListener('error', (e) => { const t = e.target; if (t?.tagName === 'IMG' && t.classList.contains('av-img')) { const a = t.parentElement; a?.classList.remove('has-img'); t.replaceWith(document.createTextNode(t.dataset.ini || '')); } }, true);
 async function refresh({ base = true } = {}) {
   try { if (base) await loadBase(); if (S.route !== 'auth' && S.route !== 'onboard') await loadRoute(); S.error = null; } catch (e) { console.warn(e); toast(e.message, true); }
   render();
@@ -1887,6 +1939,7 @@ const ACTIONS = {
   'close-sheet-nav': () => { S.sheet = null; },
   'open-work': (d) => setState((s) => { s.sheet = { key: 'work', id: d.id, src: d.src }; }),
   'pp-view': (d) => setState((s) => { s.ppView = d.v; }),
+  'remove-avatar': async () => { if (!confirm('Remove your profile photo? Your initials will show instead.')) return; await saveAvatar(null); },
   'remove-work-photo': (d) => { workDraft.photos.splice(Number(d.i), 1); updateWorkPhotos(); },
   'pick-work-scene': (d) => { const i = workDraft.photos.findIndex((p) => p.scene === d.scene); if (i >= 0) workDraft.photos.splice(i, 1); else if (workDraft.photos.length < 6) workDraft.photos.push({ type: 'scene', scene: d.scene }); updateWorkPhotos(); },
   'delete-work': async (d) => { if (!confirm('Delete this work entry from your Passport?')) return; if (await run(() => KallusAPI.deleteWorkEntry(d.id, meId()), 'Work entry deleted')) { S.sheet = null; await refresh(); } },
@@ -1964,7 +2017,7 @@ function updateComposePreview() {
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]'); if (!el) return;
   const a = el.dataset.action;
-  if (['pick-photo', 'pick-work-photos', 'pick-evidence', 'toggle-vis', 'job-filter', 'seek-filter', 'ob-kind'].includes(a)) return; // handled on change
+  if (['pick-photo', 'pick-avatar', 'pick-work-photos', 'pick-evidence', 'toggle-vis', 'job-filter', 'seek-filter', 'ob-kind'].includes(a)) return; // handled on change
   if (el.tagName === 'A' && a !== 'close-sheet-nav') e.preventDefault();
   const fn = ACTIONS[a]; if (fn) fn({ ...el.dataset });
 });
@@ -1974,6 +2027,7 @@ document.addEventListener('change', async (e) => {
   if (e.target.dataset?.place) { splitPlaceInput(e.target); return; }
   const el = e.target, a = el.dataset?.action; if (!a) return;
   if (a === 'pick-photo' && el.files[0]) { const src = await run(() => readPhoto(el.files[0])); if (src) { S.compose.photo = { type: 'upload', src, alt: 'Uploaded photo' }; updateComposePreview(); } }
+  else if (a === 'pick-avatar' && el.files[0]) { const src = await run(() => cropSquare(el.files[0], LIVE ? 640 : 320)); el.value = ''; if (src) await saveAvatar(src); }
   else if (a === 'pick-work-photos' && el.files.length) { for (const file of [...el.files]) { if (workDraft.photos.length >= 6) { toast('Up to 6 photos per entry', true); break; } const src = await run(() => readPhoto(file, LIVE ? 1600 : 900)); if (src) workDraft.photos.push({ type: 'upload', src, alt: 'Work photo' }); } el.value = ''; updateWorkPhotos(); }
   else if (a === 'pick-evidence' && el.files[0]) { const src = await run(() => readPhoto(el.files[0], 800)); if (src) { evidencePhoto = { type: 'upload', src, alt: 'Jobsite photo' }; document.getElementById('lh-ph-l').textContent = `Photo added · ${el.files[0].name}`; } }
   else if (a === 'ob-kind') { document.querySelectorAll('.ob-worker').forEach((x) => (x.hidden = el.value !== 'worker')); document.querySelectorAll('.ob-employer').forEach((x) => (x.hidden = el.value !== 'employer')); const t = document.getElementById('ob-ti'); if (t) t.placeholder = el.value === 'worker' ? 'Journeyman Electrician' : 'Hiring Manager'; }
