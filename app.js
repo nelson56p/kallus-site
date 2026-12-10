@@ -606,7 +606,7 @@ function buildSeed() {
 class MockAdapter {
   constructor({ latency = 0, storageKey }) { this.latency = latency; this.key = storageKey; this.db = this._load() || buildSeed(); this._upgrade(); this._save(); }
   /** Demo data saved before work entries existed: add the seeded portfolio and the new share section. */
-  _upgrade() { this._upgradeSocial(); for (const p of this.db.profiles || []) if (p.avatarUrl === undefined) p.avatarUrl = demoAvatar(p.id); if (!Array.isArray(this.db.workEntries)) this.db.workEntries = buildSeed().workEntries; for (const v of Object.values(this.db.visibility || {})) if (v.work === undefined) v.work = true; }
+  _upgrade() { this._upgradeSocial(); this._upgradeDM(); for (const p of this.db.profiles || []) if (p.avatarUrl === undefined) p.avatarUrl = demoAvatar(p.id); if (!Array.isArray(this.db.workEntries)) this.db.workEntries = buildSeed().workEntries; for (const v of Object.values(this.db.visibility || {})) if (v.work === undefined) v.work = true; }
   name() { return 'MockAdapter · demo data in this browser'; }
   // auth stubs: demo mode uses fixed invented accounts (see ACCOUNTS)
   async getSession() { return null; }
@@ -747,6 +747,97 @@ class MockAdapter {
   }
 
   // ---- social layer (migration 011): connections, threaded comments, comment likes, notifications, blocks ----
+  // ---- direct messages (demo) ----
+  _upgradeDM() {
+    if (Array.isArray(this.db.dmConvs)) return;
+    const now = Date.now(), ago = (min) => new Date(now - min * 6e4).toISOString();
+    const convs = [], parts = [], msgs = [];
+    const T = (id, a, b, bStatus, list, readA = true, readB = true) => {
+      convs.push({ id, a, b, createdBy: a, requestedAt: bStatus === 'request' ? ago(list[0][1]) : null });
+      const last = list.length ? ago(list[list.length - 1][1]) : null;
+      parts.push({ convId: id, userId: a, status: 'active', lastReadAt: readA ? last : ago(list[0][1] + 1) }, { convId: id, userId: b, status: bStatus, lastReadAt: readB ? last : null });
+      list.forEach(([from, min, body, scene], i) => msgs.push({ id: `${id}_${i}`, convId: id, senderId: from, body: body || null, photo: scene ? { type: 'scene', scene } : null, createdAt: ago(min), deletedAt: null, flagged: false }));
+    };
+    T('dm_jess', 'u_jess', 'u_cody', 'active', [
+      ['u_jess', 2900, 'You still have that 200A panel from the Gallatin job?'], ['u_cody', 2890, 'Yep, sitting in the shop. Why, you need it?'],
+      ['u_jess', 2885, 'Client in Big Sky wants the timber frame shop wired by March. Might need a sparky.'], ['u_cody', 1500, 'Here’s what I did on the last shop. Same layout would work.', 'panel'],
+      ['u_jess', 1495, 'Clean. Ok you’re hired 😄'], ['u_jess', 48, 'Raising the frame Saturday if you want to come see it', 'timber'], ['u_jess', 47, 'Bring gloves, we feed people'],
+    ], true, false);
+    T('dm_ben', 'u_ben', 'u_cody', 'active', [
+      ['u_ben', 4400, 'Did you get your CEUs filed before the deadline?'], ['u_cody', 4390, 'Filed Tuesday. Thanks for the reminder.'], ['u_ben', 4385, 'Good man. Dakota’s up next.'], ['u_cody', 300, 'Want to grab lunch in Helena Thursday?'],
+    ]);
+    T('dm_dakota', 'u_dakota', 'u_cody', 'active', [
+      ['u_dakota', 9000, 'Quick one: 3/0 or 4/0 for a 200A service at 150 ft?'], ['u_cody', 8990, 'Voltage drop says go 4/0 aluminum at that run. Check it against 310.12 though.'], ['u_dakota', 8980, 'That’s what I got. Thanks!!'],
+    ]);
+    T('dm_kyle', 'u_kyle', 'u_cody', 'request', [
+      ['u_kyle', 90, 'Hey Cody, saw your panel work on Vibe. I’m putting a crew together for an ag shop near Great Falls in March. Any interest?'],
+    ], true, false);
+    T('dm_maria', 'u_maria', 'u_cody', 'request', [['u_maria', 600, 'Hi! Are you the electrician who did the heat pump circuit on Bozeman Pass? I have a question about the disconnect.']], true, false);
+    T('dm_tess', 'u_tess', 'u_marcus', 'active', [['u_tess', 3000, 'Marcus, can you run the excavator on the Belgrade site next week?'], ['u_marcus', 2950, 'Tue through Fri works. Send the address.'], ['u_tess', 60, 'Sent it to your email. Thanks!']]);
+    Object.assign(this.db, { dmConvs: convs, dmParts: parts, dmMsgs: msgs, dmPending: [] });
+    if (!(this.db.reachOuts || []).some((r) => r.workerId === 'u_cody')) {
+      const job = (this.db.jobs || []).find((j) => j.employerId === 'emp_bridger');
+      (this.db.reachOuts ||= []).push({ id: 'ro_demo1', employerId: 'emp_bridger', senderId: 'u_tess', workerId: 'u_cody', jobId: job?.id || null, message: 'Hi Cody, we’re staffing a commercial TI in Bozeman starting the 6th. Your portfolio fits. Open to a call this week?', status: 'sent', createdAt: ago(180) });
+    }
+  }
+  _dmPart(conv, user) { return (this.db.dmParts || []).find((p) => p.convId === conv && p.userId === user); }
+  _dmOther(conv, me) { return (this.db.dmParts || []).find((p) => p.convId === conv && p.userId !== me); }
+  _dmTrusted(a, b) { return this._connIds(a).includes(b) || (this.db.reachOuts || []).some((r) => r.status === 'interested' && ((r.workerId === a && r.senderId === b) || (r.workerId === b && r.senderId === a))); }
+  _dmTick() {   // demo people answer after a moment
+    const now = Date.now(), due = (this.db.dmPending || []).filter((x) => x.at <= now); if (!due.length) return;
+    this.db.dmPending = this.db.dmPending.filter((x) => x.at > now);
+    for (const d of due) this.db.dmMsgs.push({ id: uid('dm'), convId: d.convId, senderId: d.from, body: d.body, photo: null, createdAt: new Date(d.at).toISOString(), deletedAt: null, flagged: false });
+  }
+  _dmView(c, me) {
+    const mine = this._dmPart(c.id, me), o = this._dmOther(c.id, me), ms = this.db.dmMsgs.filter((m) => m.convId === c.id);
+    const last = ms[ms.length - 1];
+    return { id: c.id, status: mine.status, other: this._lite(o.userId), otherStatus: o.status, otherReadAt: o.lastReadAt, blocked: this._blk(me).has(o.userId),
+      blockedByMe: (this.db.blocks || []).some((b) => b.blockerId === me && b.blockedId === o.userId),
+      lastAt: last?.createdAt || null, preview: last ? (last.deletedAt ? 'Message deleted' : last.body ? last.body.slice(0, 140) : 'Photo') : '', lastSenderId: last?.senderId || null,
+      unread: ms.filter((m) => m.senderId !== me && !m.deletedAt && (!mine.lastReadAt || m.createdAt > mine.lastReadAt)).length,
+      typing: (this.db.dmPending || []).some((x) => x.convId === c.id) };
+  }
+  dmInbox(me) { return this._io(() => { this._dmTick(); return this.db.dmConvs.filter((c) => { const p = this._dmPart(c.id, me); return p && p.status !== 'declined' && this.db.dmMsgs.some((m) => m.convId === c.id); })
+    .map((c) => this._dmView(c, me)).filter((t) => t.status === 'active' || !t.blocked).sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt))); }); }
+  dmUnread(me) { return this._io(() => { this._dmTick(); const ts = this.db.dmConvs.filter((c) => this._dmPart(c.id, me) && this.db.dmMsgs.some((m) => m.convId === c.id)).map((c) => this._dmView(c, me));
+    return { chats: ts.filter((t) => t.status === 'active' && t.unread).length, requests: ts.filter((t) => t.status === 'request' && !t.blocked).length }; }); }
+  dmOpen(me, id) { return this._io(() => {
+    if (!id || id === me || !this._p(id)) throw new Error('Person not found'); if (this._blk(me).has(id)) throw new Error('You can’t message this person');
+    let c = this.db.dmConvs.find((x) => (x.a === me && x.b === id) || (x.a === id && x.b === me));
+    if (!c) { c = { id: uid('dm'), a: me, b: id, createdBy: me, requestedAt: null }; this.db.dmConvs.push(c); this.db.dmParts.push({ convId: c.id, userId: me, status: 'active', lastReadAt: null }, { convId: c.id, userId: id, status: this._dmTrusted(me, id) ? 'active' : 'request', lastReadAt: null }); }
+    return c.id;
+  }); }
+  dmThread(me, id) { return this._io(() => { this._dmTick(); const c = this.db.dmConvs.find((x) => x.id === id); if (!c || !this._dmPart(id, me)) throw new Error('Conversation not found');
+    return { ...this._dmView(c, me), messages: this.db.dmMsgs.filter((m) => m.convId === id).slice(-120).map((m) => ({ ...m, body: m.deletedAt ? null : m.body, photo: m.deletedAt ? null : m.photo })) }; }); }
+  dmSend(me, id, { body, photo }) { return this._io(() => {
+    const c = this.db.dmConvs.find((x) => x.id === id), mine = c && this._dmPart(id, me); if (!mine) throw new Error('You’re not in this conversation');
+    const o = this._dmOther(id, me); body = String(body || '').trim() || null; if (!body && !photo) throw new Error('Write a message or add a photo');
+    if (body && body.length > 2000) throw new Error('Keep messages under 2,000 characters');
+    if (this._blk(me).has(o.userId)) throw new Error('You can’t message this person');
+    if (this.db.dmMsgs.filter((m) => m.senderId === me && Date.now() - Date.parse(m.createdAt) < 6e4).length >= 30) throw new Error('Slow down a little. You can send 30 messages a minute.');
+    if (mine.status !== 'active') mine.status = 'active';
+    if (o.status === 'declined') throw new Error('This person isn’t accepting messages from you');
+    if (o.status === 'request') {
+      if (this._dmTrusted(me, o.userId)) o.status = 'active';
+      else {
+        if (!c.requestedAt) { if (this.db.dmConvs.filter((x) => x.createdBy === me && x.requestedAt && Date.now() - Date.parse(x.requestedAt) < 864e5).length >= 20) throw new Error('You’ve sent 20 message requests today. Try again tomorrow.'); c.requestedAt = new Date().toISOString(); }
+        if (this.db.dmMsgs.filter((m) => m.convId === id && m.senderId === me).length >= 5) throw new Error('Wait for them to accept your request before sending more.');
+      }
+    }
+    const m = { id: uid('dm'), convId: id, senderId: me, body, photo: photo ? { type: 'upload', src: photo, alt: 'Photo' } : null, createdAt: new Date().toISOString(), deletedAt: null, flagged: !!(body && crewTextBlocked(body)) };
+    this.db.dmMsgs.push(m); mine.lastReadAt = m.createdAt;
+    if (o.status === 'active' && !(this.db.dmPending || []).some((x) => x.convId === id) && this._p(o.userId)?.kind === 'worker') {
+      const lines = ['Sounds good 👍', 'Ha, for sure.', 'Let me check and get back to you tonight.', 'Send me a pic when it’s done.', 'Works for me. See you then.'];
+      (this.db.dmPending ||= []).push({ convId: id, from: o.userId, body: lines[hashStr(m.id) % lines.length], at: Date.now() + 2600 });
+      setTimeout(() => { o.lastReadAt = new Date().toISOString(); this._save(); }, 1200);
+    }
+    return m;
+  }); }
+  dmMarkRead(me, id) { return this._io(() => { const p = this._dmPart(id, me); if (p && p.status === 'active') p.lastReadAt = new Date().toISOString(); }); }
+  dmRespond(me, id, accept) { return this._io(() => { const p = this._dmPart(id, me); if (!p || p.status !== 'request') throw new Error('That request is no longer waiting'); p.status = accept ? 'active' : 'declined'; if (accept) p.lastReadAt = new Date().toISOString(); }); }
+  dmDelete(me, msgId) { return this._io(() => { const m = this.db.dmMsgs.find((x) => x.id === msgId); if (!m || m.senderId !== me || m.deletedAt) throw new Error('You can only delete your own messages'); Object.assign(m, { deletedAt: new Date().toISOString(), body: null, photo: null }); }); }
+  dmSubscribe() { return null; }
+  dmSubscribeInbox() { return null; }
   _upgradeSocial() {
     if (Array.isArray(this.db.connections)) return;
     const seed = buildSeed(); Object.assign(this.db, { connections: seed.connections, notifications: seed.notifications, commentLikes: seed.commentLikes, blocks: [], userReports: [] });
@@ -1204,6 +1295,47 @@ class SupabaseAdapter {
       actor: r.actor ? Row.lite(r.actor) : null, crew: r.crew || null, thumb: r.post?.photo_paths?.[0] ? pubPhoto(r.post.photo_paths[0]) : r.work?.photo_paths?.[0] ? pubPhoto(r.work.photo_paths[0]) : null }));
   }
   async markNotificationsRead(me, ids = null) { let q = this.sb.from('notifications').update({ read_at: new Date().toISOString() }).is('read_at', null); if (ids) q = q.in('id', ids); await this._q(q); }
+  // ---- direct messages (migration 012) ----
+  async _dmSign(paths) {
+    this._dmUrls ||= {}; const now = Date.now(), need = [...new Set(paths.filter(Boolean))].filter((x) => !this._dmUrls[x] || this._dmUrls[x].exp < now);
+    if (need.length) { const { data, error } = await this.sb.storage.from('dm-photos').createSignedUrls(need, 3600); if (error) console.warn('dm sign', error); for (const d of data || []) if (d.signedUrl) this._dmUrls[d.path] = { url: d.signedUrl, exp: now + 3000e3 }; }
+    return (x) => this._dmUrls[x]?.url || null;
+  }
+  _dmRow(t) { return { id: t.id, status: t.status, other: t.other ? Row.lite(t.other) : null, otherStatus: t.other_status, otherReadAt: t.other_read_at, blocked: !!t.blocked, blockedByMe: !!t.blocked_by_me, lastAt: t.last_message_at, preview: t.last_preview, lastSenderId: t.last_sender_id, unread: t.unread || 0 }; }
+  async dmInbox() { return (await this._q(this.sb.rpc('dm_inbox'))).map((t) => this._dmRow(t)); }
+  async dmUnread() { return this._q(this.sb.rpc('dm_unread')); }
+  async dmOpen(me, id) { return this._q(this.sb.rpc('dm_open', { p_user: id })); }
+  async dmThread(me, id) {
+    const j = await this._q(this.sb.rpc('dm_thread', { p_conv: id, p_limit: 150 }));
+    const url = await this._dmSign((j.messages || []).map((m) => m.photo_path));
+    return { ...this._dmRow(j), messages: (j.messages || []).map((m) => ({ id: m.id, senderId: m.sender_id, body: m.body, photoPath: m.photo_path, photo: m.photo_path ? (url(m.photo_path) ? { type: 'upload', src: url(m.photo_path), alt: 'Photo' } : { type: 'missing' }) : null, flagged: m.flagged, createdAt: m.created_at, deletedAt: m.deleted_at })) };
+  }
+  async dmSend(me, id, { body, photo }) {
+    let path = null;
+    if (photo) { path = `${id}/${me}/${crypto.randomUUID()}.jpg`; await this._q(this.sb.storage.from('dm-photos').upload(path, dataUrlToBlob(photo), { contentType: 'image/jpeg' })); }
+    try { return await this._q(this.sb.from('dm_messages').insert({ conversation_id: id, body: body || null, photo_path: path }).select('id, sender_id, body, photo_path, flagged, created_at').single()); }
+    catch (e) { if (path) await this.sb.storage.from('dm-photos').remove([path]).catch(() => {}); throw e; }
+  }
+  async dmMarkRead(me, id) { await this._q(this.sb.rpc('dm_mark_read', { p_conv: id })); }
+  async dmRespond(me, id, accept) { await this._q(this.sb.rpc('dm_respond', { p_conv: id, p_accept: !!accept })); }
+  async dmDelete(me, msgId) { const path = await this._q(this.sb.rpc('dm_delete_message', { p_id: msgId })); if (path) await this.sb.storage.from('dm-photos').remove([path]).catch(() => {}); }
+  dmSubscribe(me, id, { onChange, onTyping, onStatus }) {
+    try {
+      const ch = this.sb.channel(`dm-${id}`, { config: { broadcast: { self: false } } })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'dm_messages', filter: `conversation_id=eq.${id}` }, () => onChange())
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'dm_participants', filter: `conversation_id=eq.${id}` }, () => onChange())
+        .on('broadcast', { event: 'typing' }, (p) => { if (p?.payload?.u !== me) onTyping(); })
+        .subscribe((st) => onStatus?.(st));
+      return { stop: () => { try { this.sb.removeChannel(ch); } catch {} }, typing: () => ch.send({ type: 'broadcast', event: 'typing', payload: { u: me } }).catch(() => {}) };
+    } catch (e) { console.warn('realtime', e); return null; }
+  }
+  dmSubscribeInbox(me, cb) {
+    try {
+      const ch = this.sb.channel(`dm-inbox-${me}`).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'dm_messages' }, (p) => cb(p.new))
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'dm_participants', filter: `user_id=eq.${me}` }, () => cb(null)).subscribe();
+      return () => { try { this.sb.removeChannel(ch); } catch {} };
+    } catch (e) { console.warn('realtime', e); return null; }
+  }
   subscribeNotifications(userId, cb) {
     try {
       const ch = this.sb.channel(`notif-${userId}`).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` }, (p) => cb(p.new)).subscribe();
@@ -1332,7 +1464,7 @@ async function createAdapter() {
   }
   return new MockAdapter({ latency: CONFIG.mockLatencyMs, storageKey: CONFIG.storageKey });
 }
-const API_METHODS = ['listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
+const API_METHODS = ['dmInbox', 'dmUnread', 'dmOpen', 'dmThread', 'dmSend', 'dmMarkRead', 'dmRespond', 'dmDelete', 'dmSubscribe', 'dmSubscribeInbox', 'listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
   'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
   'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'signOut', 'completeOnboarding', 'createCompany', 'joinCompany', 'getCompanyCode', 'docUrl'];
@@ -1409,6 +1541,7 @@ const S = {
   post: null, comments: null, user: null, userPosts: null, conns: {}, connList: null, pymk: null, notifs: [], blocks: [], replyTo: null, userConn: null, myConn: null, workComments: {}, focusComment: null, search: { tab: 'all', q: '', trade: '', town: '' }, sr: null, sTowns: null, place: null,
   pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {},
   jobTab: { worker: 'listings', employer: 'seekers' }, jobF: { trade: 'all', radius: 0, q: '', minPay: '' }, seekF: { trade: 'all', radius: 150, minHours: 0, verifiedOnly: false },
+  dm: { draft: '', photo: null, warned: null, atBottom: true, scrollBottom: false, typingUntil: 0 }, dmInbox: null, dmThread: null, dmUnread: null,
   session: null, authTab: 'signin', authMsg: null, companyCode: null,
   confirm: null, confirmDispute: false, shared: null, compose: { photo: null, crewId: null }, placeKnown: [], crewPage: null, crewPosts: null, sheet: null, lastLink: null, installEvt: null,
 };
@@ -1454,9 +1587,103 @@ function placeFields(p, pre, { required = true } = {}) {
 }
 const crewKind = (c) => (c.kind === 'passion' ? 'Passion crew' : esc(TRADES[c.trade] || 'Trade crew'));
 
+// 10a. Messages ------------------------------------------------------------------------
+const MSG_SVG = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.4c0 4.3-3.8 7.7-8.5 7.7-1.2 0-2.3-.2-3.3-.6l-5 1.3 1.4-3.9c-.9-1.3-1.5-2.8-1.5-4.5 0-4.3 3.8-7.7 8.4-7.7s8.5 3.4 8.5 7.7z"/></svg>';
+const reachNew = () => (isEmployer() ? 0 : (S.reach || []).filter((r) => r.status === 'sent').length);
+const dmBadge = () => (S.dmUnread?.chats || 0) + (S.dmUnread?.requests || 0) + reachNew();
+function msgBtn() {
+  if (!meId()) return ''; const n = dmBadge();
+  return `<a class="iconbtn bell msgs" href="#/messages" aria-label="Messages${n ? `, ${n} unread` : ''}">${MSG_SVG}${n ? `<span class="dotn">${n > 9 ? '9+' : n}</span>` : ''}</a>`;
+}
+const canMessage = (u) => !!(u?.id && meId() && u.id !== meId() && !isBlocked(u.id));
+const messageBtn = (u) => (canMessage(u) ? `<a class="btn small ghost msg-btn" href="#/messages/to/${esc(u.id)}" aria-label="Message ${esc(u.displayName || '')}">${MSG_SVG} Message</a>` : '');
+const msgIcon = (u) => (canMessage(u) ? `<a class="iconbtn msg-ic" href="#/messages/to/${esc(u.id)}" aria-label="Message ${esc(u.displayName || '')}" title="Message">${MSG_SVG}</a>` : '');
+function dmTime(iso, long = false) {
+  if (!iso) return ''; const d = new Date(iso), now = new Date(), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const days = Math.floor((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
+  if (days === 0) return long ? `Today ${t}` : t;
+  if (days === 1) return long ? `Yesterday ${t}` : 'Yesterday';
+  if (days < 7) return long ? `${d.toLocaleDateString([], { weekday: 'long' })} ${t}` : d.toLocaleDateString([], { weekday: 'short' });
+  return long ? `${d.toLocaleDateString([], { month: 'short', day: 'numeric', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })} ${t}` : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+const linkify = (h) => h.replace(/\b(https:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '<a href="$1" target="_blank" rel="noopener noreferrer nofollow">$1</a>');
+function meMsgCard() {
+  const n = dmBadge(), req = S.dmUnread?.requests || 0;
+  return `<a class="card section me-conn" href="#/messages"><div class="row between"><div class="row" style="gap:10px"><span class="cicon sm msg-cicon">${MSG_SVG}</span><div><h3 style="margin:0">Messages</h3><div class="xs muted">${n ? `<b style="color:var(--gold)">${n} unread</b>${req ? ` · ${req} request${req > 1 ? 's' : ''}` : ''}` : 'Direct messages with your people'}</div></div></div><span class="muted" aria-hidden="true">›</span></div></a>`;
+}
+function viewMessages() {
+  const p0 = S.params[0];
+  if (p0 === 'ro') return viewReachThread(S.params[1]);
+  if (p0 && p0 !== 'requests') return viewThread();
+  return viewInbox(p0 === 'requests' ? 'requests' : 'chats');
+}
+function dmRow(t) {
+  const o = t.other || { displayName: 'Kallus member' }, mine = t.lastSenderId === meId();
+  return `<a class="dm-row${t.unread ? ' unread' : ''}" href="#/messages/${esc(t.id)}">${avBox(o.displayName, o.color, o.avatarUrl)}
+    <div class="grow" style="min-width:0"><div class="row between" style="gap:8px"><span class="sm name ell">${esc(o.displayName)}${seal(o.badge?.verified)}</span><span class="xs muted dm-t">${dmTime(t.lastAt)}</span></div>
+    <div class="xs dm-prev ell">${t.status === 'request' ? '<span class="pill tiny">Request</span> ' : ''}${mine ? 'You: ' : ''}${esc(t.preview || '')}</div></div>${t.unread ? '<span class="udot" aria-label="Unread"></span>' : ''}</a>`;
+}
+function reachRow(r) {
+  const emp = isEmployer(), who = emp ? r.worker : r.sender, isNew = !emp && r.status === 'sent';
+  return `<a class="dm-row${isNew ? ' unread' : ''}" href="#/messages/ro/${esc(r.id)}">${emp && who ? avBox(who.displayName, who.color, who.avatarUrl) : logoSq(r.employer)}
+    <div class="grow" style="min-width:0"><div class="row between" style="gap:8px"><span class="sm name ell">${esc(emp ? who?.displayName || 'Worker' : r.employer?.name || 'Employer')}</span><span class="xs muted dm-t">${dmTime(r.createdAt)}</span></div>
+    <div class="xs dm-prev ell"><span class="pill tiny emp">Employer message</span> ${emp ? 'You: ' : ''}${esc(r.message || '')}</div></div>${isNew ? '<span class="udot" aria-label="New"></span>' : ''}</a>`;
+}
+function viewInbox(tab) {
+  const list = S.dmInbox, reqs = (list || []).filter((t) => t.status === 'request'), chats = (list || []).filter((t) => t.status !== 'request');
+  const rows = [...chats.map((t) => ({ at: t.lastAt, h: dmRow(t) })), ...(S.reach || []).map((r) => ({ at: r.createdAt, h: reachRow(r) }))].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const seg = `<div class="seg dm-seg" role="group" aria-label="Inbox"><button type="button" data-action="dm-tab" data-tab="chats" aria-pressed="${tab === 'chats'}">Chats</button><button type="button" data-action="dm-tab" data-tab="requests" aria-pressed="${tab === 'requests'}">Requests${reqs.length ? ` <span class="pill bad tiny">${reqs.length}</span>` : ''}</button></div>`;
+  const body = !list ? skel(3) : tab === 'requests'
+    ? (reqs.length ? `<p class="xs muted" style="margin:0 2px 8px">From people you’re not connected with. They won’t know you’ve read it unless you accept.</p><div class="card dm-list">${reqs.map(dmRow).join('')}</div>` : empty('No message requests. When someone you’re not connected with messages you, it lands here first.'))
+    : (rows.length ? `<div class="card dm-list">${rows.map((x) => x.h).join('')}</div>` : empty(`No messages yet. Message a connection from their profile.<br><a class="btn small gold" style="margin-top:10px" href="#/connections">${icon('i-crew')} Your connections</a>`));
+  return `<div class="vibe-head" style="margin:2px 2px 12px"><h2 style="font-size:20px;margin:0">Messages</h2><p class="xs muted" style="margin:2px 0 0">Talk shop with your people.</p></div>${seg}<div style="margin-top:12px">${body}</div>`;
+}
+function dmBubble(m, t, isLastMine) {
+  const mine = m.senderId === meId(), del = !!m.deletedAt;
+  const ph = m.photo && !del ? (m.photo.type === 'missing' ? '<div class="bub-ph missing xs muted">Photo unavailable</div>' : `<button class="bub-ph" type="button" data-action="dm-photo" data-id="${esc(m.id)}" aria-label="Open photo">${photoHtml(m.photo, false)}</button>`) : '';
+  const seen = isLastMine ? (m.pending ? 'Sending…' : t.otherReadAt && Date.parse(t.otherReadAt) >= Date.parse(m.createdAt) ? 'Seen' : t.otherStatus === 'request' ? 'Sent as a request' : 'Delivered') : '';
+  return `<div class="bub-row ${mine ? 'me' : 'them'}"><div class="bub ${mine ? 'me' : 'them'}${del ? ' del' : ''}${ph && !m.body ? ' photo-only' : ''}${m.pending ? ' pending' : ''}" ${del || m.pending ? '' : `data-action="dm-msg" data-id="${esc(m.id)}" role="button" tabindex="0"`} title="${esc(dmTime(m.createdAt, true))}">${del ? '<span class="xs">Message deleted</span>' : `${ph}${m.body ? `<div class="bub-t">${linkify(esc(m.body))}</div>` : ''}`}</div></div>${seen ? `<div class="seen xs muted">${seen}</div>` : ''}`;
+}
+function viewThread() {
+  const t = S.dmThread; if (!t) return `<div class="dm-thread">${skel(2)}</div>`;
+  const o = t.other || { displayName: 'Kallus member' }, first = esc((o.displayName || '').split(' ')[0] || 'They');
+  const ms = t.messages || [], lastMine = [...ms].reverse().find((m) => m.senderId === meId());
+  let prev = null; const items = ms.map((m) => { const gap = !prev || Date.parse(m.createdAt) - Date.parse(prev.createdAt) > 3600e3; prev = m; return `${gap ? `<div class="dm-day xs muted">${dmTime(m.createdAt, true)}</div>` : ''}${dmBubble(m, t, m === lastMine)}`; }).join('');
+  const head = `<div class="dm-head"><a class="row grow" style="gap:10px;min-width:0;color:inherit;text-decoration:none" href="${o.id ? `#/u/${esc(o.id)}` : '#/messages'}">${avBox(o.displayName, o.color, o.avatarUrl)}<span style="min-width:0"><span class="sm name ell" style="display:block">${esc(o.displayName)}${seal(o.badge?.verified)}</span><span class="xs muted ell" style="display:block">${esc([o.title, o.city].filter(Boolean).join(' · ') || 'Kallus member')}</span></span></a>
+    <button class="iconbtn" type="button" data-action="dm-menu" aria-label="Options for this conversation">${icon('i-more')}</button></div>`;
+  const typing = t.typing || S.dm.typingUntil > Date.now();
+  let foot;
+  if (t.status === 'request') foot = `<div class="card dm-req"><p class="sm" style="margin:0 0 10px"><b>${esc(o.displayName)}</b> isn’t one of your connections. Accept to reply. They won’t know you’ve seen this unless you do.</p><div class="row wrap" style="gap:8px"><button class="btn small gold" type="button" data-action="dm-accept">Accept</button><button class="btn small ghost" type="button" data-action="dm-decline">Decline</button><button class="btn small ghost bad" type="button" data-action="block-user" data-id="${esc(o.id)}" data-name="${esc(o.displayName)}">Block</button></div></div>`;
+  else if (t.blockedByMe) foot = `<div class="dm-note sm muted">You blocked ${esc(o.displayName)}. <button class="clink" type="button" data-action="unblock-user" data-id="${esc(o.id)}" data-name="${esc(o.displayName)}">Unblock</button></div>`;
+  else if (t.blocked) foot = '<div class="dm-note sm muted">You can’t message this person.</div>';
+  else if (t.otherStatus === 'declined') foot = `<div class="dm-note sm muted">${first} isn’t accepting messages from you.</div>`;
+  else foot = `${S.dm.warned ? '<div class="dm-warn xs">Heads up: this message has wording that may break Kallus community rules. Tap send again to send it anyway.</div>' : ''}
+    <form data-form="dm-send" class="dm-composer" id="dm-composer">
+      ${S.dm.photo ? `<div class="dm-att"><img src="${safeImg(S.dm.photo)}" alt="Photo to send"><button class="dm-att-x" type="button" data-action="dm-clear-photo" aria-label="Remove photo">${icon('i-x')}</button></div>` : ''}
+      <div class="dm-bar"><label class="iconbtn dm-cam" aria-label="Add a photo">${icon('i-camera')}<input type="file" accept="image/*" class="sr-only" data-action="dm-pick-photo"></label>
+      <label for="dm-in" class="sr-only">Message</label><textarea id="dm-in" name="body" rows="1" maxlength="2000" placeholder="${t.otherStatus === 'request' ? 'Add to your request…' : 'Message'}" autocomplete="off" enterkeyhint="send">${esc(S.dm.draft)}</textarea>
+      <button class="iconbtn send dm-send" type="submit" aria-label="Send">${icon('i-send')}</button></div></form>`;
+  return `<div class="dm-thread">${head}
+    <div class="dm-msgs" id="dm-msgs">${ms.length ? '' : `<div class="dm-empty">${avBox(o.displayName, o.color, o.avatarUrl, 'lg')}<div class="sm name" style="margin-top:8px">${esc(o.displayName)}</div><p class="xs muted" style="margin:4px 0 0">${t.otherStatus === 'request' ? `You’re not connected yet, so your first message goes to ${first}’s requests.` : 'Say hi. Photos work too.'}</p></div>`}${items}
+      ${t.otherStatus === 'request' && ms.some((m) => m.senderId === meId()) ? `<div class="dm-day xs muted">Sent as a message request. ${first} will see it once they accept.</div>` : ''}
+      <div class="bub-row them" id="dm-typing" ${typing ? '' : 'hidden'}><div class="bub them typing" aria-label="${first} is typing"><span></span><span></span><span></span></div></div></div>
+    <div class="dm-foot" id="dm-foot">${foot}</div></div>`;
+}
+function viewReachThread(id) {
+  const r = (S.reach || []).find((x) => x.id === id); if (!r) return S.reach ? empty('That message isn’t here anymore.') : skel(2);
+  const emp = isEmployer(), who = emp ? r.worker : r.sender, other = emp ? r.workerId : r.senderId;
+  const head = `<div class="dm-head">${emp && who ? avBox(who.displayName, who.color, who.avatarUrl) : logoSq(r.employer)}<span class="grow" style="min-width:0"><span class="sm name ell" style="display:block">${esc(emp ? who?.displayName || 'Worker' : r.employer?.name || 'Employer')}${!emp && r.employer?.verified ? ' <span class="pill ok tiny">Verified employer</span>' : ''}</span><span class="xs muted ell" style="display:block">Employer message${emp ? '' : ` · from ${esc(who?.displayName || '')}`}${r.job ? ` · re: ${esc(r.job.title)}` : ''}</span></span></div>`;
+  const status = r.status === 'sent' ? (emp ? 'Waiting for a reply' : '') : r.status === 'interested' ? (emp ? 'They’re interested' : 'You said you’re interested') : (emp ? 'They declined' : 'You declined');
+  const act = !emp && r.status === 'sent' ? `<div class="row wrap" style="gap:8px;justify-content:center"><button class="btn small ok" type="button" data-action="reach-respond" data-id="${esc(r.id)}" data-status="interested">I’m interested</button><button class="btn small ghost" type="button" data-action="reach-respond" data-id="${esc(r.id)}" data-status="declined">Not now</button></div>`
+    : r.status === 'interested' && other ? `<div style="text-align:center"><a class="btn small gold" href="#/messages/to/${esc(other)}">${MSG_SVG} Message ${esc((emp ? who?.displayName : who?.displayName) || '')}</a></div>` : '';
+  return `<div class="dm-thread">${head}<div class="dm-msgs"><div class="dm-day xs muted">${dmTime(r.createdAt, true)}</div>
+    <div class="bub-row ${emp ? 'me' : 'them'}"><div class="bub ${emp ? 'me' : 'them'}"><div class="bub-t">${esc(r.message || '')}</div></div></div>
+    ${status ? `<div class="dm-day xs muted">${status}</div>` : ''}</div><div class="dm-foot static">${act}<p class="xs muted" style="text-align:center;margin:10px 0 0">${emp ? 'Reach-outs go to workers who are open to work. Once they say they’re interested you can message them directly.' : 'Say you’re interested and they get your contact info, and you can message each other here.'}</p></div></div>`;
+}
+
 // 10. chrome --------------------------------------------------------------------------
 const BARE = ['confirm', 'share', 'auth', 'onboard'];
-const SUB = { post: 'Post', u: 'Profile', job: 'Job', compose: 'New post', crews: 'Crew', connections: 'Connections', search: 'Search', place: 'Place' };
+const SUB = { messages: 'Messages', post: 'Post', u: 'Profile', job: 'Job', compose: 'New post', crews: 'Crew', connections: 'Connections', search: 'Search', place: 'Place' };
 function tabs() {
   return [{ r: 'crew', l: 'Vibe', i: 'i-crew' }, { r: 'jobs', l: 'Jobs', i: 'i-jobs' }, { r: 'compose', l: 'Post', i: 'i-plus', plus: true },
     isEmployer() ? { r: 'company', l: 'Company', i: 'i-briefcase-plus' } : { r: 'passport', l: 'Passport', i: 'i-passport' }, { r: 'me', l: 'Me', i: 'i-user' }];
@@ -1473,12 +1700,12 @@ function renderChrome() {
   document.getElementById('tabbar').innerHTML = tabs().map((t) => `<a href="#/${t.r}" ${cur(t.r)} class="${t.plus ? 'plus' : ''}" aria-label="${t.l}">${t.plus ? `<span class="b">${icon(t.i)}</span>` : icon(t.i)}${t.plus ? '' : `<span>${t.l}</span>`}${t.r === 'me' && unread ? `<span class="dotn">${unread}</span>` : ''}</a>`).join('');
   const sub = SUB[S.route];
   document.getElementById('top').innerHTML = sub
-    ? `<button class="iconbtn" data-action="back" type="button" aria-label="Back">${icon('i-back')}</button><h1 class="title">${sub}</h1><span class="sp"></span>${demoTag('Demo data')}${searchBtn()}${bellBtn()}`
-    : `<a class="logo" href="#/crew" aria-label="Kallus home"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a><span class="sp"></span>${searchBtn()}${bellBtn()}${LIVE ? (S.me ? `<a href="#/me" aria-label="My account">${av(S.me, 'sm').replace('<a ', '<span ').replace('</a>', '</span>')}</a>` : '') : `<span class="demo">Demo</span>
+    ? `<button class="iconbtn" data-action="back" type="button" aria-label="Back">${icon('i-back')}</button><h1 class="title">${sub}</h1><span class="sp"></span>${demoTag('Demo data')}${searchBtn()}${msgBtn()}${bellBtn()}`
+    : `<a class="logo" href="#/crew" aria-label="Kallus home"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a><span class="sp"></span>${searchBtn()}${msgBtn()}${bellBtn()}${LIVE ? (S.me ? `<a href="#/me" aria-label="My account">${av(S.me, 'sm').replace('<a ', '<span ').replace('</a>', '</span>')}</a>` : '') : `<span class="demo">Demo</span>
        <button class="role-chip" data-action="toggle-role" type="button" aria-label="Switch demo role, currently ${S.role}">${isEmployer() ? 'Employer' : 'Worker'} ⇄</button>`}`;
   document.getElementById('side').innerHTML = `<a class="logo" href="#/crew"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a>
     ${tabs().filter((t) => !t.plus).map((t) => `<a class="nav" href="#/${t.r}" ${cur(t.r)}>${icon(t.i)}${t.l}${t.r === 'me' && unread ? ` <span class="pill bad" style="margin-left:auto">${unread}</span>` : ''}</a>`).join('')}
-    ${meId() ? `<a class="nav" href="#/search" ${cur('search')}>${icon('i-search')}Search</a><button class="nav" type="button" data-action="open-notifs">${icon('i-bell')}Notifications${notifUnread() ? ` <span class="pill bad" style="margin-left:auto">${notifUnread()}</span>` : ''}</button><a class="nav" href="#/connections" ${cur('connections')}>${icon('i-crew')}Connections</a>` : ''}
+    ${meId() ? `<a class="nav" href="#/search" ${cur('search')}>${icon('i-search')}Search</a><a class="nav" href="#/messages" ${cur('messages')}>${MSG_SVG}Messages${dmBadge() ? ` <span class="pill bad" style="margin-left:auto">${dmBadge()}</span>` : ''}</a><button class="nav" type="button" data-action="open-notifs">${icon('i-bell')}Notifications${notifUnread() ? ` <span class="pill bad" style="margin-left:auto">${notifUnread()}</span>` : ''}</button><a class="nav" href="#/connections" ${cur('connections')}>${icon('i-crew')}Connections</a>` : ''}
     <a class="btn gold post-btn" href="#/compose">${icon('i-plus')} Post to Vibe</a>
     <div class="foot">${LIVE ? '' : `<div class="seg" role="group" aria-label="Demo role">${['worker', 'employer'].map((r) => `<button type="button" data-action="set-role" data-role="${r}" aria-pressed="${S.role === r}">${r === 'worker' ? 'Worker' : 'Employer'}</button>`).join('')}</div>`}
       <div class="xs muted">${S.me ? `Signed in as <b style="color:var(--ink)">${esc(S.me.displayName)}</b>` : ''}</div>${LIVE ? '<button class="btn small ghost" type="button" data-action="sign-out" style="justify-self:start">Sign out</button>' : '<span class="demo" style="justify-self:start">Demo data · invented people</span>'}</div>`;
@@ -1559,7 +1786,7 @@ function viewConnections() {
   return `<div class="stack">
     ${inc.length ? `<section class="card"><div class="sec-h" style="margin-top:0"><h3>Requests</h3><span class="pill bad">${inc.length}</span></div>${inc.map((c) => personRow(c.user, `<div class="row" style="gap:6px"><button class="btn small gold" type="button" data-action="conn-accept" data-id="${esc(c.user.id)}" data-name="${esc(c.user.displayName)}">Accept</button><button class="btn small ghost" type="button" data-action="conn-decline" data-id="${esc(c.user.id)}" data-name="${esc(c.user.displayName)}">Decline</button></div>`, `${esc(c.user.title || '')} · asked ${ago(c.at)} ago`)).join('')}</section>` : ''}
     ${pc ? `<section><div class="sec-h"><h3>People you may know</h3><span class="xs muted">Same crews, trade and town</span></div><div class="pgrid">${pc}</div></section>` : ''}
-    <section class="card"><div class="sec-h" style="margin-top:0"><h3>Your connections</h3><span class="xs muted">${con.length}</span></div>${con.length ? con.map((c) => personRow(c.user, connectBtn(c.user, 'xs'))).join('') : '<p class="sm muted" style="margin:0">No connections yet. Tap Connect on someone you’ve worked with. They’ll get a request and you’ll see each other’s posts in Vibe.</p>'}</section>
+    <section class="card"><div class="sec-h" style="margin-top:0"><h3>Your connections</h3><span class="xs muted">${con.length}</span></div>${con.length ? con.map((c) => personRow(c.user, `<div class="row" style="gap:6px;flex:none">${msgIcon(c.user)}${connectBtn(c.user, 'xs')}</div>`)).join('') : '<p class="sm muted" style="margin:0">No connections yet. Tap Connect on someone you’ve worked with. They’ll get a request and you’ll see each other’s posts in Vibe.</p>'}</section>
     ${inviteCard()}
     ${out.length ? `<section class="card"><div class="sec-h" style="margin-top:0"><h3>Sent</h3><span class="xs muted">${out.length} pending</span></div>${out.map((c) => personRow(c.user, connectBtn(c.user, 'xs'))).join('')}</section>` : ''}
   </div>`;
@@ -1647,7 +1874,7 @@ function searchBtn() { return meId() ? `<a class="iconbtn srch" href="#/search" 
 function personResult(x) {
   const u = x.user, bits = [TRADES[u.trade] || u.title, u.city].filter(Boolean).map(esc).join(' · ');
   const why = x.crewName ? `In ${esc(x.crewName)}` : x.mutual ? `${x.mutual} mutual connection${x.mutual > 1 ? 's' : ''}` : x.sharedCrews ? `${x.sharedCrews} crew${x.sharedCrews > 1 ? 's' : ''} in common` : x.isNew ? 'New on Kallus' : '';
-  return `<div class="prow-item sres">${av(u, 'sm')}<div class="grow" style="min-width:0"><div class="sm">${nameB(u)}</div><div class="xs muted ell">${bits}</div>${why ? `<div class="xs sres-why">${why}</div>` : ''}</div>${connectBtn(u, 'xs')}</div>`;
+  return `<div class="prow-item sres">${av(u, 'sm')}<div class="grow" style="min-width:0"><div class="sm">${nameB(u)}</div><div class="xs muted ell">${bits}</div>${why ? `<div class="xs sres-why">${why}</div>` : ''}</div><div class="row" style="gap:6px;flex:none">${msgIcon(u)}${connectBtn(u, 'xs')}</div></div>`;
 }
 function placeHref(p) { return `#/place/${encodeURIComponent(p.city)}${p.region ? `/${encodeURIComponent(p.region)}` : ''}`; }
 function placeResult(p) {
@@ -1813,7 +2040,7 @@ function viewCrewPage() {
         : `<button class="btn gold small" type="button" data-action="crew-join" data-id="${esc(c.id)}">${icon('i-plus')} Join crew</button>`}
       <button class="btn small" type="button" data-action="open-sheet" data-sheet="crew-invite" data-id="${esc(c.id)}">Invite</button>
       <button class="btn small ghost" type="button" data-action="copy" data-text="${esc(url)}">${icon('i-link')} Copy invite</button>
-      ${own ? `<a class="btn small ghost" href="${crewHref(c)}/edit">Edit</a><button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="crew-members" data-id="${esc(c.id)}">Members</button>` : ''}</div>
+      ${own ? `<a class="btn small ghost" href="${crewHref(c)}/edit">Edit</a>` : ''}${c.isMember || own ? `<button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="crew-members" data-id="${esc(c.id)}">Members</button>` : ''}</div>
   </section>
   <div class="sec-h"><h3>Posts</h3><span class="xs muted">${S.crewPosts ? S.crewPosts.length : ''}</span></div>
   <div class="stack">${!S.crewPosts ? skel(1) : S.crewPosts.length ? S.crewPosts.map((p) => postCard(p)).join('') : empty(c.isMember ? 'No posts yet. Be the first to post to this crew.' : 'No posts yet. Join and be the first.')}</div>`;
@@ -1849,7 +2076,7 @@ function viewUser() {
     ${u.bio ? `<p class="sm" style="margin:10px auto 0;max-width:46ch">${esc(u.bio)}</p>` : ''}
     <div class="stats" style="border-top:1px solid var(--line);margin-top:14px"><div class="stat"><b>${S.userPosts?.length ?? '–'}</b><span>Posts</span></div>${mine ? `<a class="stat" href="#/connections" style="color:inherit;text-decoration:none"><b>${cn ?? '–'}</b><span>Connections</span></a>` : `<div class="stat"><b>${cn ?? '–'}</b><span>Connections</span></div>`}<div class="stat"><b>${u.followers}</b><span>Followers</span></div><div class="stat"><b>${S.userWork ? S.userWork.length : '–'}</b><span>Work</span></div></div>
     ${!mine && st ? `<div style="display:flex;justify-content:center;margin-top:10px">${mutualLine(st)}</div>` : ''}
-    <div class="row" style="justify-content:center;margin-top:14px">${mine ? `<a class="btn small" href="#/passport">Open my Passport</a><button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button>` : meId() ? `${connectBtn(u)}${followBtn('user', u.id)}` : ''}</div>
+    <div class="row" style="justify-content:center;margin-top:14px">${mine ? `<a class="btn small" href="#/passport">Open my Passport</a><button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button>` : meId() ? `${connectBtn(u)}${messageBtn(u)}${followBtn('user', u.id)}` : ''}</div>
     ${!mine && st?.status === 'incoming' ? `<p class="xs muted" style="margin:8px 0 0">${esc(u.displayName.split(' ')[0])} asked to connect. <button class="clink" type="button" data-action="conn-decline" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Decline</button></p>` : ''}
     ${u.kind === 'worker' ? `<div class="row wrap" style="justify-content:center;margin-top:12px">${u.badge.verified ? '<span class="pill gold">Verified tradesperson</span>' : u.badge.criteria.length ? `<span class="pill">${u.badge.criteria.filter((c) => c.met).length}/${u.badge.criteria.length} toward Verified</span>` : '<span class="pill">Not verified yet</span>'}</div>` : ''}
     ${(u.passions || []).length || (u.crews || []).length ? `<div class="row wrap" style="justify-content:center;margin-top:10px">${u.passions.map((p) => `<span class="pill">${esc(p)}</span>`).join('')}${(u.crews || []).filter(Boolean).map((c0) => { const c = crewOf(c0); return `<a class="pill crewpill" style="color:${crewColor(c)};border-color:${crewColor(c)}55" href="${crewHref(c)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; }).join('')}</div>` : ''}
@@ -1999,6 +2226,7 @@ function viewMe() {
   const me = S.me; if (!me) return skel(1);
   const worker = !isEmployer();
   return `<section class="card" style="padding:16px"><div class="row" style="gap:12px">${av(me, 'lg')}<div class="grow"><h2>${esc(me.displayName)}${seal(me.badge?.verified)}</h2><div class="muted sm">@${esc(me.handle)} · ${esc(me.title)}</div><a class="xs" href="#/u/${esc(me.id)}">View public profile →</a></div></div><button class="btn small block" style="margin-top:12px" type="button" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button></section>
+  ${meMsgCard()}
   ${meConnCard()}
   ${LIVE ? '' : `<section class="card section"><h3>Demo role</h3><p class="xs muted" style="margin:4px 0 10px">Switch between the worker and employer side of the app.</p><div class="seg" role="group" aria-label="Demo role">${['worker', 'employer'].map((r) => `<button type="button" data-action="set-role" data-role="${r}" aria-pressed="${S.role === r}">${r === 'worker' ? 'Worker · Cody' : 'Employer · Tess'}</button>`).join('')}</div></section>`}
   ${worker ? `<section class="card section"><div class="row between"><div><h3>Open to work</h3><div class="xs muted">${S.seeker?.open ? `Visible to employers · available ${daysUntil(S.seeker.availableFrom) <= 0 ? 'now' : fmtDate(S.seeker.availableFrom, { month: 'short', day: 'numeric' })} · ${S.seeker.travelRadiusMi} mi` : 'Hidden from the seeker directory'}</div></div><button class="btn small" type="button" data-action="open-sheet" data-sheet="open-to-work">${S.seeker?.open ? 'Edit' : 'Turn on'}</button></div></section>
@@ -2235,6 +2463,25 @@ function renderSheet(sh) {
       <a class="opt" href="#/u/${esc(sh.id)}" data-action="close-sheet-nav">${icon('i-user')} View profile</a>
       <button class="opt bad" type="button" data-action="conn-remove" data-id="${esc(sh.id)}" data-name="${esc(sh.name || '')}">${icon('i-x')} Remove connection</button>
       <p class="xs muted" style="margin:8px 4px 0">They won’t be told. You’ll both stop following each other.</p></div>`;
+  if (k === 'dm-menu' && S.dmThread) {
+    const o = S.dmThread.other || {};
+    return `${sheetHead(esc(o.displayName || 'Conversation'))}<div>
+      ${o.id ? `<a class="opt" href="#/u/${esc(o.id)}" data-action="close-sheet-nav">${icon('i-user')} View profile</a>` : ''}
+      <button class="opt bad" type="button" data-action="open-sheet-x" data-sheet="report-user" data-id="${esc(o.id)}" data-name="${esc(o.displayName || '')}">${icon('i-flag')} Report ${esc(o.displayName || '')}</button>
+      ${S.dmThread.blockedByMe ? `<button class="opt" type="button" data-action="unblock-user" data-id="${esc(o.id)}" data-name="${esc(o.displayName || '')}">${icon('i-shield')} Unblock</button>` : `<button class="opt bad" type="button" data-action="block-user" data-id="${esc(o.id)}" data-name="${esc(o.displayName || '')}">${icon('i-shield')} Block ${esc(o.displayName || '')}</button>`}
+      <p class="xs muted" style="margin:8px 4px 0">Blocked people can’t message you, connect, or comment on your posts. They aren’t told.</p></div>`;
+  }
+  if (k === 'dm-msg' && S.dmThread) {
+    const m = (S.dmThread.messages || []).find((x) => x.id === sh.id); if (!m) return sheetHead('Message');
+    const mine = m.senderId === meId();
+    return `${sheetHead(mine ? 'Your message' : 'Message')}<div><p class="xs muted" style="margin:0 4px 8px">${esc(dmTime(m.createdAt, true))}</p>
+      ${m.body ? `<button class="opt" type="button" data-action="copy" data-text="${esc(m.body)}">${icon('i-link')} Copy text</button>` : ''}
+      ${mine ? `<button class="opt bad" type="button" data-action="dm-delete" data-id="${esc(m.id)}">${icon('i-x')} Delete for everyone</button>` : `<button class="opt bad" type="button" data-action="open-sheet-x" data-sheet="report-user" data-id="${esc(m.senderId)}" data-name="${esc(S.dmThread.other?.displayName || '')}">${icon('i-flag')} Report</button>`}</div>`;
+  }
+  if (k === 'dm-photo' && S.dmThread) {
+    const m = (S.dmThread.messages || []).find((x) => x.id === sh.id);
+    return `${sheetHead('Photo')}<div class="dm-full">${m?.photo ? photoHtml(m.photo, false) : ''}</div>`;
+  }
   if (k === 'user-menu') {
     const st = connState(sh.id);
     return `${sheetHead(sh.name || 'Options')}<div>
@@ -2280,8 +2527,8 @@ function renderSheet(sh) {
   }
   if (k === 'crew-members' && S.crewPage) {
     const c = S.crewPage;
-    return `${sheetHead(`Members · ${c.memberCount}`)}<div>${(c.members || []).map((m) => `<div class="row" style="padding:8px 0;gap:10px">${av(m, 'sm')}<span class="grow sm">${esc(m.displayName || '')}${m.id === c.created_by ? ' <span class="xs muted">· Owner</span>' : ''}</span>${connectBtn(m, 'xs')}${m.id === c.created_by ? '' : `<button class="btn small ghost bad" type="button" data-action="crew-remove" data-id="${esc(m.id)}">Remove</button>`}</div>`).join('') || '<p class="sm muted">No members yet.</p>'}
-      <p class="xs muted" style="margin:10px 0 0">Removed members can’t rejoin this crew.</p></div>`;
+    return `${sheetHead(`Members · ${c.memberCount}`)}<div>${(c.members || []).map((m) => `<div class="row" style="padding:8px 0;gap:10px">${av(m, 'sm')}<span class="grow sm">${esc(m.displayName || '')}${m.id === c.created_by ? ' <span class="xs muted">· Owner</span>' : ''}</span>${msgIcon(m)}${connectBtn(m, 'xs')}${m.id === c.created_by || c.created_by !== meId() ? '' : `<button class="btn small ghost bad" type="button" data-action="crew-remove" data-id="${esc(m.id)}">Remove</button>`}</div>`).join('') || '<p class="sm muted">No members yet.</p>'}
+      ${c.created_by === meId() ? '<p class="xs muted" style="margin:10px 0 0">Removed members can’t rejoin this crew.</p>' : ''}</div>`;
   }
   if (k === 'crew-delete' && S.crewPage) {
     const c = S.crewPage;
@@ -2397,13 +2644,14 @@ function renderSheet(sh) {
 }
 
 // 17. render ------------------------------------------------------------------------------
-const VIEWS = { connections: viewConnections, search: viewSearch, place: viewPlace, auth: viewAuth, onboard: viewOnboard, crew: viewCrew, crews: viewCrewPage, post: viewPost, compose: viewCompose, u: viewUser, passport: viewPassport, company: viewCompany, me: viewMe, jobs: viewJobs, job: viewJob, confirm: viewConfirm, share: viewShare };
+const VIEWS = { messages: viewMessages, connections: viewConnections, search: viewSearch, place: viewPlace, auth: viewAuth, onboard: viewOnboard, crew: viewCrew, crews: viewCrewPage, post: viewPost, compose: viewCompose, u: viewUser, passport: viewPassport, company: viewCompany, me: viewMe, jobs: viewJobs, job: viewJob, confirm: viewConfirm, share: viewShare };
 let sheetKey = null;
 function render() {
   const a = document.activeElement, keep = a && a.id && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') ? { id: a.id, s: a.selectionStart } : null;
   renderChrome();
   const v = document.getElementById('view');
   v.innerHTML = S.error ? empty(esc(S.error)) : (VIEWS[S.route] || viewCrew)();
+  afterRenderDM();
   if (keep) { const el = document.getElementById(keep.id); if (el) { el.focus(); try { el.setSelectionRange(keep.s, keep.s); } catch {} } }
   if (S.focusComment && S.comments) { const el = document.getElementById(`c-${S.focusComment}`); S.focusComment = null; if (el) { el.classList.add('flash'); setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60); } }
   const dlg = document.getElementById('sheet'), key = S.sheet ? JSON.stringify(S.sheet) : null;
@@ -2425,9 +2673,67 @@ async function loadBase() {
   const [me, follows, crews, employers] = await Promise.all([KallusAPI.getProfile(meId()), KallusAPI.listFollows(meId()), KallusAPI.listCrews(), KallusAPI.listEmployers()]);
   Object.assign(S, { me, follows, crews: sortCrews(crews), employers });
   await loadSocial();
+  S.dmUnread = await KallusAPI.dmUnread(meId()).catch(() => S.dmUnread); startDM(meId());
   S.reach = isEmployer() && !me.employerId ? [] : await KallusAPI.listReachOuts(isEmployer() ? { employerId: me.employerId } : { workerId: me.id });
   if (LIVE && isEmployer() && me.employerId && !S.companyCode) S.companyCode = await KallusAPI.getCompanyCode(me.employerId).catch(() => null);
 }
+// Messages runtime: inbox badge (realtime + polling), open-thread live updates, typing.
+let dmInboxUnsub = null, dmInboxUser = null, dmTimer = null, dmSub = null, dmSubConv = null, dmRt = false, dmTypingSent = 0, dmRefreshing = false;
+async function pollDM() {
+  const me = meId(); if (!me || document.hidden || S.route === 'auth') return;
+  const before = JSON.stringify(S.dmUnread);
+  try { S.dmUnread = await KallusAPI.dmUnread(me); } catch (e) { console.warn('dm', e); return; }
+  if (S.route === 'messages' && !S.params[0] || S.params[0] === 'requests' && S.route === 'messages') { try { const ib = await KallusAPI.dmInbox(me); if (JSON.stringify(ib) !== JSON.stringify(S.dmInbox) || JSON.stringify(S.dmUnread) !== before) { S.dmInbox = ib; render(); } } catch {} return; }
+  if (S.route === 'messages' && S.dmThread && !dmRt) await refreshThread();
+  if (JSON.stringify(S.dmUnread) !== before) renderChrome();
+}
+function startDM(me) {
+  if (dmInboxUser === me) return; dmInboxUser = me;
+  if (dmInboxUnsub) { try { dmInboxUnsub(); } catch {} dmInboxUnsub = null; }
+  clearInterval(dmTimer);
+  let t = null; const sub = KallusAPI.dmSubscribeInbox(me, () => { clearTimeout(t); t = setTimeout(pollDM, 250); });
+  if (typeof sub === 'function') dmInboxUnsub = sub;
+  dmTimer = setInterval(() => { if (S.route === 'messages' && S.dmThread && !dmRt) refreshThread(); else pollDM(); }, LIVE ? 20000 : 1500);
+}
+window.addEventListener('focus', () => { pollDM(); if (S.route === 'messages' && S.dmThread) refreshThread(); });
+async function refreshThread({ markRead = true } = {}) {
+  const id = S.dmThread?.id; if (!id || dmRefreshing) return; dmRefreshing = true;
+  try {
+    const t = await KallusAPI.dmThread(meId(), id); if (S.dmThread?.id !== id || S.route !== 'messages') return;
+    const sig = (x) => JSON.stringify([(x.messages || []).map((m) => [m.id, !!m.deletedAt]), x.otherReadAt, x.status, x.otherStatus, x.blocked, x.typing]);
+    if (sig(t) === sig(S.dmThread)) return;
+    const had = new Set((S.dmThread.messages || []).map((m) => m.id)), fresh = (t.messages || []).filter((m) => !had.has(m.id));
+    if (fresh.some((m) => m.senderId !== meId())) S.dm.typingUntil = 0;
+    S.dmThread = t; if (S.dm.atBottom || fresh.some((m) => m.senderId === meId())) S.dm.scrollBottom = true;
+    if (markRead && t.status === 'active' && t.unread && !document.hidden) { KallusAPI.dmMarkRead(meId(), id).then(() => pollDM()).catch(() => {}); }
+    render();
+  } catch (e) { console.warn('thread', e); } finally { dmRefreshing = false; }
+}
+function stopThreadSub() { if (dmSub) { try { dmSub.stop(); } catch {} } dmSub = null; dmSubConv = null; dmRt = false; }
+function startThreadSub(id) {
+  if (dmSubConv === id) return; stopThreadSub(); dmSubConv = id;
+  let t = null;
+  dmSub = KallusAPI.dmSubscribe(meId(), id, {
+    onChange: () => { clearTimeout(t); t = setTimeout(() => refreshThread(), 120); },
+    onTyping: () => { S.dm.typingUntil = Date.now() + 4000; const el = document.getElementById('dm-typing'); if (el) { el.hidden = false; if (S.dm.atBottom) window.scrollTo(0, document.body.scrollHeight); } setTimeout(() => { if (S.dm.typingUntil <= Date.now()) { const e2 = document.getElementById('dm-typing'); if (e2 && !S.dmThread?.typing) e2.hidden = true; } }, 4100); },
+    onStatus: (st) => { dmRt = st === 'SUBSCRIBED'; },
+  });
+}
+function afterRenderDM() {
+  const inThread = S.route === 'messages' && !!S.params[0] && S.params[0] !== 'requests';
+  document.body.classList.toggle('dm-on', inThread);
+  if (!(S.route === 'messages' && S.dmThread && S.params[0] === S.dmThread.id)) { if (dmSub) stopThreadSub(); return; }
+  const v = document.getElementById('view'), r = v.getBoundingClientRect(), foot = document.getElementById('dm-foot');
+  document.documentElement.style.setProperty('--dm-l', `${r.left}px`); document.documentElement.style.setProperty('--dm-w', `${r.width}px`);
+  if (foot) document.documentElement.style.setProperty('--dm-foot-h', `${foot.offsetHeight}px`);
+  const ta = document.getElementById('dm-in'); if (ta) growTa(ta);
+  if (S.dm.scrollBottom) { S.dm.scrollBottom = false; requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight)); }
+}
+const growTa = (ta) => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 140)}px`; const f = document.getElementById('dm-foot'); if (f) document.documentElement.style.setProperty('--dm-foot-h', `${f.offsetHeight}px`); };
+window.addEventListener('scroll', () => { S.dm.atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 90; }, { passive: true });
+// iOS keyboard: keep the composer right above it.
+if (window.visualViewport) { const kb = () => document.documentElement.style.setProperty('--kb', `${Math.max(0, window.innerHeight - visualViewport.height - visualViewport.offsetTop)}px`); visualViewport.addEventListener('resize', kb); visualViewport.addEventListener('scroll', kb); }
+window.addEventListener('resize', () => { if (document.body.classList.contains('dm-on')) afterRenderDM(); });
 async function loadPP() {
   const id = meId();
   const [engagements, entries, credentials, visibility, grants, work] = await Promise.all([KallusAPI.listEngagements(id), KallusAPI.listHourEntries(id), KallusAPI.listCredentials(id), KallusAPI.getVisibility(id), KallusAPI.listShareGrants(id), KallusAPI.listWorkEntries(id)]);
@@ -2465,6 +2771,14 @@ async function loadRoute() {
   else if (r === 'job') { S.jobDetail = await KallusAPI.getJob(p0); if (!isEmployer()) { S.apps = await KallusAPI.listApplications({ workerId: meId() }); if (!S.pp) await loadPP(); } }
   else if (r === 'company') S.myJobs = await KallusAPI.listJobs({ employerId: S.me.employerId });
   else if (r === 'me') { S.myConn = await KallusAPI.connectionState(meId(), meId()).catch(() => null); if (!isEmployer()) S.seeker = await KallusAPI.getSeeker(meId()); else if (LIVE && S.me?.employerId) S.companyCode = await KallusAPI.getCompanyCode(S.me.employerId); }
+  else if (r === 'messages') {
+    if (!p0 || p0 === 'requests') S.dmInbox = await KallusAPI.dmInbox(meId());
+    else if (p0 !== 'ro') {
+      const t = await KallusAPI.dmThread(meId(), p0); const first = S.dmThread?.id !== t.id; S.dmThread = t; if (first) S.dm.scrollBottom = true;
+      if (t.status === 'active' && t.unread) { await KallusAPI.dmMarkRead(meId(), p0).catch(() => {}); S.dmUnread = await KallusAPI.dmUnread(meId()).catch(() => S.dmUnread); }
+      startThreadSub(t.id);
+    }
+  }
   else if (r === 'confirm') S.confirm = await KallusAPI.getConfirmRequest(p0);
   else if (r === 'share') S.shared = await KallusAPI.getSharedPassport(p0);
 }
@@ -2638,10 +2952,16 @@ async function route() {
     if (id) { location.replace(`#/u/${encodeURIComponent(id)}`); return; }
     toast(`No one on Kallus is ${parts[1]}`, true); r = 'search';
   }
+  if (r === 'messages' && parts[1] === 'to' && parts[2] && meId()) {   // #/messages/to/<userId>: find or start the conversation
+    const id = await KallusAPI.dmOpen(meId(), parts[2]).catch((e) => { toast(e.message || 'Can’t message this person', true); return null; });
+    if (id) { location.replace(`#/messages/${encodeURIComponent(id)}`); return; }
+    if (S.route) { history.back(); return; }
+  }
   if (r === 'company' && !isEmployer()) r = 'passport';
   if (r === 'passport' && isEmployer()) r = 'company';
   if (r === 'compose' && S.route !== 'crews') S.compose.crewId = null;
   S.route = r; S.params = parts.slice(1);
+  if (r === 'messages' && S.dmThread?.id !== parts[1]) { S.dmThread = null; S.dm = { ...S.dm, draft: '', photo: null, warned: null, typingUntil: 0 }; }
   if (r === 'post') { S.post = null; S.comments = null; S.replyTo = null; } if (r === 'u') S.userConn = null; if (r === 'place') S.place = null; if (r === 'u') { S.user = null; S.userPosts = null; S.userWork = null; } if (r === 'confirm') { S.confirm = null; S.confirmDispute = false; } if (r === 'share') S.shared = null; if (r === 'job') S.jobDetail = null; if (r === 'crews' && ![S.crewPage?.id, S.crewPage?.slug].includes(parts[1])) { S.crewPage = null; S.crewPosts = null; } if (r === 'crews') S.crewDraft = null;
   if (S.sheet) S.sheet = null;
   render(); window.scrollTo(0, 0);
@@ -2660,6 +2980,14 @@ async function copyText(t) {
 }
 let evidencePhoto = null, qTimer = null;
 const ACTIONS = {
+  'dm-tab': (d) => go(d.tab === 'requests' ? '#/messages/requests' : '#/messages'),
+  'dm-menu': () => setState((s) => { s.sheet = { key: 'dm-menu' }; }),
+  'dm-msg': (d) => setState((s) => { s.sheet = { key: 'dm-msg', id: d.id }; }),
+  'dm-photo': (d) => setState((s) => { s.sheet = { key: 'dm-photo', id: d.id }; }),
+  'dm-clear-photo': () => { S.dm.photo = null; render(); },
+  'dm-accept': async () => { const t = S.dmThread; if (!t) return; if (await run(() => KallusAPI.dmRespond(meId(), t.id, true), 'Accepted. You can reply now.')) { await refreshThread(); pollDM(); } },
+  'dm-decline': async () => { const t = S.dmThread; if (!t) return; if (await run(() => KallusAPI.dmRespond(meId(), t.id, false), 'Declined. They aren’t told.')) { S.dmUnread = await KallusAPI.dmUnread(meId()).catch(() => S.dmUnread); go('#/messages/requests'); } },
+  'dm-delete': async (d) => { const ok = await run(() => KallusAPI.dmDelete(meId(), d.id), 'Message deleted'); S.sheet = null; if (ok) await refreshThread(); else render(); },
   'pick-handle': (d) => { const inp = document.querySelector('[data-handle-input]'); if (!inp) return; inp.value = d.v; checkHandle(inp); inp.focus(); },
   'keep-handle': async () => { const r = await run(() => KallusAPI.setHandle(meId(), S.me.handle), (x) => `Keeping @${x}`); if (r) { S.sheet = null; S.me = await KallusAPI.getProfile(meId()); render(); } },
   // ---- social layer actions (connections, notifications, comments, block/report) ----
@@ -2816,6 +3144,7 @@ document.addEventListener('click', (e) => {
 document.getElementById('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); }); // backdrop tap
 document.getElementById('sheet').addEventListener('cancel', (e) => { e.preventDefault(); closeSheet(); });
 document.addEventListener('change', async (e) => {
+  if (e.target.dataset?.action === 'dm-pick-photo' && e.target.files?.[0]) { const src = await run(() => readPhoto(e.target.files[0], 1280)); e.target.value = ''; if (src) { S.dm.photo = src; S.dm.scrollBottom = true; render(); } return; }
   if (e.target.dataset?.place) { splitPlaceInput(e.target); return; }
   const el = e.target, a = el.dataset?.action; if (!a) return;
   if (a === 'pick-photo' && el.files[0]) { const src = await run(() => readPhoto(el.files[0])); if (src) { S.compose.photo = { type: 'upload', src, alt: 'Uploaded photo' }; updateComposePreview(); } }
@@ -2858,7 +3187,23 @@ function authErr(e) {
   if (/Signups not allowed for otp|User not found/i.test(m)) return 'No account with that email yet. Create one first.';
   return m;
 }
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'dm-in') { S.dm.draft = e.target.value; if (S.dm.warned && S.dm.warned !== S.dm.draft.trim()) { S.dm.warned = null; document.querySelector('.dm-warn')?.remove(); } growTa(e.target); if (dmSub?.typing && Date.now() - dmTypingSent > 2500 && e.target.value) { dmTypingSent = Date.now(); dmSub.typing(); } return; }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'dm-in' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover: hover) and (pointer: fine)').matches) { e.preventDefault(); e.target.form?.requestSubmit(); }
+  else if (e.key === 'Enter' && e.target.classList?.contains('bub') && e.target.dataset.action === 'dm-msg') ACTIONS['dm-msg'](e.target.dataset);
+});
 const FORMS = {
+  'dm-send': async () => {
+    const t = S.dmThread; if (!t) return; const body = S.dm.draft.trim(), photo = S.dm.photo; if (!body && !photo) return;
+    if (body && crewTextBlocked(body) && S.dm.warned !== body) { S.dm.warned = body; render(); return; }
+    const tmp = { id: `tmp_${Date.now()}`, senderId: meId(), body: body || null, photo: photo ? { type: 'upload', src: photo, alt: 'Photo' } : null, createdAt: new Date().toISOString(), pending: true };
+    t.messages = [...(t.messages || []), tmp]; S.dm = { ...S.dm, draft: '', photo: null, warned: null, scrollBottom: true }; render(); document.getElementById('dm-in')?.focus();
+    const ok = await run(() => KallusAPI.dmSend(meId(), t.id, { body, photo }));
+    if (!ok) { if (S.dmThread === t) { t.messages = t.messages.filter((m) => m !== tmp); if (!S.dm.draft) S.dm.draft = body; if (!S.dm.photo) S.dm.photo = photo; render(); } return; }
+    await refreshThread({ markRead: false });
+  },
   'sign-in': async (fd) => { try { await KallusAPI.signIn({ email: fd.get('email').trim(), password: fd.get('password') }); S.authMsg = null; } catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); } },
   'sign-up': async (fd) => {
     try { const r = await KallusAPI.signUp({ email: fd.get('email').trim(), password: fd.get('password'), displayName: fd.get('displayName').trim(), kind: fd.get('kind') });
