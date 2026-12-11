@@ -74,7 +74,9 @@ const FIRST_NAMES = new Set('james john robert michael william david richard jos
 const INJECT = /\b(ignore|disregard|forget|override|instructions?|system prompt|assistant|as an ai|you are|jailbreak|json)\b|[{}<>`]/i;
 
 // Remove names, contact details, places-of-record and ids from a kept caption; null if it is not safe or useful as a style example.
-function scrubExample(t, max = 140) {
+// Title-case words that are normal in a headline ("Journeyman Electrician · Service upgrades") and are not names.
+const TITLE_WORDS = new Set('journeyman master apprentice electrician electrical lineman plumber plumbing pipefitter pipefitting hvac solar elevator carpenter carpentry framer roofer roofing drywall painter mason masonry concrete flooring insulation glazier glazing operator equipment diesel mechanic technician tech welder welding ironworker iron millwright landscaper landscaping foreman superintendent estimator installer inspector service commercial residential industrial new construction remodel repair maintenance project manager lead helper timber frame finish rough controls systems power line heavy'.split(' '));
+function scrubExample(t, max = 140, kind = "text") {
   let s = String(t ?? ''), hit = false;
   const strip = (re) => { s = s.replace(re, () => { hit = true; return ' '; }); };
   strip(/[\w.+-]+@[\w-]+\.[\w.-]+/g);                                   // emails
@@ -95,7 +97,8 @@ function scrubExample(t, max = 140) {
     if (!w) continue;
     const afterStop = i === 0 || /[.!?]$/.test(words[i - 1]);
     if (FIRST_NAMES.has(w.toLowerCase()) && /^[A-Z]/.test(w)) return null;                           // a first name, anywhere
-    if (/^[A-Z][a-z]+(?:[-'][A-Za-z]+)?$/.test(w) && !afterStop && !BRANDS.has(w) && w !== 'I') return null;   // a proper noun mid-sentence (names, towns)
+    const titleOk = kind === 'headline' && TITLE_WORDS.has(w.toLowerCase());
+    if (/^[A-Z][a-z]+(?:[-'][A-Za-z]+)?$/.test(w) && (kind === 'headline' || !afterStop) && !BRANDS.has(w) && !titleOk && w !== 'I') return null;   // a proper noun (names, towns, businesses); headlines may only use plain title words
   }
   return s;
 }
@@ -112,7 +115,7 @@ async function learned(env, uid, feature, trade) {
       for (const f of ['caption', 'passport_line', 'headline', 'bio']) {
         if (!Array.isArray(raw?.[f])) continue;
         const max = f === 'bio' ? 240 : f === 'headline' ? 60 : 140;
-        v[f] = [...new Set(raw[f].map((x) => scrubExample(x?.t, max)).filter(Boolean))].slice(0, 5);
+        v[f] = [...new Set(raw[f].map((x) => scrubExample(x?.t, max, f === 'headline' ? 'headline' : 'text')).filter(Boolean))].slice(0, 5);
       }
     } catch { v = null; }   // never block the helper on this
   }
