@@ -827,3 +827,6 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .uc-h{display:flex;align-items:center;gap:10px;margin:4px 2px 12px}.uc-h h2{margin:0;font-size:18px}
 .uc-priv{display:flex;gap:12px;align-items:flex-start;padding:16px 14px}.uc-priv>svg{width:22px;height:22px;flex:none;color:var(--mute)}
 .priv-row{gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+
+/* everyone: small Employer tag next to an employer's name (migration 023) */
+.ev-n{display:flex;align-items:center;gap:6px;min-width:0}.ev-n .ell{min-width:0}.ev-emp{flex:none}

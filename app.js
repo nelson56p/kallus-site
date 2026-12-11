@@ -952,7 +952,7 @@ class MockAdapter {
   peopleNearMe(me, limit = 8) { return this.peopleYouMayKnow(me, limit); }
   betaStatus() { return this._io(() => ({ beta: true, realWorkers: this.db.profiles.filter((x) => x.kind === 'worker').length, threshold: 500 })); }
   everyoneOnKallus(me, limit = 200) { return this._io(() => { const p = this._p(me); if (!p) return []; const blk = this._blk(me);
-    return this.db.profiles.filter((x) => x.id !== me && x.kind === 'worker' && !blk.has(x.id)).map((x) => ({ user: this._lite(x.id), sameTown: !!x.city && x.city === p.city, near: false, sameTrade: !!x.trade && x.trade === p.trade, joinedAt: x.createdAt || null }))
+    return this.db.profiles.filter((x) => x.id !== me && ['worker', 'employer'].includes(x.kind) && !blk.has(x.id)).map((x) => ({ user: this._lite(x.id), sameTown: !!x.city && x.city === p.city, near: false, sameTrade: !!x.trade && x.trade === p.trade, joinedAt: x.createdAt || null }))
       .sort((a, b) => (b.sameTown - a.sameTown) || (b.sameTrade - a.sameTrade)).slice(0, limit); }); }
   getNewMemberAlerts() { try { return localStorage.getItem('kallus.demo.nmAlerts') !== '0'; } catch { return true; } }
   setNewMemberAlerts(me, on) { try { localStorage.setItem('kallus.demo.nmAlerts', on ? '1' : '0'); } catch {} return !!on; }
@@ -4254,6 +4254,7 @@ Object.assign(ACTIONS, {
 });
 
 // beta everyone (v36) ------------------------------------------------------------------------------------------------------
+// Employers are listed too, with an 'Employer' tag (migration 023).
 // Server side: migration 019 (private.beta_mode + threshold in private.app_settings 'beta_mode_threshold', beta_status(),
 // everyone_on_kallus(), beta-aware announce_new_member() and people_near_me()).
 async function loadBeta() {
@@ -4268,7 +4269,7 @@ function viewEveryone() {
   const L = S.everyone;
   if (!L) return skel(3);
   const row = (x) => { const u = x.user, why = x.sameTown ? 'Same town' : x.near ? 'Within 50 miles' : x.sameTrade ? 'Same trade' : '';
-    return `<div class="prow-item ev-row">${av(u, 'sm')}<a class="grow ev-l" href="#/u/${esc(u.id)}"><div class="sm name">${esc(u.displayName)}</div><div class="xs muted ell">${esc([TRADES[u.trade] || u.title, nmPlace(u)].filter(Boolean).join(' · ')) || 'Member'}</div>${why ? `<div class="xs sres-why">${why}</div>` : ''}</a><div class="ev-a">${connectBtn(u, 'xs')}${messageBtn(u)}</div></div>`; };
+    return `<div class="prow-item ev-row">${av(u, 'sm')}<a class="grow ev-l" href="#/u/${esc(u.id)}"><div class="sm name ev-n"><span class="ell">${esc(u.displayName)}</span>${u.kind === 'employer' ? '<span class="pill emp tiny ev-emp">Employer</span>' : ''}</div><div class="xs muted ell">${esc([TRADES[u.trade] || u.title, nmPlace(u)].filter(Boolean).join(' · ')) || 'Member'}</div>${why ? `<div class="xs sres-why">${why}</div>` : ''}</a><div class="ev-a">${connectBtn(u, 'xs')}${messageBtn(u)}</div></div>`; };
   return `<div class="ev"><p class="sm muted ev-sub">${L.length ? `${L.length} ${L.length === 1 ? 'member' : 'members'}${S.beta ? ' · everyone on Kallus can see each other while we’re small' : ''}` : ''}</p>
     ${L.length ? `<div class="card nyl ev-list">${L.map(row).join('')}</div>` : '<div class="empty">No other members yet.</div>'}</div>`;
 }
