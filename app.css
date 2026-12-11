@@ -899,3 +899,8 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .hp-n{flex:none;width:24px;height:24px;border-radius:50%;background:var(--gold-bg);color:var(--gold-t);font-size:13px;font-weight:700;display:grid;place-items:center}.hp-n svg{width:13px;height:13px}
 .hp-step.on .hp-n{background:var(--gold);color:#16120a}.hp-t{flex:1;min-width:0}
 .hp .a2hs-ill{margin:0 0 10px}
+
+/* Company sign-up coming soon */
+.role-card.soon{padding:12px;cursor:not-allowed;opacity:.55;border-style:dashed;background:transparent}
+.role-card.soon b{color:var(--mute)}
+.pill.tiny.soon-tag{margin-left:4px;vertical-align:1px}

@@ -3,7 +3,7 @@ const CACHE = 'kallus-live-v46';
 const TOKEN_PATH = /^\/(c|p|auth)(\/|$)/;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './app.js?v=0179371ed5', './app.css?v=3547edc2ea', './vendor/qrcode.mjs?v=e3793ea824', './places.mjs?v=65969f86e3'])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './app.js?v=856fc10857', './app.css?v=8dc6f1c3f4', './vendor/qrcode.mjs?v=e3793ea824', './places.mjs?v=65969f86e3'])).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));

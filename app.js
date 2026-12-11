@@ -1706,6 +1706,11 @@ const S = {
 };
 const meId = () => (LIVE ? S.session?.user?.id || null : ACCOUNTS[S.role]);
 const isEmployer = () => (LIVE ? S.me?.kind === 'employer' : S.role === 'employer');
+// Company sign-up switch: false = the Company (hiring only) option on Create account and onboarding shows greyed out
+// as "Coming soon", and new members are Tradespeople. Existing Company accounts (kind 'employer') are unaffected.
+// To reopen Company sign-up: set this to true AND set private.app_settings 'company_signup_enabled' to 'true' (migration 025).
+const COMPANY_SIGNUP_ENABLED = false;
+const companySoon = (kind) => !COMPANY_SIGNUP_ENABLED && kind !== 'employer';
 // Tradesperson (v45): work status + Hiring switch. kind 'worker' = Tradesperson, 'employer' = Company (hiring only).
 const WORK_STATUS = { self_employed: 'Self-employed', employed: 'Employed', open_to_work: 'Open to work', taking_jobs: 'Taking jobs' };
 const isHiring = () => !isEmployer() && !!S.me?.hiring && !!S.me?.employerId;
@@ -2740,8 +2745,9 @@ function viewAuth() {
     : `<form data-form="sign-up" class="stack section">
       <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">I’m joining as</legend><div class="g2">
         <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="worker" checked class="sr-only"><b style="color:var(--ink)">🛠 Tradesperson</b><div class="xs muted">Anyone who does the work: show it on Proof, build your Passport, get found</div></label>
-        <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="employer" class="sr-only"><b style="color:var(--ink)">🏢 Company</b><div class="xs muted">Hiring only. No Passport, just jobs and crew search</div></label></div></fieldset>
-      <p class="xs muted" style="margin:-4px 0 0">Employee, owner-operator or self-employed? Pick Tradesperson. You can turn on Hiring later and still post jobs.</p>
+        ${companySoon() ? `<div class="card role-card soon" aria-disabled="true"><input type="radio" name="kind" value="employer" disabled class="sr-only" tabindex="-1"><b>🏢 Company</b> <span class="pill tiny soon-tag">Coming soon</span><div class="xs muted">Hiring only. No Passport, just jobs and crew search</div></div>`
+        : `<label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="employer" class="sr-only"><b style="color:var(--ink)">🏢 Company</b><div class="xs muted">Hiring only. No Passport, just jobs and crew search</div></label>`}</div></fieldset>
+      <p class="xs muted" style="margin:-4px 0 0">${companySoon() ? 'Employee, owner-operator or self-employed? Everyone joins as a Tradesperson. If you hire, turn on Hiring later to post jobs.' : 'Employee, owner-operator or self-employed? Pick Tradesperson. You can turn on Hiring later and still post jobs.'}</p>
       <div class="field"><label for="su-name">Full name (real names only)</label><input id="su-name" name="displayName" class="input" autocomplete="name" required minlength="2" maxlength="80"></div>
       <div class="field"><label for="su-email">Email</label><input id="su-email" name="email" type="email" class="input" autocomplete="email" required></div>
       <div class="field"><label for="su-pw">Password (8+ characters)</label><input id="su-pw" name="password" type="password" class="input" autocomplete="new-password" required minlength="8"></div>
@@ -2759,7 +2765,9 @@ function viewOnboard() {
       <div class="card av-nudge"><div class="row" style="gap:12px">${avBox(me.displayName, me.color, me.avatarUrl, 'lg', true)}<div class="grow"><div class="sm" style="font-weight:700">Profile photo <span class="xs muted" style="font-weight:400">· optional</span></div><div class="xs muted" style="margin:2px 0 8px">Add a photo so crews and employers know who they’re working with.</div>${avPickBtn(me.avatarUrl ? 'Change photo' : 'Add photo')}</div></div></div>
       <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">Account type</legend><div class="g2">
         <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="worker" ${kind === 'worker' ? 'checked' : ''} class="sr-only" data-action="ob-kind"><b style="color:var(--ink)">🛠 Tradesperson</b></label>
-        <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="employer" ${kind === 'employer' ? 'checked' : ''} class="sr-only" data-action="ob-kind"><b style="color:var(--ink)">🏢 Company · hiring only</b></label></div></fieldset>
+        ${companySoon(kind) ? `<div class="card role-card soon" aria-disabled="true"><b>🏢 Company · hiring only</b> <span class="pill tiny soon-tag">Coming soon</span></div>`
+        : `<label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="employer" ${kind === 'employer' ? 'checked' : ''} class="sr-only" data-action="ob-kind"><b style="color:var(--ink)">🏢 Company · hiring only</b></label>`}</div></fieldset>
+      ${companySoon(kind) ? '<p class="xs muted" style="margin:-8px 0 0">If you hire, turn on Hiring later from your profile to post jobs.</p>' : ''}
       <div class="field"><label for="ob-n">Full name</label><input id="ob-n" name="displayName" class="input" value="${esc(me.displayName)}" required minlength="2" maxlength="80"></div>
       <div class="card handle-card">${handleField(me, 'ob-h', '<div class="xs muted" style="margin:-2px 0 6px">How people find and mention you. Pick one or make your own.</div>')}</div>
       <div class="ob-worker" ${kind === 'worker' ? '' : 'hidden'}><div class="field"><label for="ob-t">Trade</label><select id="ob-t" name="trade" class="input">${tradeOptions(me.trade, 'Pick your trade')}</select></div></div>
@@ -3631,12 +3639,13 @@ const FORMS = {
   },
   'sign-in': async (fd) => { try { await KallusAPI.signIn({ email: fd.get('email').trim(), password: fd.get('password') }); S.authMsg = null; } catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); } },
   'sign-up': async (fd) => {
-    try { const r = await KallusAPI.signUp({ email: fd.get('email').trim(), password: fd.get('password'), displayName: fd.get('displayName').trim(), kind: fd.get('kind') });
+    try { const r = await KallusAPI.signUp({ email: fd.get('email').trim(), password: fd.get('password'), displayName: fd.get('displayName').trim(), kind: COMPANY_SIGNUP_ENABLED && fd.get('kind') === 'employer' ? 'employer' : 'worker' });
       setState((s) => { s.authTab = 'signin'; s.authMsg = { text: r.needsConfirm ? `Almost there! We sent a confirmation link to ${fd.get('email').trim()}. Open it on this device to finish.` : 'Account created.' }; }); }
     catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); }
   },
   onboard: async (fd) => {
     const d = Object.fromEntries(fd);
+    if (companySoon(S.me?.kind)) d.kind = 'worker';
     const pl = resolvePlace(d, S.placeKnown); if (pl.error) return toast(pl.error, true); Object.assign(d, pl);
     if (d.kind === 'worker' && !d.trade) return toast('Pick your trade', true);
     if (d.kind === 'employer' && !S.me.employerId && (d.companyMode === 'join' ? !d.joinCode?.trim() : !d.companyName?.trim())) return toast(d.companyMode === 'join' ? 'Enter your company code' : 'Enter your company name', true);
