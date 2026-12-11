@@ -2243,7 +2243,9 @@ function syncCrewForm(form) {
 }
 function viewCrewPage() {
   if (S.params[0] === 'new') return viewCrewForm(null);
-  const c = S.crewPage; if (!c) return skel(2);
+  const c = S.crewPage;
+  if (!c && S.crewMiss && S.crewMiss === S.params[0]) return `<div class="empty crew-missing"><h3 style="margin:0 0 6px;color:var(--ink)">Crew not found</h3><p class="sm" style="margin:0 0 14px">It may have been deleted, or the link is wrong.</p><button class="btn small gold" type="button" data-action="back">Back</button></div>`;
+  if (!c) return skel(2);
   const own = !!(meId() && c.created_by === meId());
   if (S.params[1] === 'edit') return own ? viewCrewForm(c) : empty('Only the person who started this crew can edit it.');
   const url = crewInvite(c);
@@ -3019,9 +3021,16 @@ async function loadRoute() {
   if (r === 'crew') { const lim = S.feedLimit || 50; const [feed, pymk, nm] = await Promise.all([KallusAPI.listFeed(meId(), { tab: S.feedTab, category: S.feedCat, limit: lim }), PYMK_TABS.includes(S.feedTab) ? KallusAPI.peopleYouMayKnow(meId(), 12).catch(() => []) : Promise.resolve(S.pymk), ['everyone', 'nearby'].includes(S.feedTab) && !isEmployer() ? (loadBeta(), KallusAPI.newMembers(meId(), 10)).catch(() => S.newMembers || []) : Promise.resolve(S.newMembers)]); Object.assign(S, { feed, pymk, newMembers: nm }); S.feedHasMore = feed.length >= lim && lim < 100;
     if (S.nearAfter) { S.nearAfter = false; await loadBeta(); const nl = await KallusAPI.peopleNearMe(meId(), S.beta ? 40 : 8).catch(() => []); if (nl.length) { S.nearYou = nl; S.sheet = { key: 'near-you' }; } } }
   else if (r === 'crews' && p0 !== 'new') {
-    const crewPage = await KallusAPI.getCrew(p0, meId());
-    const crewPosts = S.params[1] === 'edit' ? [] : await KallusAPI.listCrewPosts(crewPage.id, meId());
-    Object.assign(S, { crewPage, crewPosts });
+    let crewPage, crewPosts;
+    try {
+      crewPage = await KallusAPI.getCrew(p0, meId());
+      crewPosts = S.params[1] === 'edit' ? [] : await KallusAPI.listCrewPosts(crewPage.id, meId());
+    } catch (e) {
+      // Missing/deleted crew (or a bad link): show "Crew not found" instead of an endless skeleton. Other errors keep the usual toast.
+      if (/crew not found/i.test(e?.message || '')) { Object.assign(S, { crewPage: null, crewPosts: null, crewMiss: p0 }); return; }
+      throw e;
+    }
+    Object.assign(S, { crewPage, crewPosts, crewMiss: null });
     if (S.pendingInvite && [crewPage.slug, crewPage.id].includes(S.pendingInvite)) { S.pendingInvite = null; S.sheet = { key: 'crew-invite', id: crewPage.id, fresh: true }; }
   }
   else if (r === 'post') { const [post, comments] = await Promise.all([KallusAPI.getPost(p0, meId()), KallusAPI.listComments({ postId: p0 }, meId())]); Object.assign(S, { post, comments }); if (S.params[1]) S.focusComment = S.params[1]; }
