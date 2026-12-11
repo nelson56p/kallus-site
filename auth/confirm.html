@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://vkqntqdywdkfgtxuqvez.supabase.co; base-uri 'self'; form-action 'self'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f3f1ec">
+<title>Confirming your email · Kallus</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+  html,body{margin:0;height:100%}
+  body{background:#f3f1ec;color:#1c1a16;font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}
+  main{max-width:380px;width:100%;background:#fff;border:1px solid #e0dcd3;border-radius:16px;padding:28px 24px;text-align:center}
+  h1{font-size:20px;margin:12px 0 8px}
+  p{margin:0 0 16px;color:#3f3a32}
+  img{width:56px;height:56px;border-radius:12px}
+  button.btn{border:0;font:inherit;cursor:pointer}
+  .btn{display:inline-block;background:#7a5f28;color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:12px}
+  .spin{width:22px;height:22px;border:3px solid #e0dcd3;border-top-color:#a8843f;border-radius:50%;margin:0 auto 12px;animation:s .8s linear infinite}
+  @keyframes s{to{transform:rotate(360deg)}}
+  [hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+  <img src="/icon-192.png" alt="Kallus" width="56" height="56">
+  <div id="ask" hidden><h1>Confirm your email</h1><p>Tap the button to finish creating your Kallus account.</p><button class="btn" id="go" type="button">Confirm and open Kallus</button></div>
+  <div id="busy" hidden><div class="spin" aria-hidden="true"></div><h1>Confirming your email…</h1><p>One moment. You'll be taken into Kallus automatically.</p></div>
+  <div id="bad" hidden><h1 id="badh">This link didn't work</h1><p id="badp">It may have expired or already been used. Open Kallus and sign in with your email and password. If your email still isn't confirmed, sign up again and we'll send a fresh link.</p><a class="btn" href="/">Open Kallus</a></div>
+</main>
+<noscript><p style="text-align:center">Kallus needs JavaScript to confirm your email.</p></noscript>
+<script type="module" src="/auth/confirm.js"></script>
+</body>
+</html>
