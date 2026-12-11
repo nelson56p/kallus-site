@@ -12,6 +12,7 @@ import qrcode from '/vendor/qrcode.mjs?v=e3793ea824';   // qrcode-generator 1.4.
 // Map them onto the hash router before anything else reads the URL.
 (() => {
   if (/^\/(proof|vibe)\/?$/.test(location.pathname)) { history.replaceState(null, '', `/${location.search}#/proof`); return; }   // kallus.app/proof (old: /vibe)
+  if (/^\/help\/?$/.test(location.pathname)) { history.replaceState(null, '', `/${location.search}#/help`); return; }   // kallus.app/help (public)
   if (/^\/admin\/?$/.test(location.pathname)) { history.replaceState(null, '', `/${location.search}#/admin`); return; }   // kallus.app/admin (admins only)
   const at = location.pathname.match(/^\/@([A-Za-z0-9._]{3,20})\/?$/);   // kallus.app/@username
   const m = at ? [null, 'u', '@' + at[1].toLowerCase()] : location.pathname.match(/^\/(c|p|post|crews|u)\/([^/]+)\/?$/);
@@ -1935,7 +1936,7 @@ function tabs() {
     isEmployer() ? { r: 'company', l: 'Company', i: 'i-briefcase-plus' } : { r: 'passport', l: 'Passport', i: 'i-passport' }, { r: 'me', l: 'Me', i: 'i-user' }];
 }
 function renderChrome() {
-  const bare = BARE.includes(S.route);
+  const bare = BARE.includes(S.route) || (S.route === 'help' && !meId());   // How Kallus works is public: signed out it gets no app chrome
   document.body.classList.toggle('bare', bare);
   ['top', 'tabbar', 'side', 'aside'].forEach((id) => (document.getElementById(id).style.display = bare ? 'none' : ''));
   document.getElementById('view').classList.toggle('bare', bare);
@@ -2808,8 +2809,9 @@ function maybePromptHandle() {   // existing users: ask once
 function viewAuth() {
   const tab = S.authTab, msg = S.authMsg;
   return `<div style="max-width:420px;margin:0 auto;padding-top:24px">
-    <div style="text-align:center;margin-bottom:22px"><svg width="44" height="44" aria-hidden="true"><use href="#i-logo"/></svg><div class="wordmark" style="font-size:24px;margin-top:6px">KALLUS</div><p class="sm muted" style="margin:6px 0 0">Where the trades connect.</p></div>
+    <div class="au-head"><svg width="40" height="40" aria-hidden="true"><use href="#i-logo"/></svg><div class="wordmark" style="font-size:24px;margin-top:4px">KALLUS</div><p class="sm muted" style="margin:4px 0 0">Where the trades connect.</p></div>
     ${S.invite ? `<div class="card crew-hero section invite-card" style="--cc:${crewColor(S.invite)}"><div class="row" style="gap:12px">${crewIcon(S.invite, 'md')}<div class="grow" style="min-width:0"><div class="xs muted">You’re invited to join</div><b style="font-size:16px">${esc(S.invite.name)}</b><div class="xs muted">${crewKind(S.invite)}${S.invite.region ? ` · ${esc(S.invite.region)}` : ''} · ${S.invite.memberCount} member${S.invite.memberCount === 1 ? '' : 's'}</div></div></div>${S.invite.description ? `<p class="sm crew-tagline" style="margin:8px 0 0">${esc(S.invite.description)}</p>` : ''}<p class="xs muted" style="margin:8px 0 0">Create an account or sign in and we’ll take you straight to the crew.</p></div>` : ''}
+    <div class="au-pitch" role="group" aria-label="Why Kallus"><ul><li><span class="hp-ic" aria-hidden="true">${icon('i-camera')}</span><span><b>Show your work.</b><span class="xs muted">Post photos of the jobs you’ve done.</span></span></li><li><span class="hp-ic" aria-hidden="true">${icon('i-passport')}</span><span><b>Build your Passport.</b><span class="xs muted">A work record that’s yours to keep.</span></span></li><li><span class="hp-ic" aria-hidden="true">${icon('i-search')}</span><span><b>Get found.</b><span class="xs muted">Crews and companies can find you.</span></span></li></ul><a class="au-how" href="#/help">How Kallus works <span aria-hidden="true">›</span></a></div>
     <div class="seg" role="group" aria-label="Account"><button type="button" data-action="auth-tab" data-tab="signin" aria-pressed="${tab === 'signin'}">Sign in</button><button type="button" data-action="auth-tab" data-tab="signup" aria-pressed="${tab === 'signup'}">Create account</button></div>
     ${msg ? `<div class="card section" role="status" style="border-color:${msg.err ? 'var(--bad-b)' : 'var(--ok-b)'}"><div class="sm">${esc(msg.text)}</div></div>` : ''}
     ${tab === 'signin' ? `<form data-form="sign-in" class="stack section">
@@ -2829,7 +2831,7 @@ function viewAuth() {
       <button class="btn gold block" type="submit">Create account</button>
       <p class="xs muted" style="margin:0">We’ll email you a link to confirm your address.</p></form>`}
     <div style="text-align:center;margin-top:22px;border-top:1px solid var(--line);padding-top:16px"><button class="btn small" type="button" data-action="try-demo">Try the demo</button><div class="xs muted" style="margin-top:6px">Demo uses invented people and data and stays in this browser.</div></div>
-    <p class="xs muted" style="text-align:center;margin-top:14px">Your Passport is built from photos of work you’ve finished. No sign-off needed.</p></div>`;
+</div>`;
 }
 function viewOnboard() {
   const me = S.me; if (!me) return skel(1);
@@ -3423,7 +3425,7 @@ async function route() {
   if (r === 'proof' || r === 'vibe') r = 'crew';   // Proof (was Vibe): #/proof is the feed; #/vibe and #/crew still open it
   if (!VIEWS[r]) r = 'crew';
   if (LIVE) {   // auth gate: public token pages stay open; everything else needs a session + finished onboarding
-    const pub = ['confirm', 'share'];
+    const pub = ['confirm', 'share', 'help'];
     if (!S.session) { if (!pub.includes(r)) { if (r !== 'auth' && parts.length && parts[0] !== 'crew' && parts[0] !== 'proof' && parts[0] !== 'vibe') rememberNext(location.hash); r = 'auth'; loadInvite(); } }
     else {
       if (!S.me) { try { await loadBase(); } catch (e) { console.warn(e); } }
@@ -4682,13 +4684,38 @@ function admFeedback() {
 
 // How Kallus works: stays available after the checklist is finished or hidden
 const helpRow = () => !meId() ? '' : `<button class="card section me-jobs me-row" type="button" data-action="go-help"><span class="cicon sm"><b aria-hidden="true">?</b></span><span class="grow"><b class="sm">How Kallus works</b><span class="xs muted">What’s here and how to get started</span></span><span aria-hidden="true">›</span></button>`;
+// How Kallus works (v49): public walkthrough (signed out too) + the signed-in steps, iPhone tip and Report a problem below it
+const hpRows = (n) => Array.from({ length: n }, (_, i) => `<rect x="40" y="${16 + i * 11}" width="16" height="7" rx="1.5"/><rect x="64" y="${16 + i * 11}" width="16" height="7" rx="1.5"/>`).join('');
+const HP_SCENES = {
+  panel: `<rect width="120" height="90" fill="#cfc7b6"/><rect x="30" y="8" width="60" height="74" rx="4" fill="#ebe7dc" stroke="#8f897d" stroke-width="2"/><g fill="#3f3a32">${hpRows(6)}</g><rect x="58" y="14" width="3" height="62" fill="#a8843f"/>`,
+  pipe: `<rect width="120" height="90" fill="#cdd5d6"/><path d="M8 66H58V30H112" fill="none" stroke="#b87333" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 80H88V46" fill="none" stroke="#9c5f2a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="58" cy="66" r="6" fill="#d89a5d"/><circle cx="58" cy="30" r="6" fill="#d89a5d"/>`,
+  frame: `<rect width="120" height="90" fill="#dcd3bf"/><g fill="#c9a463" stroke="#a8843f" stroke-width="1.5"><rect x="12" y="10" width="8" height="70"/><rect x="34" y="10" width="8" height="70"/><rect x="56" y="10" width="8" height="70"/><rect x="78" y="10" width="8" height="70"/><rect x="100" y="10" width="8" height="70"/><rect x="8" y="8" width="104" height="9"/><rect x="8" y="72" width="104" height="9"/></g>`,
+};
+const hpPh = (k, c = '') => `<svg class="hp-ph ${c}" viewBox="0 0 120 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">${HP_SCENES[k]}</svg>`;
+const hpWho = (right = '') => `<div class="hp-who">${avBox('Marcus R.', '#c9a463', null, 'sm')}<div class="grow" style="min-width:0"><div class="hp-nm"><b>Marcus R.</b>${seal(true)}</div><div class="xs muted">Electrician · Bozeman, MT</div></div>${right}</div>`;
+const HP_WALK = [
+  ['Proof', 'Post your work.', 'Snap a photo of a job and post it. Other tradespeople cheer it on and talk with you. Think Instagram, built for the trades.',
+    `<div class="hp-m" aria-hidden="true">${hpWho()}${hpPh('panel', 'wide')}<div class="hp-act"><span class="hp-i2">${icon('i-heart')}</span><span class="hp-i2">${icon('i-comment')}</span><span class="xs muted">Liked by <b>Dan</b> and <b>12 others</b></span></div><p class="sm hp-cap"><b>Marcus R.</b> 200A panel swap done. Every breaker labeled.</p></div>`],
+  ['Passport', 'Every job goes in your Passport.', 'It’s the story of what you’ve built. It’s yours forever, no matter who you work for or where you go. Post 3 jobs and confirm your email to get the gold Verified check.',
+    `<div class="hp-m" aria-hidden="true">${hpWho('<span class="pill gold">Verified</span>')}<ul class="hp-ck"><li><span class="k">${icon('i-check')}</span>Email confirmed</li><li><span class="k">${icon('i-check')}</span>3 jobs posted</li></ul><div class="hp-tiles">${hpPh('panel')}${hpPh('pipe')}${hpPh('frame')}</div></div>`],
+  ['Worked with', 'Get the job confirmed.', 'Tag the company you did a job for. They tap Confirm and the job gets a “Confirmed by” badge, so everyone knows it’s real.',
+    `<div class="hp-m" aria-hidden="true"><div class="coreq hp-req"><div class="sm"><b>Marcus R.</b> says he worked with you</div><div class="row" style="gap:8px;margin-top:8px"><span class="btn small gold">Confirm</span><span class="btn small">Not us</span></div></div><div class="hp-arrow">↓</div><div class="hp-ww"><div class="hp-ww-t">${hpPh('pipe')}<span class="reel-c">${icon('i-shield')}</span></div><div class="ww"><div class="ww-l">${icon('i-crew')}<span class="sm">Worked with <b>Summit Builders</b></span></div><div class="ww-st ok">${icon('i-shield')}<span>Confirmed by <b>Summit Builders</b></span></div></div></div></div>`],
+  ['Tradesperson', 'Everyone joins as a tradesperson.', 'Set your status: Self-employed, Employed, Open to work or Taking jobs. Need help on a job? Flip on Hiring and post jobs.',
+    `<div class="hp-m" aria-hidden="true"><div class="hp-chips">${Object.values(WORK_STATUS).map((l) => `<span class="chip${l === 'Taking jobs' ? ' on' : ''}">${l}</span>`).join('')}</div><div class="hp-hire"><span class="grow"><b class="sm">I’m hiring</b> <span class="pill gold tiny">Hiring</span><span class="xs muted" style="display:block">Post jobs and show a Hiring tag</span></span><span class="switch"><input type="checkbox" checked disabled tabindex="-1"><span class="tr"></span></span></div></div>`],
+  ['AI help', 'AI writes your caption.', 'Add a job photo and AI drafts the caption for you. Edit it or keep it as is.',
+    `<div class="hp-m" aria-hidden="true"><div class="hp-ai">${hpPh('pipe')}<div class="grow" style="min-width:0"><span class="ai-chip">✨ AI fill</span><div class="hp-capbox sm">Copper supply roughed in and pressure tested. Ready for inspection.</div></div></div></div>`],
+];
 function viewHelp() {
-  const g = S.gs || {};
-  const what = `<section class="card section hp-s"><h3>What’s on Kallus</h3><ul class="hp-what">${INTRO.map(([ic, t, p]) => `<li><span class="hp-ic">${icon(ic)}</span><span><b class="sm">${t}</b><span class="xs muted">${p}</span></span></li>`).join('')}</ul></section>`;
-  const steps = isEmployer() ? '' : `<section class="card section hp-s"><h3>How to use Kallus</h3><ol class="hp-list">${GS_STEPS.map(([k, l], i) => { const on = !!g[k];
+  const g = S.gs || {}, out = !meId();
+  const bar = out ? `<div class="hp-bar"><a class="hp-logo" href="#/auth" aria-label="Kallus, sign in"><svg width="26" height="26" aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a><button class="btn small" type="button" data-action="help-signin">Sign in</button></div>` : '';
+  const lead = `<header class="hp-lead">${out ? '<h1>How Kallus works</h1>' : ''}<p class="hp-tag">Show your work. Build your Passport. Get found.</p></header>`;
+  const walk = HP_WALK.map(([k, h, p, m]) => `<section class="card section hp-s hp-w" aria-label="${k}"><div class="kicker">${k}</div><h2>${h}</h2><p class="hp-p">${p}</p>${m}</section>`).join('');
+  const end = `<section class="hp-end" aria-label="In short"><p>Build it.</p><p>Show it.</p><p>Keep it.</p><p>Get confirmed.</p><p class="g">Get more work.</p></section>`;
+  const cta = out ? `<section class="card section hp-s hp-cta"><button class="btn gold block" type="button" data-action="help-join">Create your free account</button><button class="btn block" type="button" data-action="try-demo" style="margin-top:10px">Try the demo</button><p class="xs muted" style="margin:10px 0 0;text-align:center">The demo uses invented people and data and stays in this browser.</p></section>` : '';
+  const steps = out || isEmployer() ? '' : `<section class="card section hp-s"><h3>Get started</h3><ol class="hp-list">${GS_STEPS.map(([k, l], i) => { const on = !!g[k];
     return `<li><button type="button" class="hp-step${on ? ' on' : ''}" data-action="gs-step" data-step="${k}"><span class="hp-n" aria-hidden="true">${on ? icon('i-check') : i + 1}</span><span class="hp-t">${l}</span><span class="gs-go" aria-hidden="true">›</span></button></li>`; }).join('')}</ol></section>`;
-  const a2 = `<section class="card section hp-s"><h3>On iPhone</h3><p class="sm muted hp-p">Add Kallus to your Home Screen so it works like a normal app.</p>${a2hsIll()}<p class="sm hp-p">Tap <b>Share</b>, then <b>Add to Home Screen</b>.</p></section>`;
-  const rp = LIVE ? `<section class="card section hp-s"><h3>Something not working?</h3><p class="sm muted hp-p">Tell us what happened and we’ll look into it.</p><button class="btn gold block" type="button" data-action="open-sheet" data-sheet="feedback">Report a problem</button></section>` : '';
-  return `<div class="hp">${what}${steps}${a2}${rp}</div>`;
+  const a2 = out ? '' : `<section class="card section hp-s"><h3>On iPhone</h3><p class="sm muted hp-p">Add Kallus to your Home Screen so it works like a normal app.</p>${a2hsIll()}<p class="sm hp-p">Tap <b>Share</b>, then <b>Add to Home Screen</b>.</p></section>`;
+  const rp = LIVE && !out ? `<section class="card section hp-s"><h3>Something not working?</h3><p class="sm muted hp-p">Tell us what happened and we’ll look into it.</p><button class="btn gold block" type="button" data-action="open-sheet" data-sheet="feedback">Report a problem</button></section>` : '';
+  return `<div class="hp">${bar}${lead}${walk}${end}${cta}${steps}${a2}${rp}</div>`;
 }
-Object.assign(ACTIONS, { 'go-help': () => { S.sheet = null; go('#/help'); } });
+Object.assign(ACTIONS, { 'go-help': () => { S.sheet = null; go('#/help'); }, 'help-join': () => { S.authTab = 'signup'; S.authMsg = null; go('#/auth'); }, 'help-signin': () => { S.authTab = 'signin'; S.authMsg = null; go('#/auth'); } });
