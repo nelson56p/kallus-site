@@ -726,14 +726,14 @@ class MockAdapter {
   getPost(id, viewerId) { return this._io(() => { const p = this.db.posts.find((x) => x.id === id); if (!p || p.hidden) throw new Error('This post is no longer available'); return this._post(p, viewerId); }); }
   // listComments/addComment: see social layer (migration 011)
   toggleLike(postId, userId) { return this._io(() => { const i = this.db.likes.findIndex((l) => l.postId === postId && l.userId === userId); if (i >= 0) { this.db.likes.splice(i, 1); this.db.notifications = (this.db.notifications || []).filter((n) => !(n.kind === 'like' && n.actorId === userId && n.postId === postId && !n.readAt)); } else { this.db.likes.push({ postId, userId, createdAt: new Date().toISOString() }); const p = this.db.posts.find((x) => x.id === postId); if (p) this._notify(p.authorId, userId, 'like', { postId, snippet: p.body }); } return this._post(this.db.posts.find((p) => p.id === postId), userId); }); }
-  createPost(authorId, { category, body, tags = [], photos = [], crewId = null, hourEntryId = null }) {
+  createPost(authorId, { category, body, tags = [], photos = [], crewId = null, hourEntryId = null, video = null }) {
     return this._io(() => {
       const a = this._p(authorId);
       if (!a.identityVerified) throw new Error('Confirm your identity before posting — Vibe is real names only');
       if (!(body || '').trim() && !photos.length) throw new Error('Add a photo or write something');
       if (!CATEGORIES[category]) throw new Error('Pick a category');
       if (hourEntryId && !this.db.hourEntries.some((e) => e.id === hourEntryId && e.workerId === authorId && e.status === 'confirmed')) throw new Error('You can only attach your own foreman-confirmed hours');
-      const p = { id: uid('p'), authorId, category, tags: tags.slice(0, 8), body: (body || '').trim().slice(0, 2000), photos: photos.slice(0, 4), trade: a.trade, city: a.city, region: a.region, lat: a.lat, lng: a.lng, crewId, hourEntryId, createdAt: new Date().toISOString(), hidden: false };
+      const p = { id: uid('p'), authorId, category, tags: tags.slice(0, 8), body: (body || '').trim().slice(0, 2000), photos: photos.slice(0, 4), trade: a.trade, city: a.city, region: a.region, lat: a.lat, lng: a.lng, crewId, hourEntryId, createdAt: new Date().toISOString(), hidden: false, video: video ? { url: video.url, duration: video.duration } : null };
       this.db.posts.push(p); return this._post(p, authorId);
     });
   }
@@ -1039,8 +1039,8 @@ class MockAdapter {
     return this._io(() => {
       const v = Domain.workInput(d); const a = this._p(workerId);
       const now = new Date().toISOString(); let postId = null;
-      if (d.alsoPost) { const p = { id: uid('p'), authorId: workerId, category: d.postCategory || 'work', tags: Domain.hashTags(v.tags), body: d.postBody ?? v.description, photos: v.photos.slice(0, 4), trade: a.trade, city: a.city, region: a.region, lat: a.lat, lng: a.lng, crewId: v.crewId, hourEntryId: null, createdAt: now, hidden: false }; this.db.posts.push(p); postId = p.id; }
-      const w = { id: uid('we'), workerId, ...v, postId, vouchedById: null, vouchedName: null, vouchNote: null, vouchedAt: null, createdAt: now };
+      if (d.alsoPost) { const p = { id: uid('p'), authorId: workerId, category: d.postCategory || 'work', tags: Domain.hashTags(v.tags), body: d.postBody ?? v.description, photos: v.photos.slice(0, 4), trade: a.trade, city: a.city, region: a.region, lat: a.lat, lng: a.lng, crewId: v.crewId, hourEntryId: null, createdAt: now, hidden: false, video: d.video ? { url: d.video.url, duration: d.video.duration } : null }; this.db.posts.push(p); postId = p.id; }
+      const w = { id: uid('we'), workerId, ...v, video: d.video ? { url: d.video.url, duration: d.video.duration } : null, postId, vouchedById: null, vouchedName: null, vouchNote: null, vouchedAt: null, createdAt: now };
       this.db.workEntries.push(w); return this._work(w);
     });
   }
@@ -1192,14 +1192,15 @@ class MockAdapter {
 /* SupabaseAdapter — swap-in. Exact table/column/RPC names from schema.sql. Photos go to Storage bucket 'post-photos'
    (public read) and 'passport-docs' (private); here `photos` holds storage paths. */
 const pubUrl = (path) => (path ? `${CONFIG.supabaseUrl}/storage/v1/object/public/post-photos/${path}` : null);
+const pubClip = (path) => (path ? { url: `${CONFIG.supabaseUrl}/storage/v1/object/public/post-clips/${path}`, path } : null);
 const pubPhoto = (path) => ({ type: 'upload', src: `${CONFIG.supabaseUrl}/storage/v1/object/public/post-photos/${path}`, alt: 'Work photo' });
-const WORK_COLS = 'id, worker_id, description, trade, town, region, work_date, tags, photo_paths, crew_id, post_id, vouched_by, vouched_name, vouch_note, vouched_at, created_at, crew:crews(id, name, icon, color)';
+const WORK_COLS = 'id, worker_id, description, trade, town, region, work_date, tags, photo_paths, crew_id, post_id, vouched_by, vouched_name, vouch_note, vouched_at, created_at, media_type, video_path, video_duration, crew:crews(id, name, icon, color)';
 const Row = {
   lite: (r) => r && ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, title: r.title, trade: r.trade, city: r.city, color: r.color, avatarUrl: pubUrl(r.avatar_url), employerId: r.employer_id ?? null, badge: { verified: !!r.verified, identity: !!r.identity_verified } }),
   profile: (r) => ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, trade: r.trade, title: r.title, city: r.city, region: r.region, country: r.country || '', lat: r.lat, lng: r.lng, color: r.color, avatarUrl: pubUrl(r.avatar_url), bio: r.bio, passions: r.passions || [], identityVerified: r.identity_verified, employerId: r.employer_id, joinedAt: r.created_at, onboardedAt: r.onboarded_at ?? null, handleChosen: r.handle_chosen ?? null,
     stats: r.stats && { confirmedHours12m: Number(r.stats.confirmed_hours_12m), confirmedHoursTotal: Number(r.stats.confirmed_hours_total), loggedHours: Number(r.stats.logged_hours), reportedHours: Number(r.stats.reported_hours), pendingHours: Number(r.stats.pending_hours), foremen12m: r.stats.foremen_12m, activeCreds: r.stats.active_creds, emailConfirmed: !!r.stats.email_confirmed, accountSignedEntries: Number(r.stats.account_signed_entries || 0), workEntries: Number(r.stats.work_entries || 0), workEntriesWithPhotos: Number(r.stats.work_entries_with_photos || 0), vouchedEntries: Number(r.stats.vouched_entries || 0) } }),
   /** v_post_cards row → domain post (fixes v2 gap: Crew mapper). */
-  post: (r, likedIds = new Set(), reportedIds = new Set()) => ({ id: r.id, authorId: r.author_id, category: r.category, tags: r.tags || [], body: r.body, photos: (r.photo_paths || []).map((path) => ({ type: 'upload', src: `${CONFIG.supabaseUrl}/storage/v1/object/public/post-photos/${path}` })), trade: r.trade, city: r.city, region: r.region, lat: r.lat, lng: r.lng, crewId: r.crew_id, hourEntryId: r.hour_entry_id, createdAt: r.created_at, hidden: r.hidden,
+  post: (r, likedIds = new Set(), reportedIds = new Set()) => ({ id: r.id, authorId: r.author_id, category: r.category, tags: r.tags || [], body: r.body, photos: (r.photo_paths || []).map((path) => ({ type: 'upload', src: `${CONFIG.supabaseUrl}/storage/v1/object/public/post-photos/${path}` })), trade: r.trade, city: r.city, region: r.region, lat: r.lat, lng: r.lng, crewId: r.crew_id, hourEntryId: r.hour_entry_id, createdAt: r.created_at, hidden: r.hidden, video: r.video_path ? { ...pubClip(r.video_path), duration: Number(r.video_duration) || 0 } : null,
     author: { id: r.author_id, kind: 'worker', displayName: r.author_name, handle: r.author_handle, title: r.author_title, trade: r.trade, city: r.city, color: r.author_color, avatarUrl: pubUrl(r.author_avatar_url), badge: { verified: r.author_verified, identity: r.author_identity_verified } },
     crew: r.crew_id ? { id: r.crew_id, name: r.crew_name, emoji: r.crew_emoji } : null,
     likeCount: r.like_count, commentCount: r.comment_count, liked: likedIds.has(r.id), reportedByMe: reportedIds.has(r.id),
@@ -1208,7 +1209,7 @@ const Row = {
   entry: (r) => ({ id: r.id, workerId: r.worker_id, engagementId: r.engagement_id, workDate: r.work_date, hours: Number(r.hours), description: r.description, jobsite: r.jobsite, foremanName: r.foreman_name, foremanContact: r.foreman_contact, photos: (r.photo_paths || []).map((p) => ({ type: 'upload', src: p })), status: r.status, token: r.confirm_token, tokenExpiresAt: r.token_expires_at, confirmedByName: r.confirmed_by_name, confirmedAt: r.confirmed_at, foremanNote: r.foreman_note, createdAt: r.created_at }),
   engagement: (r) => ({ id: r.id, workerId: r.worker_id, employerName: r.employer_name, employerId: r.employer_id, role: r.role, city: r.city, region: r.region, startedOn: r.started_on, endedOn: r.ended_on, priorReportedHours: Number(r.prior_reported_hours) }),
   credential: (r) => ({ id: r.id, workerId: r.worker_id, name: r.name, kind: r.kind, issuer: r.issuer, number: r.number, region: r.region, issuedOn: r.issued_on, expiresOn: r.expires_on, fileName: r.document_path?.split('/').pop() || null, documentPath: r.document_path || null, reminderDays: r.reminder_days, createdAt: r.created_at }),
-  work: (r) => ({ id: r.id, workerId: r.worker_id, description: r.description, trade: r.trade, town: r.town, region: r.region, workDate: r.work_date, tags: r.tags || [], photos: (r.photo_paths || []).map(pubPhoto), crewId: r.crew_id, crew: r.crew || null, postId: r.post_id, vouched: !!r.vouched_by, vouchedById: r.vouched_by, vouchedName: r.vouched_name, vouchNote: r.vouch_note, vouchedAt: r.vouched_at, createdAt: r.created_at }),
+  work: (r) => ({ id: r.id, workerId: r.worker_id, description: r.description, trade: r.trade, town: r.town, region: r.region, workDate: r.work_date, tags: r.tags || [], photos: (r.photo_paths || []).map(pubPhoto), crewId: r.crew_id, crew: r.crew || null, postId: r.post_id, vouched: !!r.vouched_by, vouchedById: r.vouched_by, vouchedName: r.vouched_name, vouchNote: r.vouch_note, vouchedAt: r.vouched_at, createdAt: r.created_at, video: r.video_path ? { ...pubClip(r.video_path), duration: Number(r.video_duration) || 0 } : null }),
   grant: (r) => ({ id: r.id, workerId: r.worker_id, token: r.token, label: r.label, fields: r.fields, expiresAt: r.expires_at, revokedAt: r.revoked_at, viewCount: r.view_count, lastViewedAt: r.last_viewed_at, createdAt: r.created_at, purpose: r.purpose }),
   job: (r) => ({ id: r.id, employerId: r.employer_id, postedBy: r.posted_by, title: r.title, trade: r.trade, city: r.city, region: r.region, country: r.country || '', lat: r.lat, lng: r.lng, payMin: Number(r.pay_min), payMax: Number(r.pay_max), payUnit: r.pay_unit, type: r.job_type, startDate: r.start_date, requirements: r.requirements || [], minConfirmedHours: r.min_confirmed_hours, description: r.description, createdAt: r.created_at, status: r.status, employer: r.employer && { id: r.employer.id, name: r.employer.name, verified: r.employer.verified, color: r.employer.color, city: r.employer.city }, applicantCount: r.applicants?.[0]?.count ?? 0 }),
   seeker: (r) => ({ workerId: r.worker_id, open: r.open, availableFrom: r.available_from, trades: r.trades, travelRadiusMi: r.travel_radius_mi, note: r.note, updatedAt: r.updated_at }),
@@ -1447,9 +1448,13 @@ class SupabaseAdapter {
   }
   async toggleLike(postId, userId) { const { data } = await this.sb.from('post_likes').select('post_id').eq('post_id', postId).eq('user_id', userId).maybeSingle(); if (data) await this._q(this.sb.from('post_likes').delete().eq('post_id', postId).eq('user_id', userId)); else await this._q(this.sb.from('post_likes').insert({ post_id: postId, user_id: userId })); return this.getPost(postId, userId); }
   async _uploadPhotos(bucket, userId, photos = [], sub = '') { const paths = []; for (const p of photos) { if (p.type !== 'upload' || !p.src?.startsWith('data:')) continue; const blob = dataUrlToBlob(p.src); const path = `${userId}/${sub}${crypto.randomUUID()}.jpg`; await this._q(this.sb.storage.from(bucket).upload(path, blob, { contentType: 'image/jpeg' })); paths.push(path); } return paths; }
-  async createPost(authorId, d) { const photoPaths = await this._uploadPhotos('post-photos', authorId, d.photos); const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId }).select('id').single()); return this.getPost(r.id, authorId); }
+  async _uploadClip(userId, v) { const mt = clipType(v.blob?.type || v.mime); const path = `${userId}/clips/${crypto.randomUUID()}.${mt === 'video/webm' ? 'webm' : mt === 'video/quicktime' ? 'mov' : 'mp4'}`; await this._q(this.sb.storage.from('post-clips').upload(path, v.blob, { contentType: mt, cacheControl: '31536000' })); return path; }
+  async createPost(authorId, d) { const photoPaths = await this._uploadPhotos('post-photos', authorId, d.photos); const clip = d.video ? await this._uploadClip(authorId, d.video).catch(async (e) => { if (photoPaths.length) await this.sb.storage.from('post-photos').remove(photoPaths).catch(() => {}); throw e; }) : null;
+    try { const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId, ...(clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : {}) }).select('id').single()); return this.getPost(r.id, authorId); }
+    catch (e) { if (clip) { await this.sb.storage.from('post-clips').remove([clip]).catch(() => {}); if (photoPaths.length) await this.sb.storage.from('post-photos').remove(photoPaths).catch(() => {}); } throw e; } }
   async deletePost(postId) {
-    const r = await this._q(this.sb.from('posts').select('photo_paths').eq('id', postId).single()); await this._q(this.sb.from('posts').delete().eq('id', postId));
+    const r = await this._q(this.sb.from('posts').select('photo_paths, video_path').eq('id', postId).single()); await this._q(this.sb.from('posts').delete().eq('id', postId));
+    if (r.video_path) { const u = await this._q(this.sb.from('work_entries').select('id').eq('video_path', r.video_path).limit(1)).catch(() => null); if (u && !u.length) await this.sb.storage.from('post-clips').remove([r.video_path]).catch(() => {}); }
     const paths = r.photo_paths || []; if (!paths.length) return;
     // Photos shared with a Passport work entry stay: the entry still shows them.
     const used = await this._q(this.sb.from('work_entries').select('photo_paths').overlaps('photo_paths', paths)).catch(() => null); if (!used) return;
@@ -1461,23 +1466,26 @@ class SupabaseAdapter {
     const v = Domain.workInput(d);
     const paths = await this._uploadPhotos('post-photos', workerId, v.photos, 'work/');
     if (!paths.length) throw new Error('Add at least one photo of the finished work');
+    const clip = d.video ? await this._uploadClip(workerId, d.video).catch(async (e) => { await this.sb.storage.from('post-photos').remove(paths).catch(() => {}); throw e; }) : null, cv = clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : {};
     let postId = null, postFailed = false;
     if (d.alsoPost) {
-      try { postId = (await this._q(this.sb.from('posts').insert({ author_id: workerId, category: d.postCategory || 'work', body: d.postBody ?? v.description, tags: Domain.hashTags(v.tags), photo_paths: paths.slice(0, 6), crew_id: v.crewId }).select('id').single())).id; }
+      try { postId = (await this._q(this.sb.from('posts').insert({ author_id: workerId, category: d.postCategory || 'work', body: d.postBody ?? v.description, tags: Domain.hashTags(v.tags), photo_paths: paths.slice(0, 6), crew_id: v.crewId, ...cv }).select('id').single())).id; }
       catch (e) { console.warn('work → Vibe post', e); postFailed = true; }
     }
     try {
-      const r = await this._q(this.sb.from('work_entries').insert({ description: v.description, trade: v.trade, town: v.town, region: v.region, work_date: v.workDate, tags: v.tags, photo_paths: paths, crew_id: v.crewId, post_id: postId }).select(WORK_COLS).single());
+      const r = await this._q(this.sb.from('work_entries').insert({ description: v.description, trade: v.trade, town: v.town, region: v.region, work_date: v.workDate, tags: v.tags, photo_paths: paths, crew_id: v.crewId, post_id: postId, ...cv }).select(WORK_COLS).single());
       return { ...Row.work(r), postFailed };
     } catch (e) {
       if (postId) await this.sb.from('posts').delete().eq('id', postId);
       await this.sb.storage.from('post-photos').remove(paths);
+      if (clip) await this.sb.storage.from('post-clips').remove([clip]).catch(() => {});
       throw e;
     }
   }
   async deleteWorkEntry(id) {
-    const r = await this._q(this.sb.from('work_entries').select('photo_paths').eq('id', id).single());
+    const r = await this._q(this.sb.from('work_entries').select('photo_paths, video_path').eq('id', id).single());
     await this._q(this.sb.from('work_entries').delete().eq('id', id));
+    if (r.video_path) { const u = await this._q(this.sb.from('posts').select('id').eq('video_path', r.video_path).limit(1)).catch(() => null); if (u && !u.length) await this.sb.storage.from('post-clips').remove([r.video_path]).catch(() => {}); }
     const paths = r.photo_paths || []; if (!paths.length) return;
     const used = await this._q(this.sb.from('posts').select('photo_paths').overlaps('photo_paths', paths)).catch(() => null);
     if (!used) return; // keep the files if we can't tell whether a Vibe post still shows them
@@ -2110,7 +2118,7 @@ function postCard(p, full = false) {
   return `<article class="ig${full ? ' full' : ''}" aria-label="Post by ${esc(a.displayName)}">
     <header class="ig-h">${av(a, 'sm')}<div class="ig-meta"><div class="ig-nl"><a class="ig-n" href="#/u/${esc(a.id)}">${esc(a.displayName)}</a>${seal(a.badge?.verified)}</div><div class="ig-l2">${a.handle ? `@${esc(a.handle)}` : ''}${place.length ? ` · ${place.map((x) => (x.startsWith('<a') ? x : esc(x))).join(' · ')}` : ''}</div></div>
       <button class="iconbtn ig-more" type="button" data-action="post-menu" data-id="${esc(p.id)}" aria-label="More options">${icon('i-more')}</button></header>
-    ${photo ? `<a href="#/post/${esc(p.id)}" class="photo ig-ph" data-post-photo="${esc(p.id)}" style="aspect-ratio:${phRatio(photo)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo, false)}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : `<div class="ig-text">${esc(p.body || '')}</div>`}
+    ${photo && p.video ? clipHtml(p) : photo ? `<a href="#/post/${esc(p.id)}" class="photo ig-ph" data-post-photo="${esc(p.id)}" style="aspect-ratio:${phRatio(photo)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo, false)}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : `<div class="ig-text">${esc(p.body || '')}</div>`}
     <div class="ig-acts">
       <button class="ig-a" type="button" data-action="like" data-id="${esc(p.id)}" aria-pressed="${p.liked}" aria-label="${p.liked ? 'Unlike' : 'Like'}">${icon('i-heart')}</button>
       <button class="ig-a" type="button" data-action="${full ? 'focus-comment' : 'open-comments'}" data-id="${esc(p.id)}" aria-label="Comment">${icon('i-comment')}</button>
@@ -2239,13 +2247,13 @@ function viewCompose() {
   const thumbs = LIVE ? '' : `<div class="cp2-demo"><div class="xs muted">Or try a demo photo</div><div class="thumbs" role="group" aria-label="Demo illustrations">${scenes.map((k) => `<button type="button" data-action="pick-scene" data-scene="${k}" aria-pressed="${ph?.scene === k}" aria-label="${esc(SCENES[k].label)}"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SCENES[k].svg}</svg></button>`).join('')}</div></div>`;
   const aiRow = ph ? `<div class="cp2-ai"><button type="button" class="ai-chip" data-action="ai-fill" ${S.compose.aiBusy ? 'disabled aria-busy="true"' : ''}>✨ ${S.compose.aiBusy ? 'Reading photo…' : 'AI fill'}</button>${S.compose.ai ? `<span class="ai-hint" id="cp-ai-hint">Suggested by AI, edit anything <button type="button" data-action="ai-clear">Clear</button></span>` : ''}</div>` : '';
   return `<form data-form="create-post" class="stack compose2${S.compose.aiBusy ? ' ai-busy' : ''}">
-    ${ph ? `<div class="cp2-prev crop-${crop}" id="cp-preview">${photoHtml(ph, false)}<button type="button" class="cp2-x" id="cp-clear" data-action="clear-photo" aria-label="Remove photo">${icon('i-x')}</button><label class="cp2-swap">Change<input type="file" accept="image/*" class="sr-only" data-action="pick-photo"></label></div>
+    ${S.compose.clipJob ? clipJobHtml() : ph ? `<div class="cp2-prev crop-${crop}${ph.type === 'video' ? ' is-clip' : ''}" id="cp-preview">${ph.type === 'video' ? composeClipHtml(ph) : photoHtml(ph, false)}<button type="button" class="cp2-x" id="cp-clear" data-action="clear-photo" aria-label="Remove photo">${icon('i-x')}</button><label class="cp2-swap">Change<input type="file" accept="image/*,video/*" class="sr-only" data-action="pick-photo"></label></div>
       ${ph.type === 'upload' ? `<div class="seg cp2-crop" role="group" aria-label="Crop">${[['orig', 'Original'], ['square', 'Square'], ['portrait', '4:5']].map(([k, l]) => `<button type="button" data-action="cp-crop" data-v="${k}" aria-pressed="${crop === k}">${l}</button>`).join('')}</div>` : ''}`
-    : `<label class="cp2-pick" id="cp-preview">${icon('i-camera')}<b>Choose a photo</b><span class="xs muted">Show the work, or just write below</span><input type="file" accept="image/*" class="sr-only" data-action="pick-photo"></label>${thumbs}`}
+    : `<label class="cp2-pick" id="cp-preview">${icon('i-camera')}<b>Choose a photo or clip</b><span class="xs muted">Up to 15 seconds of video, or just write below</span><input type="file" accept="image/*,video/*" class="sr-only" data-action="pick-photo"></label>${thumbs}`}
     ${aiRow}
     <div class="field"><label for="cp-body" class="sr-only">Caption</label><textarea id="cp-body" name="body" class="input cp2-cap" maxlength="2000" placeholder="${ph ? 'Write a caption…' : 'What did you build, fix, catch or haul?'}"></textarea></div>
     <div class="cp2-cats" role="radiogroup" aria-label="Type of post">${Object.entries(CATEGORIES).map(([k, l], i) => `<label class="chip"><input type="radio" name="category" value="${k}" ${i === 0 ? 'checked' : ''} class="sr-only"> ${esc(l)}</label>`).join('')}</div>
-    ${isEmployer() ? '' : `<label class="card pp-toggle" for="cp-pp"><span class="grow"><b class="sm">Add to my Passport</b><span class="xs muted">Saves it as finished work. Needs a photo.</span></span><span class="switch"><input type="checkbox" id="cp-pp" name="addToPassport" checked><span class="tr"></span></span></label>`}
+    ${isEmployer() ? '' : `<label class="card pp-toggle" for="cp-pp"><span class="grow"><b class="sm">Add to my Passport</b><span class="xs muted">Saves it as finished work. Needs a photo or clip.</span></span><span class="switch"><input type="checkbox" id="cp-pp" name="addToPassport" checked><span class="tr"></span></span></label>`}
     <details class="cp2-more"${S.compose.crewId ? ' open' : ''}><summary>More options</summary><div class="stack" style="margin-top:10px">
       <div class="field"><label for="cp-tags">Tags</label><input id="cp-tags" name="tags" class="input" placeholder="electrical, bozeman, elk" autocomplete="off"></div>
       ${isEmployer() ? '' : `<div class="field"><label for="cp-ppd">Passport line</label><input id="cp-ppd" name="ppDesc" class="input" maxlength="160" placeholder="Ran 200A service upgrade, panel swap, residential" autocomplete="off"><input type="hidden" id="cp-ppt" name="ppTrade"></div>`}
@@ -2275,7 +2283,7 @@ function viewUser() {
     ${!mine && st?.status === 'incoming' ? `<p class="xs muted" style="margin:8px 0 0">${esc(u.displayName.split(' ')[0])} asked to connect. <button class="clink" type="button" data-action="conn-decline" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Decline</button></p>` : ''}
   </section>
   <div class="igp-tab" role="heading" aria-level="3"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17"/></svg><span>Posts</span></div>
-  ${!posts ? skel(1) : posts.length ? `<div class="igp-grid">${posts.map((p) => `<a class="igp-cell" href="#/post/${esc(p.id)}" aria-label="Post: ${esc((p.body || 'photo').slice(0, 40))}">${p.photos?.[0] ? photoHtml(p.photos[0], false) : `<span class="igp-txt">${esc((p.body || '').slice(0, 90))}</span>`}${(p.photos || []).length > 1 ? '<span class="igp-multi" aria-hidden="true">❐</span>' : ''}</a>`).join('')}</div>`
+  ${!posts ? skel(1) : posts.length ? `<div class="igp-grid">${posts.map((p) => `<a class="igp-cell" href="#/post/${esc(p.id)}" aria-label="Post: ${esc((p.body || 'photo').slice(0, 40))}">${p.photos?.[0] ? photoHtml(p.photos[0], false) : `<span class="igp-txt">${esc((p.body || '').slice(0, 90))}</span>`}${p.video ? playBadge(p.video) : (p.photos || []).length > 1 ? '<span class="igp-multi" aria-hidden="true">❐</span>' : ''}</a>`).join('')}</div>`
     : mine ? emptyNext('Share your first post', 'A photo of a job you’re proud of is a great start.', '#/compose', 'New post') : `<div class="igp-empty">No posts yet</div>`}
   ${u.kind === 'worker' ? `<section class="card section igp-pp" aria-labelledby="igp-pp-h"><div class="row between"><div><h3 id="igp-pp-h">${icon('i-passport')} Passport</h3><div class="xs muted">${bd.verified ? 'Verified tradesperson' : `${bd.criteria.filter((c) => c.met).length}/${bd.criteria.length} toward Verified`} · ${work ? work.length : '–'} finished job${work?.length === 1 ? '' : 's'}</div></div>${mine ? '<a class="btn small" href="#/passport">Open</a>' : ''}</div>
     <div style="margin-top:10px">${workReel(work, 'user', mine)}</div></section>` : ''}`;
@@ -2301,7 +2309,7 @@ function workTile(w, i, src) {
   return `<button class="reel-t${i === 0 ? ' big' : ''}" type="button" data-action="open-work" data-id="${esc(w.id)}" data-src="${src}" aria-label="Open work: ${esc(w.description.slice(0, 60))}">
     ${photoHtml(w.photos[0], false)}
     <span class="reel-o"><span class="reel-d">${esc(w.description.length > 84 ? w.description.slice(0, 80) + '…' : w.description)}</span><span class="reel-m">${esc([w.town, fmtDate(w.workDate, { month: 'short', year: 'numeric' })].filter(Boolean).join(' · '))}</span></span>
-    ${w.photos.length > 1 ? `<span class="count">${icon('i-camera')}${w.photos.length}</span>` : ''}${w.vouched ? `<span class="reel-v" aria-label="Vouched">${icon('i-check')}</span>` : ''}</button>`;
+    ${w.video ? playBadge(w.video) : w.photos.length > 1 ? `<span class="count">${icon('i-camera')}${w.photos.length}</span>` : ''}${w.vouched ? `<span class="reel-v" aria-label="Vouched">${icon('i-check')}</span>` : ''}</button>`;
 }
 function workReel(entries, src, mine = false) {
   if (!entries) return skel(1);
@@ -2314,7 +2322,7 @@ function workTimeline(entries, src) {
   for (const w of entries) {
     const m = fmtDate(w.workDate, { month: 'long', year: 'numeric' });
     if (m !== last) { out.push(`<div class="tl-m">${esc(m)}</div>`); last = m; }
-    out.push(`<button class="tl-i" type="button" data-action="open-work" data-id="${esc(w.id)}" data-src="${src}"><span class="tl-ph">${photoHtml(w.photos[0], false)}</span><span class="tl-b"><span class="sm tl-d">${esc(w.description)}</span><span class="row wrap" style="gap:6px;margin-top:6px">${w.trade ? `<span class="pill">${esc(TRADES[w.trade] || w.trade)}</span>` : ''}${w.town ? `<span class="pill">${icon('i-pin')} ${esc(w.town)}</span>` : ''}${vouchChip(w)}</span></span></button>`);
+    out.push(`<button class="tl-i" type="button" data-action="open-work" data-id="${esc(w.id)}" data-src="${src}"><span class="tl-ph">${photoHtml(w.photos[0], false)}${w.video ? playBadge(w.video, true) : ''}</span><span class="tl-b"><span class="sm tl-d">${esc(w.description)}</span><span class="row wrap" style="gap:6px;margin-top:6px">${w.trade ? `<span class="pill">${esc(TRADES[w.trade] || w.trade)}</span>` : ''}${w.town ? `<span class="pill">${icon('i-pin')} ${esc(w.town)}</span>` : ''}${vouchChip(w)}</span></span></button>`);
   }
   return `<div class="tl">${out.join('')}</div>`;
 }
@@ -2325,7 +2333,7 @@ function workSheet(sh) {
   const canVouch = sh.src === 'user' && !mine && !!meId() && (!w.vouched || w.vouchedById === meId());
   const c = w.crew && crewOf(w.crew);
   return `${sheetHead(esc(w.trade ? TRADES[w.trade] || 'Work' : 'Completed work'))}<div class="stack">
-    <div class="wk-car" tabindex="0" aria-label="Photos">${w.photos.map((p, i) => `<div class="photo">${photoHtml(p, !LIVE)}${w.photos.length > 1 ? `<span class="count">${i + 1}/${w.photos.length}</span>` : ''}</div>`).join('')}</div>
+    <div class="wk-car" tabindex="0" aria-label="Photos">${w.video ? workClipHtml(w) : ''}${(w.video ? w.photos.slice(1) : w.photos).map((p, i) => `<div class="photo">${photoHtml(p, !LIVE)}${w.photos.length > 1 ? `<span class="count">${i + 1}/${w.photos.length}</span>` : ''}</div>`).join('')}</div>
     <p class="wk-desc">${esc(w.description)}</p>
     <div class="row wrap" style="gap:6px">${w.town ? `<span class="pill">${icon('i-pin')} ${esc(w.town)}${w.region ? `, ${esc(w.region)}` : ''}</span>` : ''}<span class="pill">${icon('i-clock')} ${fmtDate(w.workDate)}</span>${c ? `<span class="pill crewpill" style="color:${crewColor(c)};border-color:${crewColor(c)}55">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></span>` : ''}${vouchChip(w)}</div>
     ${w.tags?.length ? `<div class="tags">${w.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
@@ -3391,7 +3399,8 @@ document.addEventListener('change', async (e) => {
   if (e.target.dataset?.action === 'dm-pick-photo' && e.target.files?.[0]) { const src = await run(() => readPhoto(e.target.files[0], 1280)); e.target.value = ''; if (src) { S.dm.photo = src; S.dm.scrollBottom = true; render(); } return; }
   if (e.target.dataset?.place) { splitPlaceInput(e.target); return; }
   const el = e.target, a = el.dataset?.action; if (!a) return;
-  if (a === 'pick-photo' && el.files[0]) { const src = await run(() => readPhoto(el.files[0])); if (src) { S.compose.photo = { type: 'upload', src, alt: 'Uploaded photo' }; updateComposePreview(); aiFill(); } }
+  if (a === 'pick-photo' && el.files[0] && isClipFile(el.files[0])) { const f = el.files[0]; el.value = ''; pickClip(f); }
+  else if (a === 'pick-photo' && el.files[0]) { const src = await run(() => readPhoto(el.files[0])); if (src) { S.compose.photo = { type: 'upload', src, alt: 'Uploaded photo' }; updateComposePreview(); aiFill(); } }
   else if (a === 'pick-avatar' && el.files[0]) { const src = await run(() => cropSquare(el.files[0], LIVE ? 640 : 320)); el.value = ''; if (src) await saveAvatar(src); }
   else if (a === 'pick-work-photos' && el.files.length) { for (const file of [...el.files]) { if (workDraft.photos.length >= 6) { toast('Up to 6 photos per entry', true); break; } const src = await run(() => readPhoto(file, LIVE ? 1600 : 900)); if (src) workDraft.photos.push({ type: 'upload', src, alt: 'Work photo' }); } el.value = ''; updateWorkPhotos(); }
   else if (a === 'pick-evidence' && el.files[0]) { const src = await run(() => readPhoto(el.files[0], 800)); if (src) { evidencePhoto = { type: 'upload', src, alt: 'Jobsite photo' }; document.getElementById('lh-ph-l').textContent = `Photo added · ${el.files[0].name}`; } }
@@ -3506,12 +3515,12 @@ const FORMS = {
   },
   search: async (fd) => { S.search.q = String(fd.get('q') || ''); await runSearch(); document.getElementById('sq')?.blur(); },
   'create-post': async (fd) => {
-    const d = { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: S.compose.photo ? [S.compose.photo] : [], crewId: fd.get('crewId') || null};
+    const d = { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: S.compose.photo ? [S.compose.photo.type === 'video' ? { type: 'upload', src: S.compose.photo.src, alt: 'Clip poster' } : S.compose.photo] : [], video: S.compose.photo?.type === 'video' ? S.compose.photo.clip : null, crewId: fd.get('crewId') || null};
     const toPP = !isEmployer() && fd.get('addToPassport') === 'on' && d.photos.length > 0;
     let p;
     if (toPP) {   // one upload: work entry + linked Vibe post (keeps the chosen category and the full caption)
       const me = S.me || {};
-      p = await run(() => KallusAPI.addWorkEntry(meId(), { description: String(fd.get('ppDesc') || '').trim().slice(0, 280) || d.body.slice(0, 280) || CATEGORIES[d.category] || 'Finished work', trade: me.trade || (TRADES[fd.get('ppTrade')] ? fd.get('ppTrade') : null), town: me.city, region: me.region, tags: d.tags.join(','), crewId: d.crewId || null, photos: d.photos, alsoPost: true, postCategory: d.category, postBody: d.body }),
+      p = await run(() => KallusAPI.addWorkEntry(meId(), { description: String(fd.get('ppDesc') || '').trim().slice(0, 280) || d.body.slice(0, 280) || CATEGORIES[d.category] || 'Finished work', trade: me.trade || (TRADES[fd.get('ppTrade')] ? fd.get('ppTrade') : null), town: me.city, region: me.region, tags: d.tags.join(','), crewId: d.crewId || null, photos: d.photos, video: d.video, alsoPost: true, postCategory: d.category, postBody: d.body }),
         (x) => (x.postFailed ? 'Added to your Passport. The Vibe post didn’t go through.' : 'Posted to Vibe and added to your Passport'));
       if (p) S.pp = null;
     } else p = await run(() => KallusAPI.createPost(meId(), d));
@@ -3649,7 +3658,7 @@ function cropDataUrl(src, ratio) {
 }
 document.addEventListener('click', (e) => {
   const a = e.target.closest?.('#tabbar a[href="#/compose"]'); if (!a || S.route === 'compose' || S.compose.photo || !matchMedia('(pointer: coarse)').matches) return;
-  let q = document.getElementById('quick-pick'); if (!q) { q = document.createElement('input'); q.type = 'file'; q.accept = 'image/*'; q.id = 'quick-pick'; q.className = 'sr-only'; q.dataset.action = 'pick-photo'; q.tabIndex = -1; q.setAttribute('aria-hidden', 'true'); document.body.append(q); }
+  let q = document.getElementById('quick-pick'); if (!q) { q = document.createElement('input'); q.type = 'file'; q.accept = 'image/*,video/*'; q.id = 'quick-pick'; q.className = 'sr-only'; q.dataset.action = 'pick-photo'; q.tabIndex = -1; q.setAttribute('aria-hidden', 'true'); document.body.append(q); }
   q.value = ''; try { q.click(); } catch {}
 }, true);
 
@@ -3696,7 +3705,7 @@ async function aiFill(force = false) {
   S.compose.aiBusy = true; updateComposePreview();
   let r = null;
   if (!LIVE) { await new Promise((ok) => setTimeout(ok, 700)); r = aiDemoFill(ph); }
-  else if (ph.type === 'upload') { const img = await aiDownscale(ph.src); if (img) r = await aiPost('/api/ai/fill', { image: img }, 6000 - (Date.now() - t0)); }
+  else if (ph.type === 'upload' || ph.type === 'video') { const img = await aiDownscale(ph.src); if (img) r = await aiPost('/api/ai/fill', { image: img }, 6000 - (Date.now() - t0)); }
   if (seq !== aiSeq) return;   // a newer photo took over
   S.compose.aiBusy = false;
   if (photoKey(S.compose.photo) !== key) { updateComposePreview(); return; }
@@ -3776,3 +3785,191 @@ function crewSuggestRow() {
   return `<section class="crew-sugg" aria-labelledby="h-crsugg"><div class="sec-h" style="margin:0 2px 8px"><h3 id="h-crsugg">Crews for you</h3><a class="xs" href="#/crews">See all</a></div><div class="prow">${list.map((c) => `<div class="pcard"><a class="pcard-a" href="${crewHref(c)}">${crewIcon(c, 'md')}<div class="pcard-n">${esc(c.name)}</div><div class="xs pcard-r">${crewWhy(c, S.me)}</div></a>${joinBtn(c.id)}</div>`).join('')}</div></section>`;
 }
 { const pr = pymkRow; pymkRow = function () { return crewSuggestRow() + pr(); }; }
+
+// work clips (v32) -----------------------------------------------------------------------------------------------------
+const CLIP_MAX_S = 15, CLIP_MAX_B = 10 * 1024 * 1024, CLIP_SRC_MAX_B = 600 * 1024 * 1024;
+const clipType = (t) => (/webm/.test(t || '') ? 'video/webm' : /quicktime/.test(t || '') ? 'video/quicktime' : 'video/mp4');
+const isClipFile = (f) => /^video\//.test(f?.type || '') || /\.(mp4|m4v|mov|webm)$/i.test(f?.name || '');
+const fmtDur = (x) => { const n = Math.max(0, Math.round(Number(x) || 0)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
+const safeClip = (u) => { const x = String(u || ''); return x.startsWith('blob:') || x.startsWith(`${CONFIG.supabaseUrl}/storage/v1/object/public/post-clips/`) ? esc(x) : ''; };
+const SPK = (on) => on ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>'
+  : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>';
+const FS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const playBadge = (v, tiny = false) => `<span class="play-b${tiny ? ' tiny' : ''}" aria-label="Clip, ${fmtDur(v.duration)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>${tiny ? '' : fmtDur(v.duration)}</span>`;
+function clipHtml(p) {
+  const ph = p.photos[0], v = p.video, src = safeClip(v.url);
+  return `<div class="photo ig-ph clip" data-clip-post="${esc(p.id)}" style="aspect-ratio:${phRatio(ph)}" role="group" aria-label="Work clip, ${fmtDur(v.duration)}. Tap for sound, double-tap to like">
+    <img src="${safeImg(ph.src)}" alt="" loading="lazy"><video data-clip data-id="${esc(p.id)}" muted playsinline webkit-playsinline loop preload="metadata" poster="${safeImg(ph.src)}" ${src ? `src="${src}"` : ''}></video>
+    <span class="clip-dur">${fmtDur(v.duration)}</span>
+    <button class="clip-btn clip-snd" type="button" data-action="clip-sound" data-id="${esc(p.id)}" aria-pressed="${!!S.clipSound}" aria-label="${S.clipSound ? 'Mute' : 'Turn sound on'}">${SPK(!!S.clipSound)}</button>
+    <button class="clip-btn clip-fs" type="button" data-action="clip-full" data-id="${esc(p.id)}" aria-label="Play full screen with sound">${FS_SVG}</button></div>`;
+}
+const workClipHtml = (w) => `<div class="photo wk-clip"><video controls playsinline webkit-playsinline preload="metadata" poster="${safeImg(w.photos[0]?.src)}" ${safeClip(w.video.url) ? `src="${safeClip(w.video.url)}"` : ''} aria-label="Work clip, ${fmtDur(w.video.duration)}"></video><span class="clip-dur">${fmtDur(w.video.duration)}</span></div>`;
+const composeClipHtml = (ph) => `<img src="${safeImg(ph.src)}" alt="Clip poster"><video class="cp2-vid" src="${safeClip(ph.clip.url)}" poster="${safeImg(ph.src)}" muted autoplay loop playsinline webkit-playsinline aria-label="Your clip, ${fmtDur(ph.clip.duration)}"></video><span class="clip-dur">${fmtDur(ph.clip.duration)}</span>`;
+function clipJobHtml() {
+  const j = S.compose.clipJob;
+  if (j.stage === 'trim') {
+    const max = Math.max(0, j.duration - CLIP_MAX_S), w = (CLIP_MAX_S / j.duration) * 100;
+    return `<div class="cp2-trim" id="cp-preview"><video id="cp-trim-v" src="${safeClip(j.url)}" muted autoplay playsinline webkit-playsinline></video>
+      <div class="trim-bar" aria-hidden="true"><span id="cp-trim-w" style="left:${(j.start / j.duration) * 100}%;width:${w}%"></span></div>
+      <label for="cp-trim-r" class="sm" style="font-weight:600">Pick the 15 seconds to keep</label>
+      <input type="range" id="cp-trim-r" min="0" max="${max.toFixed(1)}" step="0.1" value="${j.start.toFixed(1)}" aria-valuetext="Starts at ${fmtDur(j.start)}">
+      <div class="row between xs muted"><span id="cp-trim-l">${fmtDur(j.start)} – ${fmtDur(j.start + CLIP_MAX_S)}</span><span>Video is ${fmtDur(j.duration)}</span></div>
+      <div class="row" style="gap:8px"><button class="btn small" type="button" data-action="clip-cancel">Cancel</button><button class="btn gold small grow" type="button" data-action="clip-use">Use these 15 seconds</button></div></div>`;
+  }
+  return `<div class="cp2-clipjob" id="cp-preview" role="status"><b class="sm">Preparing your clip…</b><div class="prog"><span id="cp-clip-p" style="width:${j.pct || 0}%"></span></div><span class="xs muted">Keep this screen open. It takes about as long as the clip.</span></div>`;
+}
+const clipRerender = () => { if (document.querySelector('#view form[data-form="create-post"]')) updateComposePreview(); else render(); };
+const onceEv = (el, ev, ms) => new Promise((res, rej) => { const t = setTimeout(() => { el.removeEventListener(ev, h); rej(new Error(ev + ' timeout')); }, ms); const h = () => { clearTimeout(t); el.removeEventListener('error', er); res(); }; const er = () => { clearTimeout(t); rej(new Error('video error')); }; el.addEventListener(ev, h, { once: true }); el.addEventListener('error', er, { once: true }); });
+function clipVideo(url) { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto'; v.style.cssText = 'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none'; document.body.append(v); v.src = url; return v; }
+const dropVideo = (v) => { try { v.pause(); v.removeAttribute('src'); v.load(); } catch {} v.remove(); };
+async function clipMeta(url) {
+  const v = clipVideo(url);
+  try {
+    await onceEv(v, 'loadedmetadata', 12000);
+    let dur = v.duration;
+    if (!Number.isFinite(dur)) { v.currentTime = 1e7; await onceEv(v, 'durationchange', 5000).catch(() => {}); dur = v.duration; v.currentTime = 0; }
+    if (!v.videoWidth || !Number.isFinite(dur) || dur <= 0) throw new Error('no video track');
+    return { duration: dur, w: v.videoWidth, h: v.videoHeight };
+  } finally { dropVideo(v); }
+}
+async function clipFrame(url, t, max = 1080) {
+  const v = clipVideo(url);
+  try {
+    await onceEv(v, 'loadeddata', 12000);
+    const at = Math.max(0, Math.min(t, (Number.isFinite(v.duration) ? v.duration : t + 1) - 0.1));
+    if (Math.abs(v.currentTime - at) > 0.01) { v.currentTime = at; await onceEv(v, 'seeked', 8000); }
+    const k = Math.min(1, max / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+    c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.85);
+  } finally { dropVideo(v); }
+}
+const clipMime = () => { if (typeof MediaRecorder === 'undefined') return null; return ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((m) => { try { return MediaRecorder.isTypeSupported(m); } catch { return false; } }) || null; };
+const canEncode = () => !!clipMime() && typeof HTMLCanvasElement !== 'undefined' && !!HTMLCanvasElement.prototype.captureStream;
+// Re-encode [start, start+len] to <= 720p at ~2.5 Mbps in real time (canvas + MediaRecorder). Audio rides along through WebAudio.
+async function encodeClip(url, start, len, onProg) {
+  const v = clipVideo(url); v.muted = false; let ac = null, stream = null;
+  try {
+    await onceEv(v, 'loadedmetadata', 12000);
+    const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight), 720 / Math.min(v.videoWidth, v.videoHeight));
+    const cw = Math.max(2, Math.round((v.videoWidth * k) / 2) * 2), ch = Math.max(2, Math.round((v.videoHeight * k) / 2) * 2);
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch; const g = c.getContext('2d');
+    stream = c.captureStream(30);
+    try { const AC = window.AudioContext || window.webkitAudioContext; ac = new AC(); const src = ac.createMediaElementSource(v), dst = ac.createMediaStreamDestination(); src.connect(dst); dst.stream.getAudioTracks().forEach((t) => stream.addTrack(t)); await ac.resume?.().catch?.(() => {}); } catch { v.muted = true; }
+    const mime = clipMime(), rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2500000, audioBitsPerSecond: 96000 }), chunks = [];
+    rec.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
+    if (Math.abs(v.currentTime - start) > 0.01) { v.currentTime = start; await onceEv(v, 'seeked', 8000); }
+    g.drawImage(v, 0, 0, cw, ch);
+    try { await v.play(); } catch { v.muted = true; await v.play(); }
+    rec.start(250); const t0 = v.currentTime;
+    await new Promise((res) => {
+      const stop = setTimeout(res, (len + 10) * 1000);
+      const tick = () => { g.drawImage(v, 0, 0, cw, ch); onProg?.(Math.min(100, Math.round(((v.currentTime - start) / len) * 100)));
+        if (v.ended || v.currentTime >= start + len) { clearTimeout(stop); return res(); }
+        if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(tick); else requestAnimationFrame(tick); };
+      tick();
+    });
+    const took = Math.min(len, v.currentTime - t0); v.pause();
+    await new Promise((r) => { rec.onstop = r; rec.stop(); });
+    const type = mime.split(';')[0], blob = new Blob(chunks, { type });
+    if (!blob.size) throw new Error('empty clip');
+    return { blob, mime: type, duration: Math.max(0.5, took) };
+  } finally { stream?.getTracks().forEach((t) => t.stop()); ac?.close?.().catch?.(() => {}); dropVideo(v); }
+}
+async function pickClip(file) {
+  if (file.size > CLIP_SRC_MAX_B) { toast('That video is too big. Pick a shorter clip.', true); return; }
+  if (S.route !== 'compose') go('#/compose');
+  const url = URL.createObjectURL(file); let meta;
+  try { meta = await clipMeta(url); } catch { URL.revokeObjectURL(url); toast('This video can’t be played here. Try recording it again with the camera.', true); return; }
+  const job = { url, file, duration: meta.duration, w: meta.w, h: meta.h, start: 0 };
+  if (meta.duration > CLIP_MAX_S + 0.25) {
+    if (!canEncode()) { URL.revokeObjectURL(url); toast(`Clips can be up to 15 seconds and this one is ${fmtDur(meta.duration)}. Trim it in your Photos app, then pick it again.`, true); return; }
+    S.compose.clipJob = { ...job, stage: 'trim' }; clipRerender(); return;
+  }
+  await finishClip(job, 0, meta.duration);
+}
+async function finishClip(job, start, len) {
+  len = Math.min(len, CLIP_MAX_S);
+  const long = job.duration > CLIP_MAX_S + 0.25, big = job.file.size > CLIP_MAX_B, hiRes = Math.max(job.w, job.h) > 1280 || Math.min(job.w, job.h) > 720;
+  const fail = (msg) => { S.compose.clipJob = null; URL.revokeObjectURL(job.url); clipRerender(); toast(msg, true); };
+  let poster = null; try { poster = await clipFrame(job.url, start + len / 3); } catch (e) { console.warn(e); }
+  let blob = job.file, mime = clipType(job.file.type || job.file.name?.split('.').pop()), dur = len;
+  if ((long || big || hiRes || start > 0.05) && canEncode()) {
+    S.compose.clipJob = { ...job, stage: 'work', pct: 0 }; clipRerender();
+    try {
+      const out = await encodeClip(job.url, start, len, (pct) => { if (S.compose.clipJob) S.compose.clipJob.pct = pct; const b = document.getElementById('cp-clip-p'); if (b) b.style.width = pct + '%'; });
+      if (out.blob.size <= CLIP_MAX_B || out.blob.size < job.file.size) { blob = out.blob; mime = out.mime; dur = out.duration; }
+    } catch (e) { console.warn('clip encode', e); if (long) return fail('Couldn’t prepare that clip here. Trim it to 15 seconds in your Photos app, then pick it again.'); }
+  } else if (long) return fail('Clips can be up to 15 seconds. Trim it in your Photos app, then pick it again.');
+  if (blob.size > CLIP_MAX_B) return fail(`That clip is ${(blob.size / 1048576).toFixed(0)} MB. Clips can be up to 10 MB: record a shorter clip or at 720p.`);
+  if (!poster) { try { const u = URL.createObjectURL(blob); poster = await clipFrame(u, dur / 3); URL.revokeObjectURL(u); } catch { return fail('Couldn’t read a frame from that clip. Try another one.'); } }
+  const url = blob === job.file ? job.url : URL.createObjectURL(blob); if (blob !== job.file) URL.revokeObjectURL(job.url);
+  S.compose.clipJob = null;
+  S.compose.photo = { type: 'video', src: poster, alt: 'Work clip', clip: { blob, url, duration: Math.round(Math.min(dur, CLIP_MAX_S) * 10) / 10, mime } };
+  clipRerender(); aiFill();
+}
+ACTIONS['clip-cancel'] = () => { const j = S.compose.clipJob; if (j) URL.revokeObjectURL(j.url); S.compose.clipJob = null; clipRerender(); };
+ACTIONS['clip-use'] = () => { const j = S.compose.clipJob; if (j && j.stage === 'trim') finishClip(j, j.start, CLIP_MAX_S); };
+{ const cp = ACTIONS['clear-photo']; ACTIONS['clear-photo'] = (d) => { const c = S.compose.photo?.clip; if (c?.url) URL.revokeObjectURL(c.url); cp(d); }; }
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'cp-trim-r' || !S.compose.clipJob) return;
+  const j = S.compose.clipJob; j.start = Math.max(0, Math.min(Number(e.target.value) || 0, j.duration - CLIP_MAX_S));
+  const l = document.getElementById('cp-trim-l'); if (l) l.textContent = `${fmtDur(j.start)} – ${fmtDur(j.start + CLIP_MAX_S)}`;
+  e.target.setAttribute('aria-valuetext', `Starts at ${fmtDur(j.start)}`);
+  const w = document.getElementById('cp-trim-w'); if (w) w.style.left = `${(j.start / j.duration) * 100}%`;
+  const v = document.getElementById('cp-trim-v'); if (v) { v.currentTime = j.start; v.play().catch(() => {}); }
+});
+document.addEventListener('timeupdate', (e) => {   // trim preview loops inside the chosen window
+  const v = e.target; if (v.id !== 'cp-trim-v' || !S.compose.clipJob) return; const j = S.compose.clipJob;
+  if (v.currentTime >= j.start + CLIP_MAX_S || v.currentTime < j.start - 0.3) { v.currentTime = j.start; v.play().catch(() => {}); }
+}, true);
+document.addEventListener('ended', (e) => { if (e.target.id === 'cp-trim-v' && S.compose.clipJob) { e.target.currentTime = S.compose.clipJob.start; e.target.play().catch(() => {}); } }, true);
+
+// Feed playback: one clip plays at a time, muted unless the member turned sound on, only while >= 60% visible.
+S.clipSound = false;
+const CLIP_T = new Map();   // post id -> last time, so re-renders resume instead of restarting
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function syncClipUi() { document.querySelectorAll('.clip-snd').forEach((b) => { b.setAttribute('aria-pressed', String(!!S.clipSound)); b.setAttribute('aria-label', S.clipSound ? 'Mute' : 'Turn sound on'); b.innerHTML = SPK(!!S.clipSound); }); }
+function clipPlay(v) {
+  document.querySelectorAll('video[data-clip]').forEach((o) => { if (o !== v && !o.paused) o.pause(); });
+  v.muted = !S.clipSound;
+  const pr = v.play(); if (pr?.catch) pr.catch(() => { if (!v.muted) { v.muted = true; S.clipSound = false; syncClipUi(); v.play().catch(() => {}); } });
+}
+const clipIO = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver((ents) => {
+  for (const en of ents) { const v = en.target; if (en.isIntersecting && en.intersectionRatio >= 0.6) { if (!reduceMotion() || S.clipSound) clipPlay(v); } else if (!v.paused && document.fullscreenElement !== v) v.pause(); }
+}, { threshold: [0, 0.6] }) : null;
+let clipScan = 0;
+new MutationObserver(() => { if (clipScan) return; clipScan = requestAnimationFrame(() => { clipScan = 0; document.querySelectorAll('video[data-clip]:not([data-io])').forEach((v) => { v.dataset.io = '1'; clipIO?.observe(v); }); }); }).observe(document.body, { childList: true, subtree: true });
+document.addEventListener('loadedmetadata', (e) => {
+  const v = e.target; if (v.tagName !== 'VIDEO' || !v.dataset.clip) return;
+  const t = CLIP_T.get(v.dataset.id); if (t && Number.isFinite(v.duration) && t < v.duration) v.currentTime = t;
+}, true);
+document.addEventListener('timeupdate', (e) => { const v = e.target; if (v.dataset?.clip) CLIP_T.set(v.dataset.id, v.currentTime); }, true);
+document.addEventListener('visibilitychange', () => { if (document.hidden) document.querySelectorAll('video[data-clip]').forEach((v) => v.pause()); });
+function clipToggleSound(box) {
+  S.clipSound = !S.clipSound; const v = box.querySelector('video');
+  document.querySelectorAll('video[data-clip]').forEach((o) => { if (o !== v) o.muted = true; });
+  if (v) { v.muted = !S.clipSound; if (v.paused) clipPlay(v); }
+  syncClipUi();
+}
+ACTIONS['clip-sound'] = (d) => { const box = document.querySelector(`[data-clip-post="${CSS.escape(d.id)}"]`); if (box) clipToggleSound(box); };
+ACTIONS['clip-full'] = (d) => {
+  const v = document.querySelector(`[data-clip-post="${CSS.escape(d.id)}"] video`); if (!v) return;
+  S.clipSound = true; v.muted = false; v.controls = true; syncClipUi();
+  const off = () => { if (!document.fullscreenElement) { v.controls = false; document.removeEventListener('fullscreenchange', off); } };
+  if (v.requestFullscreen) { v.requestFullscreen().then(() => document.addEventListener('fullscreenchange', off)).catch(() => {}); }
+  else if (v.webkitEnterFullscreen) { v.addEventListener('webkitendfullscreen', () => { v.controls = false; }, { once: true }); v.webkitEnterFullscreen(); }
+  clipPlay(v);
+};
+let clipTap = null;
+document.addEventListener('click', (e) => {   // single tap = sound on/off, double tap = like (never unlikes)
+  const box = e.target.closest?.('[data-clip-post]'); if (!box || e.target.closest('button')) return;
+  e.preventDefault(); e.stopPropagation(); const id = box.dataset.clipPost;
+  if (clipTap && clipTap.id === id) {
+    clearTimeout(clipTap.t); clipTap = null;
+    const burst = document.createElement('span'); burst.className = 'burst'; burst.innerHTML = icon('i-heart'); box.append(burst); setTimeout(() => burst.remove(), 800);
+    const p = findPost(id); if (meId() && p && !p.liked) ACTIONS.like({ id });
+    return;
+  }
+  clipTap = { id, t: setTimeout(() => { clipTap = null; clipToggleSound(box); }, 280) };
+}, true);
