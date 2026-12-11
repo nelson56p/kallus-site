@@ -719,3 +719,8 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .cp2-trim input[type=range]{width:100%;min-height:44px;accent-color:var(--gold)}
 .trim-bar{position:relative;height:8px;border-radius:4px;background:var(--line2)}.trim-bar span{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--gold)}
 .cp2-clipjob .prog{height:8px;border-radius:4px;background:var(--line2);overflow:hidden}.cp2-clipjob .prog span{display:block;height:100%;background:var(--gold);transition:width .25s linear}
+
+/* work clips fix (v33): grid/photo svg rules must not stretch badge + button icons; badge clear of Change */
+.ig-ph .clip-btn svg,.igp-cell .play-b svg,.reel-t .play-b svg,.tl-ph .play-b svg,.play-b svg{position:static;inset:auto;width:14px;height:14px;flex:none}
+.ig-ph .clip-btn svg{width:30px;height:30px}
+.cp2-prev .clip-dur{left:auto;right:10px;bottom:auto;top:62px}
