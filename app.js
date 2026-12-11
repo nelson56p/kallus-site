@@ -493,7 +493,7 @@ function buildSeed() {
     C('u_kyle', 'AWS D1.1 Structural Welding', 'certification', 'American Welding Society', 'AWS-1182', day(200), ahead(160)),
     C('u_maria', 'EPA 608 Universal', 'certification', 'US EPA (approved certifier)', '608-77120', day(600), null),
   ];
-  const visibility = Object.fromEntries(profiles.filter((p) => p.kind === 'worker').map((p) => [p.id, { profile: true, work: true, work_history: true, confirmed_hours: true, credentials: true, contact: false }]));
+  const visibility = Object.fromEntries(profiles.filter((p) => p.kind === 'worker').map((p) => [p.id, { profile: true, work: true, work_history: true, confirmed_hours: true, credentials: true, contact: false, connections: true }]));
   const shareGrants = [{ id: 'sg_1', workerId: 'u_cody', token: 'a1b2c3d4e5f6a7b8c9d0e1f2', label: 'Treasure State Solar — résumé', fields: ['profile', 'work', 'work_history', 'confirmed_hours', 'credentials'], expiresAt: new Date(now + 20 * DAY).toISOString(), revokedAt: null, viewCount: 3, lastViewedAt: at(2), createdAt: at(10), purpose: 'manual' }];
 
   // Crew posts ------------------------------------------------------------------
@@ -1112,7 +1112,21 @@ class MockAdapter {
   addCredential(workerId, c) { return this._io(() => { if (!c.name?.trim() || !c.issuer?.trim()) throw new Error('Name and issuer are required'); if (c.expiresOn && c.issuedOn && c.expiresOn <= c.issuedOn) throw new Error('Expiry must be after the issue date'); const x = { id: uid('cr'), workerId, name: c.name.trim(), kind: c.kind || 'certification', issuer: c.issuer.trim(), number: c.number?.trim() || null, region: 'MT', issuedOn: c.issuedOn || null, expiresOn: c.expiresOn || null, fileName: c.fileName || null, reminderDays: Number(c.reminderDays) || 0, createdAt: new Date().toISOString() }; this.db.credentials.push(x); return x; }); }
   updateCredential(workerId, id, c) { return this._io(() => { const x = this.db.credentials.find((k) => k.id === id && k.workerId === workerId); if (!x) throw new Error('That credential is gone'); if (!c.name?.trim() || !c.issuer?.trim()) throw new Error('Name and issuer are required'); if (c.expiresOn && c.issuedOn && c.expiresOn <= c.issuedOn) throw new Error('Expiry must be after the issue date'); Object.assign(x, { name: c.name.trim(), kind: c.kind || x.kind, issuer: c.issuer.trim(), number: c.number?.trim() || null, issuedOn: c.issuedOn || null, expiresOn: c.expiresOn || null, reminderDays: Number(c.reminderDays) || 0, ...(c.fileName ? { fileName: c.fileName } : {}) }); return x; }); }
   removeCredential(id, workerId) { return this._io(() => { this.db.credentials = this.db.credentials.filter((c) => !(c.id === id && c.workerId === workerId)); }); }
-  getVisibility(workerId) { return this._io(() => this.db.visibility[workerId] || {}); }
+  /** Another member's licenses & certs: public fields only (never the number, document or dates). Server twin: rpc('profile_credentials'). */
+  profileCredentials(viewerId, userId) { return this._io(() => { const own = viewerId === userId, p = this._p(userId);
+    if (!own && (!p || p.kind !== 'worker' || this._blk(viewerId).has(userId))) return { private: false, items: [] };
+    if (!own && (this.db.visibility[userId] || {}).credentials === false) return { private: true, items: [] };
+    const exp = (c) => !!c.expiresOn && daysUntil(c.expiresOn) < 0;
+    return { private: false, items: this.db.credentials.filter((c) => c.workerId === userId).map((c) => ({ name: c.name, kind: c.kind || 'license', issuer: c.issuer, region: c.region || null, expiresOn: c.expiresOn || null }))
+      .sort((a, b) => (exp(a) - exp(b)) || a.name.localeCompare(b.name)) }; }); }
+  /** A member's connections as another member sees them (mutual first). Server twin: rpc('user_connections'). */
+  userConnections(viewerId, userId, { limit = 100, offset = 0 } = {}) { return this._io(() => { this._tick(); const own = viewerId === userId, blk = this._blk(viewerId);
+    if (!own && (!this._p(userId) || blk.has(userId))) return { private: false, total: 0, people: [] };
+    const hide = !own && (this.db.visibility[userId] || {}).connections === false, mine = new Set(this._connIds(viewerId));
+    const all = this._connIds(userId).filter((id) => !blk.has(id)).map((id) => ({ user: { ...this._lite(id), region: this._p(id)?.region || '' }, mutual: mine.has(id), status: id === viewerId ? 'self' : this._status(viewerId, id) })).filter((x) => x.user.id)
+      .sort((a, b) => (b.mutual - a.mutual) || ((a.status === 'self') - (b.status === 'self')) || a.user.displayName.localeCompare(b.user.displayName));
+    return { private: hide, total: all.length, people: hide ? [] : all.slice(offset, offset + limit) }; }); }
+  getVisibility(workerId) { return this._io(() => ({ connections: true, ...(this.db.visibility[workerId] || {}) })); }
   updateVisibility(workerId, field, visible) { return this._io(() => { (this.db.visibility[workerId] ||= {})[field] = !!visible; return this.db.visibility[workerId]; }); }
   listShareGrants(workerId) { return this._io(() => this.db.shareGrants.filter((g) => g.workerId === workerId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))); }
   createShareGrant(workerId, { label, fields, expiresInDays, purpose = 'manual' }) { return this._io(() => { if (!fields?.length) throw new Error('Turn on at least one section to share'); const g = { id: uid('sg'), workerId, token: token(12), label: label || 'Share link', fields, expiresAt: expiresInDays ? new Date(Date.now() + expiresInDays * DAY).toISOString() : null, revokedAt: null, viewCount: 0, lastViewedAt: null, createdAt: new Date().toISOString(), purpose }; this.db.shareGrants.push(g); return g; }); }
@@ -1551,7 +1565,9 @@ class SupabaseAdapter {
     return r;
   }
   async removeCredential(id) { const r = await this._q(this.sb.from('credentials').select('document_path').eq('id', id).single()); await this._q(this.sb.from('credentials').delete().eq('id', id)); if (r.document_path) await this.sb.storage.from('passport-docs').remove([r.document_path]); }
-  async getVisibility(workerId) { return { profile: true, work: true, work_history: true, confirmed_hours: true, credentials: true, contact: false, ...Object.fromEntries((await this._q(this.sb.from('passport_visibility').select('field, visible').eq('worker_id', workerId))).map((r) => [r.field, r.visible])) }; }
+  async profileCredentials(viewerId, userId) { const r = await this._q(this.sb.rpc('profile_credentials', { p_user: userId })); return { private: !!r?.private, items: (r?.items || []).map((c) => ({ name: c.name, kind: c.kind, issuer: c.issuer, region: c.region || null, expiresOn: c.expires_on || null })) }; }
+  async userConnections(viewerId, userId, { limit = 100, offset = 0 } = {}) { const r = await this._q(this.sb.rpc('user_connections', { p_user: userId, p_limit: limit, p_offset: offset })); return { private: !!r?.private, total: r?.total || 0, people: (r?.people || []).map((x) => ({ user: { ...Row.lite(x.profile), region: x.profile?.region || '' }, mutual: !!x.mutual, status: x.status })) }; }
+  async getVisibility(workerId) { return { profile: true, work: true, work_history: true, confirmed_hours: true, credentials: true, contact: false, connections: true, ...Object.fromEntries((await this._q(this.sb.from('passport_visibility').select('field, visible').eq('worker_id', workerId))).map((r) => [r.field, r.visible])) }; }
   async updateVisibility(workerId, field, visible) { await this._q(this.sb.from('passport_visibility').upsert({ worker_id: workerId, field, visible }, { onConflict: 'worker_id,field' })); return this.getVisibility(workerId); }
   async listShareGrants(workerId) { return (await this._q(this.sb.from('share_grants').select('*').eq('worker_id', workerId).order('created_at', { ascending: false }))).map(Row.grant); }
   async createShareGrant(workerId, { label, fields, expiresInDays, purpose = 'manual' }) { return Row.grant(await this._q(this.sb.from('share_grants').insert({ worker_id: workerId, label, fields, purpose, expires_at: expiresInDays ? new Date(Date.now() + expiresInDays * DAY).toISOString() : null }).select().single())); }
@@ -1583,7 +1599,7 @@ async function createAdapter() {
   return new MockAdapter({ latency: CONFIG.mockLatencyMs, storageKey: CONFIG.storageKey });
 }
 const API_METHODS = ['crewChatInbox', 'crewChatMute', 'crewChatMuteMember', 'dmInbox', 'dmUnread', 'dmOpen', 'dmThread', 'dmSend', 'dmMarkRead', 'dmRespond', 'dmDelete', 'dmSubscribe', 'dmSubscribeInbox', 'listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
-  'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
+  'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'profileCredentials', 'userConnections', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
   'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'signOut', 'completeOnboarding', 'createCompany', 'joinCompany', 'getCompanyCode', 'docUrl'];
 const KallusAPI = {
@@ -2289,6 +2305,7 @@ function viewCompose() {
 }
 function viewUser() {
   const u = S.user; if (!u) return skel(1);
+  if (S.params?.[1] === 'connections') return viewUserConnections();
   const mine = u.id === meId(), st = S.userConn, blocked = st?.blockedByMe || isBlocked(u.id);
   if (blocked && !mine) return `<section class="card" style="text-align:center;padding:24px 14px">${avBox(u.displayName, u.color, null, 'lg')}<h2 style="margin-top:10px">${esc(u.displayName)}</h2>
     <p class="sm muted" style="max-width:40ch;margin:8px auto 14px">You blocked this person. They can’t connect with you or comment on your posts, and you won’t see their posts.</p>
@@ -2296,7 +2313,7 @@ function viewUser() {
   const cn = st?.count, posts = S.userPosts, work = S.userWork, bd = u.badge || { criteria: [] };
   const stat = (n, l, href) => (href ? `<a class="igp-st" href="${href}"><b>${n}</b><span>${l}</span></a>` : `<div class="igp-st"><b>${n}</b><span>${l}</span></div>`);
   return `<section class="igp" aria-label="${esc(u.displayName)} profile">
-    <div class="igp-top"><div class="igp-av">${av(u, 'xl')}</div><div class="igp-stats">${stat(posts?.length ?? '–', 'posts')}${stat(cn ?? '–', cn === 1 ? 'connection' : 'connections', mine ? '#/connections' : '')}${stat(u.followers ?? 0, u.followers === 1 ? 'follower' : 'followers')}</div>
+    <div class="igp-top"><div class="igp-av">${av(u, 'xl')}</div><div class="igp-stats">${stat(posts?.length ?? '–', 'posts')}${stat(cn ?? '–', cn === 1 ? 'connection' : 'connections', mine ? '#/connections' : meId() ? `#/u/${esc(u.id)}/connections` : '')}${stat(u.followers ?? 0, u.followers === 1 ? 'follower' : 'followers')}</div>
       ${!mine && meId() ? `<button class="iconbtn umenu" type="button" data-action="user-menu" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}" aria-label="More options for ${esc(u.displayName)}">${icon('i-more')}</button>` : ''}</div>
     <div class="igp-id"><h2>${esc(u.displayName)}${seal(bd.verified)}</h2>
       <div class="igp-sub">${[u.handle ? `@${esc(u.handle)}` : '', esc(u.title || '')].filter(Boolean).join(' · ')}</div>
@@ -2311,7 +2328,34 @@ function viewUser() {
   ${!posts ? skel(1) : posts.length ? `<div class="igp-grid">${posts.map((p) => `<a class="igp-cell" href="#/post/${esc(p.id)}" aria-label="Post: ${esc((p.body || 'photo').slice(0, 40))}">${p.photos?.[0] ? photoHtml(p.photos[0], false) : `<span class="igp-txt">${esc((p.body || '').slice(0, 90))}</span>`}${p.video ? playBadge(p.video) : (p.photos || []).length > 1 ? '<span class="igp-multi" aria-hidden="true">❐</span>' : ''}</a>`).join('')}</div>`
     : mine ? emptyNext('Share your first post', 'A photo of a job you’re proud of is a great start.', '#/compose', 'New post') : `<div class="igp-empty">No posts yet</div>`}
   ${u.kind === 'worker' ? `<section class="card section igp-pp" aria-labelledby="igp-pp-h"><div class="row between"><div><h3 id="igp-pp-h">${icon('i-passport')} Passport</h3><div class="xs muted">${bd.verified ? 'Verified tradesperson' : `${bd.criteria.filter((c) => c.met).length}/${bd.criteria.length} toward Verified`} · ${work ? work.length : '–'} finished job${work?.length === 1 ? '' : 's'}</div></div>${mine ? '<a class="btn small" href="#/passport">Open</a>' : ''}</div>
-    <div style="margin-top:10px">${workReel(work, 'user', mine)}</div></section>` : ''}`;
+    <div style="margin-top:10px">${workReel(work, 'user', mine)}</div>${pubCreds(u, mine)}</section>` : ''}`;
+}
+const CRED_KIND = { license: 'License', certification: 'Certification', training: 'Training', safety: 'Safety' };
+/** What someone else may see of a license or cert: type, name, issuer, state, expiry. Never the number, a document or an issue date. */
+const pubCredState = (c) => (!c.expiresOn ? { label: 'No expiry', expired: false } : daysUntil(c.expiresOn) < 0 ? { label: 'Expired', expired: true } : { label: `Valid through ${fmtDate(c.expiresOn, { month: 'short', year: 'numeric' })}`, expired: false });
+function pubCreds(u, mine) {
+  const c = S.userCreds; if (!c) return '';
+  const first = esc((u.displayName || 'This member').split(' ')[0]);
+  if (c.private) return `<div class="pcreds" aria-labelledby="pcreds-h"><h4 id="pcreds-h">Licenses &amp; certs</h4><p class="pcreds-priv">${icon('i-shield')}<span><b>Private.</b> ${first} keeps licenses and certs to themselves.</span></p></div>`;
+  if (!c.items.length) return mine ? `<div class="pcreds" aria-labelledby="pcreds-h"><h4 id="pcreds-h">Licenses &amp; certs</h4><p class="xs muted" style="margin:0">None yet. <a href="#/passport">Add yours in Passport</a>. Members will see the name, issuer and expiry only, never your numbers or documents.</p></div>` : '';
+  const hidden = mine && S.userVis && S.userVis.credentials === false;
+  return `<div class="pcreds" aria-labelledby="pcreds-h"><h4 id="pcreds-h">Licenses &amp; certs <span class="pcreds-n">${c.items.length}</span></h4>
+    ${hidden ? `<p class="xs muted" style="margin:0 0 6px">Only you can see this right now. <a href="#/me">Privacy settings</a></p>` : ''}
+    <ul class="pcreds-l">${c.items.map((x) => { const st = pubCredState(x), sub = [CRED_KIND[x.kind], x.issuer, x.region].filter(Boolean).join(' · ');
+      return `<li class="pcred${st.expired ? ' is-exp' : ''}"><div class="pcred-t"><b>${esc(x.name)}</b><div class="xs muted">${esc(sub)}</div></div><span class="pcred-s xs">${esc(st.label)}</span></li>`; }).join('')}</ul>
+    ${mine ? '<a class="xs" href="#/passport">Manage in Passport</a>' : ''}</div>`;
+}
+function viewUserConnections() {
+  const u = S.user, L = S.userConns; if (!u) return skel(1);
+  const mine = u.id === meId(), first = esc((u.displayName || 'This member').split(' ')[0]);
+  const head = `<a class="uc-back" href="#/u/${esc(u.id)}">${icon('i-back')}<span>${mine ? 'My profile' : esc(u.displayName)}</span></a>`;
+  if (!L) return head + skel(3);
+  const n = L.total, mut = L.people.filter((x) => x.mutual && x.status !== 'self').length;
+  const title = `<div class="uc-h">${av(u, 'sm')}<div class="grow"><h2>${mine ? 'Your connections' : `${first}’s connections`}</h2><div class="xs muted">${n} ${n === 1 ? 'connection' : 'connections'}${!mine && mut ? ` · ${mut} mutual` : ''}</div></div></div>`;
+  if (L.private) return `${head}${title}<div class="card uc-priv">${icon('i-shield')}<div><b>Private</b><div class="sm muted">${first} keeps their connections private. You can still see how many there are.</div></div></div>`;
+  const row = (x) => { const p = x.user, who = x.status === 'self' ? 'You' : x.mutual ? 'Mutual connection' : '';
+    return `<div class="prow-item ev-row">${av(p, 'sm')}<a class="grow ev-l" href="#/u/${esc(p.id)}"><div class="sm name">${esc(p.displayName)}${seal(p.badge?.verified)}</div><div class="xs muted ell">${esc([TRADES[p.trade] || p.title, nmPlace(p)].filter(Boolean).join(' · ')) || 'Member'}</div>${who ? `<div class="xs sres-why">${who}</div>` : ''}</a><div class="ev-a">${connectBtn(p, 'xs')}${messageBtn(p)}</div></div>`; };
+  return `${head}${title}${L.people.length ? `<div class="card nyl ev-list">${L.people.map(row).join('')}</div>` : '<div class="empty">No connections to show yet.</div>'}`;
 }
 
 // 12. Passport ---------------------------------------------------------------------
@@ -2453,6 +2497,12 @@ function viewPassport() {   // passport trim (v30)
 
 
 // 13. Me -----------------------------------------------------------------------------
+const PRIV_FIELDS = [['connections', 'Show my connections', 'Other members can open your connections list. Off: they only see the count.'], ['credentials', 'Show my licenses & certs', 'Other members see name, issuer and expiry on your profile. Off: they see “Private”.']];
+function privacyCard() {
+  const v = S.myVis; if (!v) return '';
+  return `<section class="card section" aria-labelledby="h-priv"><h3 id="h-priv">Passport privacy</h3><p class="xs muted" style="margin:4px 0 6px">Both are on by default. Your license numbers, documents and confirmed hours are never shown to other members.</p>
+    ${PRIV_FIELDS.map(([k, l, d]) => `<div class="row between priv-row"><span class="grow"><b class="sm" style="color:var(--ink)">${l}</b><span class="xs muted" style="display:block">${d}</span></span><label class="switch"><input type="checkbox" data-action="toggle-pvis" data-field="${k}" ${v[k] !== false ? 'checked' : ''}><span class="tr"></span><span class="sr-only">${l}</span></label></div>`).join('')}</section>`;
+}
 function viewMe() {
   const me = S.me; if (!me) return skel(1);
   const worker = !isEmployer();
@@ -2460,6 +2510,7 @@ function viewMe() {
   ${meMsgCard()}
   ${meConnCard()}
   ${LIVE && !isEmployer() ? `<section class="card section">${nmToggle(true)}</section>` : ''}
+  ${worker ? privacyCard() : ''}
   ${LIVE ? '' : `<section class="card section"><h3>Demo role</h3><p class="xs muted" style="margin:4px 0 10px">Switch between the worker and employer side of the app.</p><div class="seg" role="group" aria-label="Demo role">${['worker', 'employer'].map((r) => `<button type="button" data-action="set-role" data-role="${r}" aria-pressed="${S.role === r}">${r === 'worker' ? 'Worker · Cody' : 'Employer · Tess'}</button>`).join('')}</div></section>`}
   ${S.isAdmin ? `<a class="card section me-jobs me-admin" href="#/admin"><span class="cicon sm">${ADM_ICON}</span><span class="grow"><b class="sm">Admin</b><span class="xs muted">Stats and traffic · only you see this</span></span><span aria-hidden="true">›</span></a>` : ''}
   ${worker ? `<a class="card section me-jobs" href="#/jobs"><span class="cicon sm">${icon('i-jobs')}</span><span class="grow"><b class="sm">Jobs</b><span class="xs muted">Find work near you</span></span><span aria-hidden="true">›</span></a>` : ''}
@@ -2894,7 +2945,7 @@ function renderSheet(sh) {
       <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">Trades</legend><div class="row wrap">${Object.entries(TRADES).map(([t, l]) => `<label class="chip" style="cursor:pointer"><input type="checkbox" name="trades" value="${t}" ${(s.trades || []).includes(t) ? 'checked' : ''} class="sr-only"> ${esc(l)}</label>`).join('')}</div></fieldset>
       <div class="field"><label for="ow-n">Short note (optional)</label><input id="ow-n" name="note" class="input" maxlength="280" value="${esc(s.note || '')}" placeholder="e.g. Looking for commercial work, have my own truck"></div>
       <button class="btn gold block" type="submit">Save</button>
-      <p class="xs muted" style="margin:0">Employers see your name, trade, town, Verified status and credential count. Your full Passport stays private until you apply or share it.</p></form>`;
+      <p class="xs muted" style="margin:0">Employers see your name, trade, town, Verified status and credential count. Other members can see your licenses and certs (name, issuer and expiry) and your connections, and you can turn either off under Me → Passport privacy. Your license numbers, documents and confirmed hours stay private until you apply or share them.</p></form>`;
   }
   if (k === 'reach-out') {
     const s = (S.seekers || []).find((x) => x.workerId === sh.id); const w = s?.worker; const emp = S.employers.find((e) => e.id === S.me?.employerId);
@@ -3039,13 +3090,13 @@ async function loadRoute() {
   else if (r === 'everyone') { await loadBeta(); S.everyone = isEmployer() ? [] : await KallusAPI.everyoneOnKallus(meId(), 300).catch(() => S.everyone || []); }
   else if (r === 'search') { if (!S.sTowns) S.sTowns = await KallusAPI.peopleTowns(meId()).catch(() => []); await runSearch(); }
   else if (r === 'place') S.place = await KallusAPI.placeSummary(meId(), p0, S.params[1] || '');
-  else if (r === 'u') { const [user, userPosts, userWork] = await Promise.all([KallusAPI.getProfile(p0), KallusAPI.listUserPosts(p0, meId()), KallusAPI.listWorkEntries(p0).catch(() => [])]); Object.assign(S, { user, userPosts, userWork }); S.userConn = meId() ? await KallusAPI.connectionState(meId(), p0).catch(() => null) : null; if (S.openAfter) { S.sheet = S.openAfter; S.openAfter = null; } }
+  else if (r === 'u') { const [user, userPosts, userWork] = await Promise.all([KallusAPI.getProfile(p0), KallusAPI.listUserPosts(p0, meId()), KallusAPI.listWorkEntries(p0).catch(() => [])]); Object.assign(S, { user, userPosts, userWork }); S.userConn = meId() ? await KallusAPI.connectionState(meId(), p0).catch(() => null) : null; if (meId() && user?.kind === 'worker') S.userCreds = await KallusAPI.profileCredentials(meId(), user.id).catch(() => null); if (meId() && user?.id === meId()) S.userVis = await KallusAPI.getVisibility(meId()).catch(() => null); if (S.params[1] === 'connections' && meId()) S.userConns = await KallusAPI.userConnections(meId(), user.id, { limit: 300 }).catch(() => ({ private: false, total: 0, people: [] })); if (S.openAfter) { S.sheet = S.openAfter; S.openAfter = null; } }
   else if (r === 'compose') { if (!isEmployer()) await loadPP(); }
   else if (r === 'passport') { await loadPP(); S.myConn = await KallusAPI.connectionState(meId(), meId()).catch(() => null); if (S.openAfter) { S.sheet = S.openAfter; S.openAfter = null; } }
   else if (r === 'jobs') await loadJobs();
   else if (r === 'job') { S.jobDetail = await KallusAPI.getJob(p0); if (!isEmployer()) { S.apps = await KallusAPI.listApplications({ workerId: meId() }); if (!S.pp) await loadPP(); } }
   else if (r === 'company') S.myJobs = await KallusAPI.listJobs({ employerId: S.me.employerId });
-  else if (r === 'me') { S.myConn = await KallusAPI.connectionState(meId(), meId()).catch(() => null); if (!isEmployer()) S.seeker = await KallusAPI.getSeeker(meId()); else if (LIVE && S.me?.employerId) S.companyCode = await KallusAPI.getCompanyCode(S.me.employerId); }
+  else if (r === 'me') { S.myConn = await KallusAPI.connectionState(meId(), meId()).catch(() => null); if (!isEmployer()) S.myVis = await KallusAPI.getVisibility(meId()).catch(() => S.myVis || null); if (!isEmployer()) S.seeker = await KallusAPI.getSeeker(meId()); else if (LIVE && S.me?.employerId) S.companyCode = await KallusAPI.getCompanyCode(S.me.employerId); }
   else if (r === 'messages') {
     if (!p0 || p0 === 'requests') S.dmInbox = await KallusAPI.dmInbox(meId());
     else if (p0 === 'crews') S.cgInbox = await KallusAPI.crewChatInbox(meId());
@@ -3228,7 +3279,7 @@ async function route() {
   }
   if (r === 'u' && String(parts[1] || '').startsWith('@') && (!LIVE || S.session)) {   // #/u/@username (from kallus.app/@username)
     const id = await KallusAPI.profileByHandle(parts[1]).catch(() => null);
-    if (id) { location.replace(`#/u/${encodeURIComponent(id)}`); return; }
+    if (id) { location.replace(`#/u/${encodeURIComponent(id)}${parts[2] === 'connections' ? '/connections' : ''}`); return; }
     toast(`No one on Kallus is ${parts[1]}`, true); r = 'search';
   }
   if (r === 'messages' && parts[1] === 'to' && parts[2] && meId()) {   // #/messages/to/<userId>: find or start the conversation
@@ -3242,7 +3293,7 @@ async function route() {
   if (r === 'compose' && S.route !== 'crews') S.compose.crewId = null;
   S.route = r; S.params = parts.slice(1); trackHit(r);
   if (r === 'messages' && S.dmThread?.id !== parts[1]) { const pre = S.dmPrefill?.convId === parts[1] ? S.dmPrefill.text : ''; if (pre) S.dmPrefill = null; S.dmThread = null; S.dmGone = null; S.dm = { ...S.dm, draft: pre, photo: null, warned: null, typingUntil: 0 }; }
-  if (r === 'post') { S.post = null; S.comments = null; S.replyTo = null; } if (r === 'u') S.userConn = null; if (r === 'place') S.place = null; if (r === 'u') { S.user = null; S.userPosts = null; S.userWork = null; } if (r === 'confirm') { S.confirm = null; S.confirmDispute = false; } if (r === 'share') S.shared = null; if (r === 'job') S.jobDetail = null; if (r === 'crews' && ![S.crewPage?.id, S.crewPage?.slug].includes(parts[1])) { S.crewPage = null; S.crewPosts = null; } if (r === 'crews') S.crewDraft = null;
+  if (r === 'post') { S.post = null; S.comments = null; S.replyTo = null; } if (r === 'u') S.userConn = null; if (r === 'place') S.place = null; if (r === 'u') { S.user = null; S.userPosts = null; S.userWork = null; S.userCreds = null; S.userConns = null; S.userVis = null; } if (r === 'confirm') { S.confirm = null; S.confirmDispute = false; } if (r === 'share') S.shared = null; if (r === 'job') S.jobDetail = null; if (r === 'crews' && ![S.crewPage?.id, S.crewPage?.slug].includes(parts[1])) { S.crewPage = null; S.crewPosts = null; } if (r === 'crews') S.crewDraft = null;
   if (S.sheet) S.sheet = null;
   render(); window.scrollTo(0, 0);
   await refresh();
@@ -3436,7 +3487,7 @@ function updateComposePreview() {   // cleanup (v28): re-render compose, keep ty
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]'); if (!el) return;
   const a = el.dataset.action;
-  if (['pick-photo', 'pick-avatar', 'pick-work-photos', 'pick-evidence', 'toggle-vis', 'job-filter', 'seek-filter', 'ob-kind'].includes(a)) return; // handled on change
+  if (['pick-photo', 'pick-avatar', 'pick-work-photos', 'pick-evidence', 'toggle-vis', 'toggle-pvis', 'job-filter', 'seek-filter', 'ob-kind'].includes(a)) return; // handled on change
   if (el.tagName === 'A' && a !== 'close-sheet-nav') e.preventDefault();
   const fn = ACTIONS[a]; if (fn) fn({ ...el.dataset });
 });
@@ -3452,6 +3503,7 @@ document.addEventListener('change', async (e) => {
   else if (a === 'pick-work-photos' && el.files.length) { for (const file of [...el.files]) { if (workDraft.photos.length >= 6) { toast('Up to 6 photos per entry', true); break; } const src = await run(() => readPhoto(file, LIVE ? 1600 : 900)); if (src) workDraft.photos.push({ type: 'upload', src, alt: 'Work photo' }); } el.value = ''; updateWorkPhotos(); }
   else if (a === 'pick-evidence' && el.files[0]) { const src = await run(() => readPhoto(el.files[0], 800)); if (src) { evidencePhoto = { type: 'upload', src, alt: 'Jobsite photo' }; document.getElementById('lh-ph-l').textContent = `Photo added · ${el.files[0].name}`; } }
   else if (a === 'ob-kind') { document.querySelectorAll('.ob-worker').forEach((x) => (x.hidden = el.value !== 'worker')); document.querySelectorAll('.ob-employer').forEach((x) => (x.hidden = el.value !== 'employer')); const t = document.getElementById('ob-ti'); if (t) t.placeholder = el.value === 'worker' ? 'Journeyman Electrician' : 'Hiring Manager'; }
+  else if (a === 'toggle-pvis') { const v = await run(() => KallusAPI.updateVisibility(meId(), el.dataset.field, el.checked), el.checked ? 'Now visible to other members' : 'Now private'); S.myVis = v || (await KallusAPI.getVisibility(meId()).catch(() => S.myVis)); S.pp = null; render(); }
   else if (a === 'toggle-vis') { await run(() => KallusAPI.updateVisibility(meId(), el.dataset.field, el.checked)); await loadPP(); render(); }
   else if (a === 'job-filter' && el.dataset.key !== 'q') { S.jobF[el.dataset.key] = el.value; refresh({ base: false }); }
   else if (a === 'seek-filter') { S.seekF[el.dataset.key] = el.type === 'checkbox' ? el.checked : el.value; refresh({ base: false }); }
@@ -3591,7 +3643,7 @@ const FORMS = {
   'vouch-work': async (fd, form) => { if (await run(() => KallusAPI.vouchWorkEntry(form.dataset.id, meId(), { note: fd.get('note') }), 'Vouched. Thanks for backing their work.')) { await refresh({ base: false }); if (S.sheet) setState((s) => { s.sheet = { ...s.sheet, v: Date.now() }; }); } },
   'add-cred': async (fd, form) => { const f = fd.get('file'); const d = Object.fromEntries(fd); d.fileName = f && f.name ? f.name : null; d.file = f && f.size ? f : null; const id = form?.dataset?.id; if (await run(() => (id ? KallusAPI.updateCredential(meId(), id, d) : KallusAPI.addCredential(meId(), d)), id ? 'Credential updated' : 'Credential saved')) { S.sheet = null; refresh(); } },
   'create-share': async (fd) => {
-    const fields = Object.entries(S.pp.visibility).filter(([, v]) => v).map(([k]) => k);
+    const fields = Object.entries(S.pp.visibility).filter(([k, v]) => v && k in SHARE_FIELDS).map(([k]) => k);
     const g = await run(() => KallusAPI.createShareGrant(meId(), { label: fd.get('label').trim() || 'Share link', fields, expiresInDays: Number(fd.get('exp')) }), 'Share link created');
     if (g) { S.lastLink = { kind: 'share', token: g.token }; refresh(); }
   },
