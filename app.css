@@ -904,3 +904,27 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .role-card.soon{padding:12px;cursor:not-allowed;opacity:.55;border-style:dashed;background:transparent}
 .role-card.soon b{color:var(--mute)}
 .pill.tiny.soon-tag{margin-left:4px;vertical-align:1px}
+
+/* Worked with (v48): company tag + confirmation on Passport work entries */
+.ww{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.ww-l{display:flex;align-items:center;gap:8px;min-width:0}.ww-l>svg{width:18px;height:18px;color:var(--gold-t);flex:none}.ww-l .sm{flex:1;min-width:0}.ww-l a{font-weight:700;color:var(--gold-t)}
+.ww-ch{margin-left:auto;flex:none}
+.ww-st{display:flex;align-items:center;gap:7px;font-size:12.5px;padding:7px 9px;border-radius:9px}.ww-st svg{width:15px;height:15px;flex:none}
+.ww-st.ok{color:var(--gold-t);background:var(--gold-bg);border:1px solid #a8843f55}
+.ww-st.pend{color:var(--mute);background:var(--card2,rgba(0,0,0,.03));border:1px dashed var(--line2)}
+.ww-add{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 12px;border:1px dashed var(--line2);border-radius:12px;background:transparent;color:var(--gold-t);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}.ww-add svg{width:16px;height:16px}
+.pill.co-chip{color:var(--gold-t);border-color:#a8843f66;background:var(--gold-bg);font-weight:700}.co-chip .i,.co-chip svg{width:12px;height:12px}
+.co-count{display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:12.5px;color:var(--gold-t)}.co-count svg{width:14px;height:14px}
+.reel-c{position:absolute;right:6px;top:6px;width:22px;height:22px;border-radius:50%;background:#a8843f;color:#fff;display:inline-flex;align-items:center;justify-content:center}.reel-c svg{width:13px;height:13px}
+.co-field{position:relative}.co-sugg{display:flex;flex-direction:column;gap:2px;margin-top:4px}.co-sugg:empty{display:none}
+.co-opt{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);text-align:left;font:inherit;color:var(--ink);cursor:pointer}
+.co-opt .grow{display:flex;flex-direction:column;min-width:0}.co-av{width:30px;height:30px;border-radius:8px;color:#fff;display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
+.co-on{color:var(--gold-t);font-weight:700;flex:none}.co-h{margin-top:5px}.co-h.ok{color:var(--gold-t);font-weight:600}
+.coreq{padding:12px;margin:0 0 12px;border:1px solid #a8843f55;border-radius:14px;background:var(--gold-bg)}.coreq.full{margin-top:4px}
+.coreq-h{display:flex;align-items:center;gap:8px;margin-bottom:4px}.coreq-h h3{margin:0;font-size:15px}
+.pill.co-n{color:#fff;background:#a8843f;border-color:#a8843f;font-weight:800}
+.coreq-i{display:flex;gap:10px;padding:10px 0;border-top:1px solid #a8843f33}.coreq-i:first-of-type{border-top:0}
+.coreq-ph{width:64px;height:64px;border-radius:10px;overflow:hidden;flex:none;background:var(--card)}.coreq-ph img,.coreq-ph svg{width:100%;height:100%;object-fit:cover}
+.coreq-w{color:var(--ink);display:inline-flex;align-items:center;gap:4px}.coreq-d{margin:2px 0}
+.coreq-row .pill.co-n{margin-left:auto}
+
