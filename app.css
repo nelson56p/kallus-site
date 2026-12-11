@@ -841,3 +841,14 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .aiq-legend{margin-top:6px;line-height:1.5}.aiq-legend b{color:var(--ink)}
 .aiq-h{margin:0 0 6px;font-weight:600}
 @media (max-width:380px){.aiq-cols{grid-template-columns:1fr}}
+/* Tradesperson v45: work status + Hiring tag */
+.pill.hire{color:var(--gold-t);border-color:#a8843f66;background:#a8843f14;font-weight:700}
+.pill.tiny.hire,.igp-work .pill,.ppx-work .pill{margin-left:6px}
+.igp-work,.ppx-work{color:var(--ink);font-weight:600}
+.ppx-ws{display:inline-block;margin-top:4px;color:var(--gold-t)}
+.ws-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ws-chips .chip{cursor:pointer}
+.ws-chips .chip:has(input:checked){background:var(--ink);color:#fff;border-color:var(--ink)}
+.hire-row{gap:10px;align-items:center}
+.ws-filter .chip[aria-pressed="true"]{background:var(--gold-t);border-color:var(--gold-t);color:#fff}
+.sres .pill.tiny{margin-left:6px}

@@ -317,7 +317,7 @@ const safeImg = (src) => {
   const ok = s.startsWith('data:image/jpeg') || s.startsWith('data:image/png') || s.startsWith('data:image/webp') || s.startsWith('data:image/gif') || s.startsWith('blob:') || (CONFIG.supabaseUrl && s.startsWith(`${CONFIG.supabaseUrl}/storage/`));
   return ok ? esc(s) : '';
 };
-const PUBLIC_PROFILE = 'id, kind, display_name, handle, trade, title, city, region, country, color, avatar_url, identity_verified, created_at, verified';
+const PUBLIC_PROFILE = 'id, kind, display_name, handle, trade, title, city, region, country, color, avatar_url, identity_verified, created_at, verified, work_status, business_name, hiring';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const uid = (p) => `${p}_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`;
@@ -428,7 +428,7 @@ function buildSeed() {
     P('u_luis', { displayName: 'Luis Ortega', handle: 'luis.o', trade: 'concrete', title: 'Concrete Finisher', ...city('Belgrade'), color: '#cdb3ff', bio: 'Flatwork, shop slabs, stamped patios. Looking for a year-round crew.', passions: ['Soccer'] }),
     P('u_dakota', { displayName: 'Dakota Reese', handle: 'dreese', trade: 'electrical', title: 'Apprentice Electrician (2nd yr)', ...city('Livingston'), color: '#ffd27a', bio: '2nd-year apprentice. Learning fast, showing up early.', passions: ['Rodeo'] }),
     P('u_ben', { displayName: 'Ben Halvorsen', handle: 'benh', trade: 'electrical', title: 'Master Electrician · Mentor', ...city('Helena'), color: '#b8d98a', bio: '30 years in the trade. I mentor apprentices — ask me anything.', passions: ['Woodworking'] }),
-    P('u_kyle', { displayName: 'Kyle Brandt', handle: 'kbrandt', trade: 'welding', title: 'Structural Welder (AWS D1.1)', ...city('Great Falls'), color: '#ff9d8f', bio: 'Structural & pipe. Willing to travel for the right job.', passions: ['Truck builds'] }),
+    P('u_kyle', { displayName: 'Kyle Brandt', handle: 'kbrandt', trade: 'welding', workStatus: 'taking_jobs', title: 'Structural Welder (AWS D1.1)', ...city('Great Falls'), color: '#ff9d8f', bio: 'Structural & pipe. Willing to travel for the right job.', passions: ['Truck builds'] }),
     P('u_maria', { displayName: 'Maria Sandoval', handle: 'msandoval', trade: 'hvac', title: 'HVAC Service Tech', ...city('Bozeman'), color: '#7fe0c9', bio: 'Heat pumps & boilers. EPA 608 Universal.', passions: ['Trail running'], identityVerified: false }),
     { id: 'u_tess', kind: 'employer', employerId: 'emp_bridger', displayName: 'Tess Hall', handle: 'tess.bridger', trade: null, title: 'Hiring Manager · Bridger Builders', ...city('Bozeman'), color: '#c9a463', bio: 'Custom homes in the Gallatin Valley since 2004.', identityVerified: true, joinedAt: at(300), passions: [] },
     { id: 'u_ray', kind: 'employer', employerId: 'emp_timberworks', displayName: 'Ray Dunning', handle: 'ray.bst', trade: null, title: 'Owner · Big Sky Timberworks', ...city('Big Sky'), color: '#a8743f', bio: '', identityVerified: true, joinedAt: at(280), passions: [] },
@@ -653,7 +653,7 @@ class MockAdapter {
     return { workEntries: w.length, workEntriesWithPhotos: Math.min(withPhoto.length, keys.size), vouchedEntries: w.filter((x) => x.vouchedById).length };
   }
   _profile(p) { if (!p) return null; const stats = p.kind === 'worker' ? this._stats(p.id) : null; return { ...p, stats, badge: Domain.badge(p, stats) }; }
-  _lite(id) { const p = this._profile(this._p(id)); return p && { id: p.id, kind: p.kind, displayName: p.displayName, handle: p.handle, title: p.title, trade: p.trade, city: p.city, color: p.color, avatarUrl: p.avatarUrl || null, employerId: p.employerId || null, badge: { verified: p.badge.verified, identity: p.identityVerified } }; }
+  _lite(id) { const p = this._profile(this._p(id)); return p && { id: p.id, kind: p.kind, displayName: p.displayName, handle: p.handle, title: p.title, trade: p.trade, city: p.city, color: p.color, avatarUrl: p.avatarUrl || null, employerId: p.employerId || null, workStatus: p.workStatus || null, businessName: p.businessName || null, hiring: !!p.hiring, badge: { verified: p.badge.verified, identity: p.identityVerified } }; }
   _post(p, viewerId) {
     const likes = this.db.likes.filter((l) => l.postId === p.id);
     const he = p.hourEntryId && this.db.hourEntries.find((e) => e.id === p.hourEntryId);
@@ -711,7 +711,12 @@ class MockAdapter {
     return out; }); }
   setHandle(userId, raw) { return this._io(() => { const r = this.handleAvailable.call({ ...this, _io: (f) => f() }, userId, raw); if (!r.ok) throw new Error(`Username: ${r.reason}`); const p = this._p(userId); p.handle = r.handle; p.handleChosen = true; return r.handle; }); }
   profileByHandle(raw) { return this._io(() => { const h = normHandle(raw); return this.db.profiles.find((p) => String(p.handle).toLowerCase() === h)?.id || null; }); }
-  updateProfile(userId, d) { return this._io(() => { const p = this._p(userId); if (!p) throw new Error('Profile not found'); Object.assign(p, { displayName: d.displayName, title: d.title || null, bio: d.bio || null, ...(p.kind === 'worker' ? { trade: d.trade || p.trade, passions: String(d.passions || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8) } : {}), ...(d.city ? { city: d.city, region: d.region || p.region, country: d.country || '', lat: d.lat ?? null, lng: d.lng ?? null } : {}) }); }); }
+  updateProfile(userId, d) { return this._io(() => { const p = this._p(userId); if (!p) throw new Error('Profile not found'); Object.assign(p, { displayName: d.displayName, title: d.title || null, bio: d.bio || null, ...(p.kind === 'worker' ? { workStatus: WORK_STATUS[d.workStatus] ? d.workStatus : null, businessName: String(d.businessName || '').replace(/\s+/g, ' ').trim().slice(0, 80) || null, trade: d.trade || p.trade, passions: String(d.passions || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8) } : {}), ...(d.city ? { city: d.city, region: d.region || p.region, country: d.country || '', lat: d.lat ?? null, lng: d.lng ?? null } : {}) }); }); }
+  setHiring(userId, on, business) { return this._io(() => { const p = this._p(userId); if (!p || p.kind !== 'worker') throw new Error('Company accounts already post jobs');
+    if (on) { if (!p.employerId) { const e = { id: uid('emp'), name: (business || p.businessName || p.displayName).trim().slice(0, 120), city: p.city, region: p.region || 'MT', color: p.color, verified: false }; this.db.employers.push(e); this.db.employerMembers.push({ employerId: e.id, userId, role: 'owner' }); p.employerId = e.id; }
+      if (business && !p.businessName) p.businessName = business.trim().slice(0, 80); p.hiring = true; }
+    else { p.hiring = false; this.db.jobs.filter((j) => j.postedBy === userId && j.status === 'open').forEach((j) => { j.status = 'closed'; }); }
+    return { hiring: !!on, employerId: p.employerId }; }); }
 
   // ---- crew ----
   listFeed(viewerId, { tab = 'everyone', category = 'all', limit = 50 } = {}) {
@@ -1004,9 +1009,9 @@ class MockAdapter {
   _hay(...parts) { return parts.flat().filter(Boolean).join(' ').toLowerCase(); }
   _match(hay, q) { const ws = String(q || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 6); return ws.every((w) => hay.split(/[^\p{L}\p{N}]+/u).some((h) => h.startsWith(w) || (w.length > 3 && h.startsWith(w.slice(0, -2))))); }
   _tradeWords(t) { return t ? `${t} ${TRADES[t] || ''} ${({ electrical: 'electrician wiring', plumbing: 'plumber', carpentry: 'carpenter framer', concrete: 'finisher', welding: 'welder', roofing: 'roofer', hvac: 'heating heat pump', masonry: 'mason', heavy_equipment: 'operator', timber_frame: 'framing joinery' })[t] || ''}` : ''; }
-  searchPeople(me, { q = '', trade = '', town = '', limit = 30 } = {}) { return this._io(() => {
+  searchPeople(me, { q = '', trade = '', town = '', status = '', limit = 30 } = {}) { return this._io(() => {
     const blk = this._blk(me), mine = new Set(this._connIds(me)), myCrews = new Set(this.db.crewMembers.filter((m) => m.userId === me).map((m) => m.crewId)), qq = q.replace(/^@/, '').trim();
-    return this.db.profiles.map((p, i) => ({ p, i })).filter(({ p }) => p.id !== me && !blk.has(p.id) && (!trade || p.trade === trade) && (!town || (p.city || '').toLowerCase() === town.toLowerCase()))
+    return this.db.profiles.map((p, i) => ({ p, i })).filter(({ p }) => p.id !== me && !blk.has(p.id) && (!status || (status === 'hiring' ? p.hiring : p.workStatus === status)) && (!trade || p.trade === trade) && (!town || (p.city || '').toLowerCase() === town.toLowerCase()))
       .map(({ p, i }) => { const crews = this.db.crewMembers.filter((m) => m.userId === p.id).map((m) => this.db.crews.find((c) => c.id === m.crewId)).filter(Boolean);
         const crewName = qq ? crews.find((c) => this._match(c.name.toLowerCase(), qq))?.name || null : null;
         return { p, i, crewName, hit: !qq || this._match(this._hay(p.displayName, p.handle, p.title, this._tradeWords(p.trade), p.city, p.region), qq) || !!crewName }; })
@@ -1162,6 +1167,7 @@ class MockAdapter {
   createJob(employerId, postedBy, d) {
     return this._io(() => {
       if (!this.db.employerMembers.some((m) => m.employerId === employerId && m.userId === postedBy)) throw new Error('Only company members can post jobs');
+      if (this._p(postedBy)?.kind === 'worker' && !this._p(postedBy)?.hiring) throw new Error('Turn on Hiring in Edit profile to post jobs');
       if (!d.title?.trim()) throw new Error('Add a job title'); if (!TRADES[d.trade]) throw new Error('Pick a trade'); if (!d.city) throw new Error('Pick a location');
       const payMin = Number(d.payMin), payMax = Number(d.payMax); if (!(payMin > 0 && payMax >= payMin)) throw new Error('Pay range: max must be ≥ min');
       const j = { id: uid('j'), employerId, postedBy, title: d.title.trim(), trade: d.trade, city: d.city, region: d.region || 'MT', country: d.country || '', lat: d.lat ?? null, lng: d.lng ?? null, payMin, payMax, payUnit: d.payUnit || 'hour', type: d.type || 'Full-time', startDate: d.startDate || isoDate(14), requirements: (d.requirements || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 8), minConfirmedHours: Number(d.minConfirmedHours) || 0, description: (d.description || '').trim(), createdAt: new Date().toISOString(), status: 'open' };
@@ -1223,8 +1229,8 @@ const pubClip = (path) => (path ? { url: `${CONFIG.supabaseUrl}/storage/v1/objec
 const pubPhoto = (path) => ({ type: 'upload', src: `${CONFIG.supabaseUrl}/storage/v1/object/public/post-photos/${path}`, alt: 'Work photo' });
 const WORK_COLS = 'id, worker_id, description, trade, town, region, work_date, tags, photo_paths, crew_id, post_id, vouched_by, vouched_name, vouch_note, vouched_at, created_at, media_type, video_path, video_duration, crew:crews(id, name, icon, color)';
 const Row = {
-  lite: (r) => r && ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, title: r.title, trade: r.trade, city: r.city, color: r.color, avatarUrl: pubUrl(r.avatar_url), employerId: r.employer_id ?? null, badge: { verified: !!r.verified, identity: !!r.identity_verified } }),
-  profile: (r) => ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, trade: r.trade, title: r.title, city: r.city, region: r.region, country: r.country || '', lat: r.lat, lng: r.lng, color: r.color, avatarUrl: pubUrl(r.avatar_url), bio: r.bio, passions: r.passions || [], identityVerified: r.identity_verified, employerId: r.employer_id, joinedAt: r.created_at, onboardedAt: r.onboarded_at ?? null, handleChosen: r.handle_chosen ?? null,
+  lite: (r) => r && ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, title: r.title, trade: r.trade, city: r.city, color: r.color, avatarUrl: pubUrl(r.avatar_url), employerId: r.employer_id ?? null, workStatus: r.work_status || null, businessName: r.business_name || null, hiring: !!r.hiring, badge: { verified: !!r.verified, identity: !!r.identity_verified } }),
+  profile: (r) => ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, trade: r.trade, title: r.title, city: r.city, region: r.region, country: r.country || '', lat: r.lat, lng: r.lng, color: r.color, avatarUrl: pubUrl(r.avatar_url), bio: r.bio, passions: r.passions || [], identityVerified: r.identity_verified, employerId: r.employer_id, workStatus: r.work_status || null, businessName: r.business_name || null, hiring: !!r.hiring, joinedAt: r.created_at, onboardedAt: r.onboarded_at ?? null, handleChosen: r.handle_chosen ?? null,
     stats: r.stats && { confirmedHours12m: Number(r.stats.confirmed_hours_12m), confirmedHoursTotal: Number(r.stats.confirmed_hours_total), loggedHours: Number(r.stats.logged_hours), reportedHours: Number(r.stats.reported_hours), pendingHours: Number(r.stats.pending_hours), foremen12m: r.stats.foremen_12m, activeCreds: r.stats.active_creds, emailConfirmed: !!r.stats.email_confirmed, accountSignedEntries: Number(r.stats.account_signed_entries || 0), workEntries: Number(r.stats.work_entries || 0), workEntriesWithPhotos: Number(r.stats.work_entries_with_photos || 0), vouchedEntries: Number(r.stats.vouched_entries || 0) } }),
   /** v_post_cards row → domain post (fixes v2 gap: Crew mapper). */
   post: (r, likedIds = new Set(), reportedIds = new Set()) => ({ id: r.id, authorId: r.author_id, category: r.category, tags: r.tags || [], body: r.body, photos: (r.photo_paths || []).map((path) => ({ type: 'upload', src: `${CONFIG.supabaseUrl}/storage/v1/object/public/post-photos/${path}` })), trade: r.trade, city: r.city, region: r.region, lat: r.lat, lng: r.lng, crewId: r.crew_id, hourEntryId: r.hour_entry_id, createdAt: r.created_at, hidden: r.hidden, video: r.video_path ? { ...pubClip(r.video_path), duration: Number(r.video_duration) || 0 } : null,
@@ -1336,7 +1342,7 @@ class SupabaseAdapter {
   async updateProfile(userId, d) {
     const row = { display_name: d.displayName, title: d.title || null, bio: d.bio || null };
     if (d.city) Object.assign(row, { city: d.city, region: d.region, country: d.country || null, lat: d.lat ?? null, lng: d.lng ?? null });
-    if (d.kind === 'worker') Object.assign(row, { trade: d.trade || null, passions: String(d.passions || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8) });
+    if (d.kind === 'worker') Object.assign(row, { work_status: WORK_STATUS[d.workStatus] ? d.workStatus : null, business_name: String(d.businessName || '').trim() || null, trade: d.trade || null, passions: String(d.passions || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8) });
     await this._q(this.sb.from('profiles').update(row).eq('id', userId));
   }
   async listFollows(userId) { return (await this._q(this.sb.from('follows').select('*').eq('follower_id', userId))).map((f) => ({ followerId: f.follower_id, targetType: f.target_type, targetId: f.target_user || f.target_crew || f.target_trade })); }
@@ -1468,7 +1474,8 @@ class SupabaseAdapter {
     } catch (e) { console.warn('realtime', e); return null; }
   }
   // ---- search (migration 011 §6–7) ----
-  async searchPeople(me, { q = '', trade = '', town = '', limit = 30 } = {}) { return (await this._q(this.sb.rpc('search_people', { p_q: q, p_trade: trade || null, p_town: town || null, p_limit: limit }))).map((r) => ({ user: Row.lite(r.profile), mutual: r.mutual, sharedCrews: r.shared_crews, crewName: r.crew_name, isNew: r.is_new })); }
+  async setHiring(userId, on, business) { return this._q(this.sb.rpc('set_hiring', { p_on: !!on, p_business: business || null })); }
+  async searchPeople(me, { q = '', trade = '', town = '', status = '', limit = 30 } = {}) { return (await this._q(this.sb.rpc('search_people', { p_q: q, p_trade: trade || null, p_town: town || null, p_limit: limit, ...(status ? { p_status: status } : {}) }))).map((r) => ({ user: Row.lite(r.profile), mutual: r.mutual, sharedCrews: r.shared_crews, crewName: r.crew_name, isNew: r.is_new })); }
   async peopleTowns() { return this._q(this.sb.rpc('people_towns', { p_limit: 12 })); }
   async searchProjects(me, { q = '', trade = '', town = '', limit = 30 } = {}) { return (await this._q(this.sb.rpc('search_projects', { p_q: q, p_trade: trade || null, p_town: town || null, p_limit: limit }))).map((r) => ({ kind: r.kind, id: r.id, body: r.body, photo: r.photo_path ? pubPhoto(r.photo_path) : null, trade: r.trade, town: r.town, region: r.region, createdAt: r.created_at, postId: r.post_id, author: Row.lite(r.author) })); }
   async searchPlaces(me, q = '', limit = 12) { return this._q(this.sb.rpc('search_places', { p_q: q, p_limit: limit })); }
@@ -1601,7 +1608,7 @@ async function createAdapter() {
 const API_METHODS = ['crewChatInbox', 'crewChatMute', 'crewChatMuteMember', 'dmInbox', 'dmUnread', 'dmOpen', 'dmThread', 'dmSend', 'dmMarkRead', 'dmRespond', 'dmDelete', 'dmSubscribe', 'dmSubscribeInbox', 'listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
   'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'profileCredentials', 'userConnections', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
-  'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'signOut', 'completeOnboarding', 'createCompany', 'joinCompany', 'getCompanyCode', 'docUrl'];
+  'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'signOut', 'completeOnboarding', 'createCompany', 'setHiring', 'joinCompany', 'getCompanyCode', 'docUrl'];
 const KallusAPI = {
   adapter: null,
   async init() { this.adapter = await createAdapter(); for (const m of API_METHODS) this[m] = (...a) => this.adapter[m](...a); return this; },
@@ -1672,7 +1679,7 @@ const S = {
   role: (() => { try { return localStorage.getItem('kallus.mvp1.role') === 'employer' ? 'employer' : 'worker'; } catch { return 'worker'; } })(), route: 'crew', params: [], loading: true, error: null,
   me: null, profiles: {}, crews: [], follows: [], employers: [],
   feed: null, feedTab: 'everyone', feedCat: 'all',
-  post: null, comments: null, user: null, userPosts: null, conns: {}, connList: null, pymk: null, notifs: [], blocks: [], replyTo: null, userConn: null, myConn: null, workComments: {}, focusComment: null, search: { tab: 'all', q: '', trade: '', town: '' }, sr: null, sTowns: null, place: null,
+  post: null, comments: null, user: null, userPosts: null, conns: {}, connList: null, pymk: null, notifs: [], blocks: [], replyTo: null, userConn: null, myConn: null, workComments: {}, focusComment: null, search: { tab: 'all', q: '', trade: '', town: '', status: '' }, sr: null, sTowns: null, place: null,
   pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {},
   jobTab: { worker: 'listings', employer: 'seekers' }, jobF: { trade: 'all', radius: 0, q: '', minPay: '' }, seekF: { trade: 'all', radius: 150, minHours: 0, verifiedOnly: false },
   dm: { draft: '', photo: null, warned: null, atBottom: true, scrollBottom: false, typingUntil: 0 }, dmInbox: null, cgInbox: null, dmThread: null, dmUnread: null,
@@ -1681,6 +1688,14 @@ const S = {
 };
 const meId = () => (LIVE ? S.session?.user?.id || null : ACCOUNTS[S.role]);
 const isEmployer = () => (LIVE ? S.me?.kind === 'employer' : S.role === 'employer');
+// Tradesperson (v45): work status + Hiring switch. kind 'worker' = Tradesperson, 'employer' = Company (hiring only).
+const WORK_STATUS = { self_employed: 'Self-employed', employed: 'Employed', open_to_work: 'Open to work', taking_jobs: 'Taking jobs' };
+const isHiring = () => !isEmployer() && !!S.me?.hiring && !!S.me?.employerId;
+const canPostJobs = () => isEmployer() || isHiring();
+const statusBits = (u) => [WORK_STATUS[u?.workStatus] || '', u?.workStatus !== 'employed' ? u?.businessName || '' : ''].filter(Boolean);
+const workLine = (u) => [TRADES[u?.trade] || '', ...statusBits(u)].filter(Boolean).join(' · ');
+const hiringTag = (u) => (u?.kind === 'worker' && u?.hiring ? '<span class="pill hire tiny">Hiring</span>' : '');
+const statusPill = (u) => (u?.workStatus === 'taking_jobs' || u?.workStatus === 'open_to_work' ? `<span class="pill ok tiny ws-pill">${WORK_STATUS[u.workStatus]}</span>` : '');
 const demoTag = (t = 'Demo') => (LIVE ? '' : `<span class="demo">${t}</span>`);
 const setState = (fn) => { fn(S); render(); };
 
@@ -1846,7 +1861,7 @@ function viewReachThread(id) {
     : r.status === 'interested' && other ? `<div style="text-align:center"><a class="btn small gold" href="#/messages/to/${esc(other)}">${MSG_SVG} Message ${esc((emp ? who?.displayName : who?.displayName) || '')}</a></div>` : '';
   return `<div class="dm-thread">${head}<div class="dm-msgs"><div class="dm-day xs muted">${dmTime(r.createdAt, true)}</div>
     <div class="bub-row ${emp ? 'me' : 'them'}"><div class="bub ${emp ? 'me' : 'them'}"><div class="bub-t">${esc(r.message || '')}</div></div></div>
-    ${status ? `<div class="dm-day xs muted">${status}</div>` : ''}</div><div class="dm-foot static">${act}<p class="xs muted" style="text-align:center;margin:10px 0 0">${emp ? 'Reach-outs go to workers who are open to work. Once they say they’re interested you can message them directly.' : 'Say you’re interested and they get your contact info, and you can message each other here.'}</p></div></div>`;
+    ${status ? `<div class="dm-day xs muted">${status}</div>` : ''}</div><div class="dm-foot static">${act}<p class="xs muted" style="text-align:center;margin:10px 0 0">${emp ? 'Reach-outs go to tradespeople who are open to work. Once they say they’re interested you can message them directly.' : 'Say you’re interested and they get your contact info, and you can message each other here.'}</p></div></div>`;
 }
 
 // 10. chrome --------------------------------------------------------------------------
@@ -2056,12 +2071,13 @@ function notifTarget(n) {
 }
 // Search: one box for people, places, projects and crews ---------------------------------------
 const SEARCH_TABS = [['all', 'All'], ['people', 'People'], ['places', 'Places'], ['projects', 'Projects'], ['crews', 'Crews']];
-const searchIdle = () => !S.search.q.trim() && !S.search.trade && !S.search.town;
+const searchIdle = () => !S.search.q.trim() && !S.search.trade && !S.search.town && !S.search.status;
+const SEARCH_STATUS = [['taking_jobs', 'Taking jobs'], ['open_to_work', 'Open to work'], ['self_employed', 'Self-employed'], ['hiring', 'Hiring']];
 function searchBtn() { return meId() && isEmployer() ? `<a class="iconbtn srch" href="#/search" aria-label="Search people, places and projects">${icon('i-search')}</a>` : ''; }
 function personResult(x) {
-  const u = x.user, bits = [TRADES[u.trade] || u.title, u.city].filter(Boolean).map(esc).join(' · ');
+  const u = x.user, bits = [TRADES[u.trade] || u.title, ...statusBits(u), u.city].filter(Boolean).map(esc).join(' · ');
   const why = x.crewName ? `In ${esc(x.crewName)}` : x.mutual ? `${x.mutual} mutual connection${x.mutual > 1 ? 's' : ''}` : x.sharedCrews ? `${x.sharedCrews} crew${x.sharedCrews > 1 ? 's' : ''} in common` : x.isNew ? 'New on Kallus' : '';
-  return `<div class="prow-item sres">${av(u, 'sm')}<div class="grow" style="min-width:0"><div class="sm">${nameB(u)}</div><div class="xs muted ell">${bits}</div>${why ? `<div class="xs sres-why">${why}</div>` : ''}</div><div class="row" style="gap:6px;flex:none">${msgIcon(u)}${connectBtn(u, 'xs')}</div></div>`;
+  return `<div class="prow-item sres">${av(u, 'sm')}<div class="grow" style="min-width:0"><div class="sm">${nameB(u)}${hiringTag(u)}${u.kind === 'employer' ? '<span class="pill emp tiny">Company</span>' : ''}</div><div class="xs muted ell">${bits}</div>${why ? `<div class="xs sres-why">${why}</div>` : ''}</div><div class="row" style="gap:6px;flex:none">${msgIcon(u)}${connectBtn(u, 'xs')}</div></div>`;
 }
 function placeHref(p) { return `#/place/${encodeURIComponent(p.city)}${p.region ? `/${encodeURIComponent(p.region)}` : ''}`; }
 function placeResult(p) {
@@ -2090,15 +2106,16 @@ function searchSection(title, body, tab, more) {
 }
 function viewSearch() {
   const s = S.search, R = S.sr, idle = searchIdle(), tab = s.tab;
-  const chips = ['all', 'people', 'projects'].includes(tab) ? `<div class="chips srow" role="group" aria-label="Trade"><button class="chip" type="button" data-action="search-trade" data-v="" aria-pressed="${!s.trade}">Any trade</button>${Object.entries(TRADES).filter(([k]) => k !== 'other').map(([k, v]) => `<button class="chip" type="button" data-action="search-trade" data-v="${k}" aria-pressed="${s.trade === k}">${esc(v)}</button>`).join('')}</div>
-    ${(S.sTowns || []).length ? `<div class="chips srow" role="group" aria-label="Town"><button class="chip" type="button" data-action="search-town" data-v="" aria-pressed="${!s.town}">${icon('i-pin')} Anywhere</button>${S.sTowns.map((t) => `<button class="chip" type="button" data-action="search-town" data-v="${esc(t.city)}" aria-pressed="${s.town.toLowerCase() === t.city.toLowerCase()}">${esc(t.city)}</button>`).join('')}</div>` : ''}` : '';
+  const stChips = ['all', 'people'].includes(tab) ? `<div class="chips srow ws-filter" role="group" aria-label="Work status">${SEARCH_STATUS.map(([k, l]) => `<button class="chip" type="button" data-action="search-status" data-v="${k}" aria-pressed="${s.status === k}">${l}</button>`).join('')}</div>` : '';
+  const chips = stChips + (['all', 'people', 'projects'].includes(tab) ? `<div class="chips srow" role="group" aria-label="Trade"><button class="chip" type="button" data-action="search-trade" data-v="" aria-pressed="${!s.trade}">Any trade</button>${Object.entries(TRADES).filter(([k]) => k !== 'other').map(([k, v]) => `<button class="chip" type="button" data-action="search-trade" data-v="${k}" aria-pressed="${s.trade === k}">${esc(v)}</button>`).join('')}</div>
+    ${(S.sTowns || []).length ? `<div class="chips srow" role="group" aria-label="Town"><button class="chip" type="button" data-action="search-town" data-v="" aria-pressed="${!s.town}">${icon('i-pin')} Anywhere</button>${S.sTowns.map((t) => `<button class="chip" type="button" data-action="search-town" data-v="${esc(t.city)}" aria-pressed="${s.town.toLowerCase() === t.city.toLowerCase()}">${esc(t.city)}</button>`).join('')}</div>` : ''}` : '');
   let body;
   if (!R) body = skel(2);
   else {
     const P = (R.people || []), PL = (R.places || []), PR = (R.projects || []), C = searchCrews();
     const people = (l) => l.length ? `<div class="card slist">${l.map(personResult).join('')}</div>` : '', places = (l) => l.length ? `<div class="card slist">${l.map(placeResult).join('')}</div>` : '';
     const projects = (l) => l.length ? `<div class="pgrid3">${l.map(projectTile).join('')}</div>` : '', crews = (l) => l.length ? `<div class="card slist">${l.map(crewResult).join('')}</div>` : '';
-    const none = (what) => `<div class="empty">No ${what} match “${esc(s.q.trim() || [TRADES[s.trade], s.town].filter(Boolean).join(', '))}”. Try fewer words or another spelling.</div>`;
+    const none = (what) => `<div class="empty">No ${what} match “${esc(s.q.trim() || [TRADES[s.trade], s.town, Object.fromEntries(SEARCH_STATUS)[s.status]].filter(Boolean).join(', '))}”. Try fewer words or another spelling.</div>`;
     if (idle && (tab === 'all' || tab === 'people')) {
       const pc = pymkCards(S.pymk);
       body = `${!isEmployer() && meId() ? everyoneEntry() : ''}${pc ? `<section class="ssec"><div class="sec-h"><h3>People you may know</h3><a class="xs" href="#/connections">See all</a></div><div class="prow">${pc}</div></section>` : ''}
@@ -2318,6 +2335,7 @@ function viewUser() {
       ${!mine && meId() ? `<button class="iconbtn umenu" type="button" data-action="user-menu" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}" aria-label="More options for ${esc(u.displayName)}">${icon('i-more')}</button>` : ''}</div>
     <div class="igp-id"><h2>${esc(u.displayName)}${seal(bd.verified)}</h2>
       <div class="igp-sub">${[u.handle ? `@${esc(u.handle)}` : '', esc(u.title || '')].filter(Boolean).join(' · ')}</div>
+      ${u.kind === 'worker' && (workLine(u) || u.hiring) ? `<div class="igp-sub igp-work">${esc(workLine(u))}${hiringTag(u)}</div>` : ''}
       ${u.city ? `<div class="igp-sub">${icon('i-pin')} ${esc([u.city, u.region].filter(Boolean).join(', '))}</div>` : ''}
       ${u.bio ? `<p class="igp-bio">${esc(u.bio)}</p>` : ''}
       ${(u.crews || []).filter(Boolean).length ? `<div class="row wrap" style="gap:6px;margin-top:8px">${(u.crews || []).filter(Boolean).map((c0) => { const c = crewOf(c0); return `<a class="pill crewpill" style="color:${crewInk(c)};border-color:${crewColor(c)}55" href="${crewHref(c)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; }).join('')}</div>` : ''}
@@ -2452,7 +2470,7 @@ function viewPassport() {   // passport trim (v30)
   const sumHtml = `<summary>${ring}<span class="ppx-vt"><${b.verified ? 'h2 id="h-badge"' : 'b'} class="ppx-vh">${b.verified ? 'Verified tradesperson' : 'Verified progress'}</${b.verified ? 'h2' : 'b'}><span class="xs ${b.verified ? 'muted' : 'ppx-next'}">${esc(next)}</span></span><span class="muted" aria-hidden="true">▾</span></summary>`;
   return `<section class="ppx-hero" aria-labelledby="pp-n">
     <div class="av-hero">${avBox(me.displayName, me.color, me.avatarUrl, 'lg', true)}<label class="av-edit" title="${me.avatarUrl ? 'Change photo' : 'Add a photo'}">${icon('i-camera')}<span class="sr-only">${me.avatarUrl ? 'Change profile photo' : 'Add a profile photo'}</span><input type="file" accept="image/*" class="sr-only" data-action="pick-avatar"></label></div>
-    <div class="grow" style="min-width:0"><h2 id="pp-n">${esc(me.displayName)}${seal(b.verified)}</h2><div class="ppx-sub">${esc([me.title, [me.city, me.region].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</div>
+    <div class="grow" style="min-width:0"><h2 id="pp-n">${esc(me.displayName)}${seal(b.verified)}</h2><div class="ppx-sub">${esc([me.title, [me.city, me.region].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</div>${workLine(me) || me.hiring ? `<div class="ppx-sub ppx-work">${esc(workLine(me))}${hiringTag(me)}</div>` : `<button type="button" class="clink xs ppx-ws" data-action="open-sheet" data-sheet="edit-profile">+ Add your work status</button>`}
       ${me.bio ? `<p class="ppx-bio">${esc(me.bio)}</p>` : `<button type="button" class="ai-chip ppx-ai" data-action="ai-headline-open">✨ Write my headline</button>`}
       <div class="ppx-meta">${esc(meta)} · <a class="nw conn-chip" href="#/connections">${S.myConn ? S.myConn.count : '–'} connection${S.myConn?.count === 1 ? '' : 's'}</a></div></div>
   </section>
@@ -2512,12 +2530,12 @@ function viewMe() {
   ${meConnCard()}
   ${LIVE && !isEmployer() ? `<section class="card section">${nmToggle(true)}</section>` : ''}
   ${worker ? privacyCard() : ''}
-  ${LIVE ? '' : `<section class="card section"><h3>Demo role</h3><p class="xs muted" style="margin:4px 0 10px">Switch between the worker and employer side of the app.</p><div class="seg" role="group" aria-label="Demo role">${['worker', 'employer'].map((r) => `<button type="button" data-action="set-role" data-role="${r}" aria-pressed="${S.role === r}">${r === 'worker' ? 'Worker · Cody' : 'Employer · Tess'}</button>`).join('')}</div></section>`}
+  ${LIVE ? '' : `<section class="card section"><h3>Demo role</h3><p class="xs muted" style="margin:4px 0 10px">Switch between the tradesperson and company side of the app.</p><div class="seg" role="group" aria-label="Demo role">${['worker', 'employer'].map((r) => `<button type="button" data-action="set-role" data-role="${r}" aria-pressed="${S.role === r}">${r === 'worker' ? 'Tradesperson · Cody' : 'Company · Tess'}</button>`).join('')}</div></section>`}
   ${S.isAdmin ? `<a class="card section me-jobs me-admin" href="#/admin"><span class="cicon sm">${ADM_ICON}</span><span class="grow"><b class="sm">Admin</b><span class="xs muted">Stats and traffic · only you see this</span></span><span aria-hidden="true">›</span></a>` : ''}
-  ${worker ? `<a class="card section me-jobs" href="#/jobs"><span class="cicon sm">${icon('i-jobs')}</span><span class="grow"><b class="sm">Jobs</b><span class="xs muted">Find work near you</span></span><span aria-hidden="true">›</span></a>` : ''}
-  ${worker ? `<section class="card section"><div class="row between"><div><h3>Open to work</h3><div class="xs muted">${S.seeker?.open ? `Visible to employers · available ${daysUntil(S.seeker.availableFrom) <= 0 ? 'now' : fmtDate(S.seeker.availableFrom, { month: 'short', day: 'numeric' })} · ${S.seeker.travelRadiusMi} mi` : 'Hidden from the seeker directory'}</div></div><button class="btn small" type="button" data-action="open-sheet" data-sheet="open-to-work">${S.seeker?.open ? 'Edit' : 'Turn on'}</button></div></section>
-  <div class="sec-h"><h3>Employer messages</h3>${(S.reach || []).filter((r) => r.status === 'sent').length ? `<span class="pill bad">${(S.reach || []).filter((r) => r.status === 'sent').length} new</span>` : ''}</div>
-  <div class="stack">${(S.reach || []).length ? S.reach.map((r) => `<div class="card" style="padding:12px"><div class="row">${logoSq(r.employer)}<div class="grow"><div class="sm name">${esc(r.employer?.name)}${r.employer?.verified ? ' <span class="pill ok" style="font-size:10px">Verified employer</span>' : ''}</div><div class="xs muted">${esc(r.sender?.displayName)} · ${ago(r.createdAt)}${r.job ? ` · re: ${esc(r.job.title)}` : ''}</div></div></div><p class="sm" style="margin:8px 0">${esc(r.message)}</p>${r.status === 'sent' ? `<div class="row"><button class="btn small ok" type="button" data-action="reach-respond" data-id="${esc(r.id)}" data-status="interested">I’m interested</button><button class="btn small ghost" type="button" data-action="reach-respond" data-id="${esc(r.id)}" data-status="declined">Not now</button></div>` : `<span class="pill ${r.status === 'interested' ? 'ok' : ''}">${r.status === 'interested' ? 'You said interested' : 'Declined'}</span>`}</div>`).join('') : empty('No messages yet. Turn on “Open to work” so employers can find you.')}</div>` : ''}
+  ${worker ? `<a class="card section me-jobs" href="#/jobs"><span class="cicon sm">${icon('i-jobs')}</span><span class="grow"><b class="sm">Jobs</b><span class="xs muted">${isHiring() ? 'Find work · your listings · post a job' : 'Find work near you'}</span></span><span aria-hidden="true">›</span></a>` : ''}
+  ${worker ? `<section class="card section"><div class="row between"><div><h3>Found by hiring members</h3><div class="xs muted">${S.seeker?.open ? `Visible to members who are hiring · available ${daysUntil(S.seeker.availableFrom) <= 0 ? 'now' : fmtDate(S.seeker.availableFrom, { month: 'short', day: 'numeric' })} · ${S.seeker.travelRadiusMi} mi` : 'Off. Turns on when your work status is Open to work or Taking jobs'}</div></div><button class="btn small" type="button" data-action="open-sheet" data-sheet="open-to-work">${S.seeker?.open ? 'Edit' : 'Turn on'}</button></div></section>
+  <div class="sec-h"><h3>Hiring messages</h3>${(S.reach || []).filter((r) => r.status === 'sent').length ? `<span class="pill bad">${(S.reach || []).filter((r) => r.status === 'sent').length} new</span>` : ''}</div>
+  <div class="stack">${(S.reach || []).length ? S.reach.map((r) => `<div class="card" style="padding:12px"><div class="row">${logoSq(r.employer)}<div class="grow"><div class="sm name">${esc(r.employer?.name)}${r.employer?.verified ? ' <span class="pill ok" style="font-size:10px">Verified employer</span>' : ''}</div><div class="xs muted">${esc(r.sender?.displayName)} · ${ago(r.createdAt)}${r.job ? ` · re: ${esc(r.job.title)}` : ''}</div></div></div><p class="sm" style="margin:8px 0">${esc(r.message)}</p>${r.status === 'sent' ? `<div class="row"><button class="btn small ok" type="button" data-action="reach-respond" data-id="${esc(r.id)}" data-status="interested">I’m interested</button><button class="btn small ghost" type="button" data-action="reach-respond" data-id="${esc(r.id)}" data-status="declined">Not now</button></div>` : `<span class="pill ${r.status === 'interested' ? 'ok' : ''}">${r.status === 'interested' ? 'You said interested' : 'Declined'}</span>`}</div>`).join('') : empty('No messages yet. Set your work status to Open to work or Taking jobs so people who are hiring can find you.')}</div>` : ''}
   <section class="card section"><h3>Install Kallus</h3><p class="xs muted" style="margin:4px 0 10px">Add it to your home screen. It opens full-screen like any other app.</p>${S.installEvt ? '<button class="btn gold small" type="button" data-action="install">Install app</button>' : '<div class="xs muted">iPhone: tap Share, then <b>Add to Home Screen</b>. Android/Chrome: menu, then <b>Install app</b>.</div>'}</section>
   ${LIVE ? `<section class="card section"><h3>Account</h3><p class="xs muted" style="margin:4px 0 10px">${esc(S.session?.user?.email || '')}</p>
       ${isEmployer() && S.companyCode ? `<div class="sm" style="margin-bottom:10px">Company code for teammates: <b class="linkbox" style="display:inline-block;padding:4px 8px">${esc(S.companyCode)}</b> <button class="btn small ghost" type="button" data-action="copy" data-text="${esc(S.companyCode)}">Copy</button></div>` : ''}
@@ -2542,13 +2560,17 @@ function viewJobs() { return isEmployer() ? viewJobsEmployer() : viewJobsWorker(
 function fitCtx() { return S.pp && S.me ? { credentials: S.pp.credentials, stats: S.me.stats } : null; }
 function viewJobsWorker() {
   const tab = S.jobTab.worker, f = S.jobF, applied = new Set((S.apps || []).map((a) => a.jobId)), sk = S.seeker;
-  const otw = `<section class="card" style="padding:12px;${sk?.open ? 'border-color:var(--ok-b);background:linear-gradient(0deg,var(--ok-bg),var(--card))' : ''}"><div class="row between"><div class="grow"><div class="row"><span class="name">Open to work</span>${sk?.open ? '<span class="pill ok">On</span>' : '<span class="pill">Off</span>'}</div><div class="xs muted">${sk?.open ? `Available ${daysUntil(sk.availableFrom) <= 0 ? 'now' : fmtDate(sk.availableFrom, { month: 'short', day: 'numeric' })} · ${sk.trades.map((t) => esc(TRADES[t])).join(', ')} · up to ${sk.travelRadiusMi} mi` : 'Let verified employers find you and reach out.'}</div></div><button class="btn small ${sk?.open ? '' : 'gold'}" type="button" data-action="open-sheet" data-sheet="open-to-work">${sk?.open ? 'Edit' : 'Turn on'}</button></div></section>`;
+  const otw = `<section class="card" style="padding:12px;${sk?.open ? 'border-color:var(--ok-b);background:linear-gradient(0deg,var(--ok-bg),var(--card))' : ''}"><div class="row between"><div class="grow"><div class="row"><span class="name">Found by hiring members</span>${sk?.open ? '<span class="pill ok">On</span>' : '<span class="pill">Off</span>'}</div><div class="xs muted">${sk?.open ? `Available ${daysUntil(sk.availableFrom) <= 0 ? 'now' : fmtDate(sk.availableFrom, { month: 'short', day: 'numeric' })} · ${sk.trades.map((t) => esc(TRADES[t])).join(', ')} · up to ${sk.travelRadiusMi} mi` : 'Let companies and tradespeople who are hiring find you and reach out.'}</div></div><button class="btn small ${sk?.open ? '' : 'gold'}" type="button" data-action="open-sheet" data-sheet="open-to-work">${sk?.open ? 'Edit' : 'Turn on'}</button></div></section>`;
   const filters = `<div class="stack" style="gap:8px;margin-top:12px"><label class="row card" style="padding:0 12px;height:44px;gap:8px">${icon('i-search')}<span class="sr-only">Search jobs</span><input class="grow" style="border:0;background:transparent;height:40px;font-size:16px;outline:none" data-action="job-filter" data-key="q" value="${esc(f.q)}" placeholder="Search jobs" type="search"></label>
     <div class="g2"><div class="field"><label for="jf-t" class="sr-only">Trade</label><select id="jf-t" class="input" data-action="job-filter" data-key="trade"><option value="all">All trades</option>${tradeOptions(f.trade)}</select></div>
       <div class="field"><label for="jf-r" class="sr-only">Distance</label><select id="jf-r" class="input" data-action="job-filter" data-key="radius">${[[0, 'Any distance'], [25, 'Within 25 mi'], [60, 'Within 60 mi'], [150, 'Within 150 mi']].map(([v, l]) => `<option value="${v}" ${Number(f.radius) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div></div>`;
   const list = tab === 'listings' ? (!S.jobs ? skel() : S.jobs.length ? S.jobs.map((j) => jobCard(j, { applied: applied.has(j.id), fit: Domain.jobFit(j, fitCtx()) })).join('') : empty('No jobs match. Try a wider distance.'))
     : (S.apps || []).length ? S.apps.map((a) => `<div class="card"><div class="job-h">${logoSq(S.employers.find((e) => e.id === a.job.employerId))}<div class="grow"><a href="#/job/${esc(a.jobId)}" class="name">${esc(a.job.title)}</a><div class="xs muted">Applied ${ago(a.createdAt)} · Passport shared${a.grant?.revokedAt ? ' (revoked)' : ` · ${a.grant?.viewCount || 0} views`}</div></div><span class="pill ok">Applied</span></div></div>`).join('') : empty('You haven’t applied yet.');
-  return `${otw}<div class="seg" style="margin-top:12px" role="group" aria-label="Jobs view"><button type="button" data-action="job-tab" data-tab="listings" aria-pressed="${tab === 'listings'}">Listings</button><button type="button" data-action="job-tab" data-tab="applied" aria-pressed="${tab === 'applied'}">Applied (${(S.apps || []).length})</button></div>
+  const hire = isHiring() ? `<button type="button" data-action="job-tab" data-tab="mine" aria-pressed="${tab === 'mine'}">My listings</button><button type="button" data-action="job-tab" data-tab="post" aria-pressed="${tab === 'post'}">Post a job</button>` : '';
+  const segW = `<div class="seg" style="margin-top:12px" role="group" aria-label="Jobs view"><button type="button" data-action="job-tab" data-tab="listings" aria-pressed="${tab === 'listings'}">Listings</button><button type="button" data-action="job-tab" data-tab="applied" aria-pressed="${tab === 'applied'}">Applied (${(S.apps || []).length})</button>${hire}</div>`;
+  if (isHiring() && tab === 'mine') return `${otw}${segW}<div class="stack" style="margin-top:12px">${!S.myJobs ? skel() : S.myJobs.length ? S.myJobs.map((j) => jobCard(j, { employerView: true })).join('') : empty('No listings yet. Post your first job.')}</div>`;
+  if (isHiring() && tab === 'post') return `${otw}${segW}${postJobForm()}`;
+  return `${otw}${segW}
     ${tab === 'listings' ? filters : ''}<div class="stack" style="margin-top:12px">${list}</div>`;
 }
 function viewJobsEmployer() {
@@ -2558,10 +2580,13 @@ function viewJobsEmployer() {
     <div class="stack" style="gap:8px;margin-top:12px"><div class="g2"><select class="input" data-action="seek-filter" data-key="trade" aria-label="Trade"><option value="all">All trades</option>${tradeOptions(f.trade)}</select>
       <select class="input" data-action="seek-filter" data-key="radius" aria-label="Distance from ${esc(S.me?.city)}">${[[0, 'Any distance'], [60, '≤ 60 mi'], [150, '≤ 150 mi'], [300, '≤ 300 mi']].map(([v, l]) => `<option value="${v}" ${Number(f.radius) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div>      <label class="row card" style="padding:0 12px;height:44px;justify-content:space-between"><span class="sm">Verified only</span><span class="switch"><input type="checkbox" data-action="seek-filter" data-key="verifiedOnly" ${f.verifiedOnly ? 'checked' : ''}><span class="tr"></span></span></label></div></div>
-    <p class="xs muted" style="margin:10px 2px">${S.seekers ? `${S.seekers.length} open to work` : ''} · distances from ${esc(S.me?.city)} · only workers who turned on “Open to work” appear</p>
+    <p class="xs muted" style="margin:10px 2px">${S.seekers ? `${S.seekers.length} open to work` : ''} · distances from ${esc(S.me?.city)} · only tradespeople who are open to work or taking jobs appear</p>
     <div class="stack">${!S.seekers ? skel() : S.seekers.length ? S.seekers.map(seekerCard).join('') : empty('No seekers match these filters.')}</div>`;
   if (tab === 'listings') return `${seg}<div class="stack" style="margin-top:12px">${!S.myJobs ? skel() : S.myJobs.length ? S.myJobs.map((j) => jobCard(j, { employerView: true })).join('') : empty('No listings yet.')}</div>`;
-  return `${seg}<form data-form="post-job" class="stack" style="margin-top:12px">
+  return `${seg}${postJobForm()}`;
+}
+function postJobForm() {
+  return `<form data-form="post-job" class="stack" style="margin-top:12px">
     <div class="field"><label for="pj-t">Job title</label><input id="pj-t" name="title" class="input" required maxlength="100" placeholder="e.g. Journeyman Electrician"></div>
     <div class="g2"><div class="field"><label for="pj-tr">Trade</label><select id="pj-tr" name="trade" class="input">${tradeOptions('')}</select></div><div class="field"><label for="pj-c">Job town</label><input id="pj-c" name="city" class="input" list="place-list" data-place="pj" value="${esc(S.me?.city || '')}" placeholder="Start typing a town" autocomplete="off" autocapitalize="words" maxlength="80" required></div></div>
     <div class="g2"><div class="field"><label for="pj-r2">State / province</label><input id="pj-r2" name="region" class="input" value="${esc(S.me?.region || '')}" placeholder="MT" autocomplete="off" maxlength="40"></div><div class="field"><label for="pj-k">Country (optional)</label><input id="pj-k" name="country" class="input" value="${esc(S.me?.country && S.me.country !== 'US' ? S.me.country : '')}" placeholder="US" autocomplete="off" maxlength="56"></div></div>
@@ -2570,7 +2595,7 @@ function viewJobsEmployer() {
     <div class="g2"><div class="field"><label for="pj-ty">Type</label><select id="pj-ty" name="type" class="input">${['Full-time', 'Contract', 'Seasonal', 'Part-time'].map((t) => `<option>${t}</option>`).join('')}</select></div><div class="field"><label for="pj-s">Start date</label><input id="pj-s" name="startDate" type="date" class="input" value="${isoDate(14)}"></div></div>
     <div class="field"><label for="pj-r">Requirements (comma-separated)</label><input id="pj-r" name="requirements" class="input" placeholder="MT Journeyman License, OSHA 10"></div>
     <div class="field"><label for="pj-d">Description</label><textarea id="pj-d" name="description" class="input" maxlength="2000" placeholder="Crew, projects, perks…"></textarea></div>
-    <button class="btn gold block" type="submit">Post job</button></form>`;
+    <button class="btn gold block" type="submit">Post job</button>${isHiring() ? `<p class="xs muted" style="margin:0">Posted as ${esc(S.employers.find((e) => e.id === S.me?.employerId)?.name || S.me?.businessName || S.me?.displayName || '')}. Turning off Hiring closes your open listings.</p>` : ''}</form>`;
 }
 function seekerCard(s) {
   const w = s.worker;
@@ -2693,8 +2718,9 @@ function viewAuth() {
       <button class="btn ghost block" type="button" data-action="magic-link">Email me a sign-in link instead</button></form>`
     : `<form data-form="sign-up" class="stack section">
       <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">I’m joining as</legend><div class="g2">
-        <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="worker" checked class="sr-only"><b style="color:var(--ink)">🛠 Tradesperson</b><div class="xs muted">Post to Proof, build your Passport, find work</div></label>
-        <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="employer" class="sr-only"><b style="color:var(--ink)">🏗 Employer</b><div class="xs muted">Post jobs, find verified crew</div></label></div></fieldset>
+        <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="worker" checked class="sr-only"><b style="color:var(--ink)">🛠 Tradesperson</b><div class="xs muted">Anyone who does the work: show it on Proof, build your Passport, get found</div></label>
+        <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="employer" class="sr-only"><b style="color:var(--ink)">🏢 Company</b><div class="xs muted">Hiring only. No Passport, just jobs and crew search</div></label></div></fieldset>
+      <p class="xs muted" style="margin:-4px 0 0">Employee, owner-operator or self-employed? Pick Tradesperson. You can turn on Hiring later and still post jobs.</p>
       <div class="field"><label for="su-name">Full name (real names only)</label><input id="su-name" name="displayName" class="input" autocomplete="name" required minlength="2" maxlength="80"></div>
       <div class="field"><label for="su-email">Email</label><input id="su-email" name="email" type="email" class="input" autocomplete="email" required></div>
       <div class="field"><label for="su-pw">Password (8+ characters)</label><input id="su-pw" name="password" type="password" class="input" autocomplete="new-password" required minlength="8"></div>
@@ -2712,7 +2738,7 @@ function viewOnboard() {
       <div class="card av-nudge"><div class="row" style="gap:12px">${avBox(me.displayName, me.color, me.avatarUrl, 'lg', true)}<div class="grow"><div class="sm" style="font-weight:700">Profile photo <span class="xs muted" style="font-weight:400">· optional</span></div><div class="xs muted" style="margin:2px 0 8px">Add a photo so crews and employers know who they’re working with.</div>${avPickBtn(me.avatarUrl ? 'Change photo' : 'Add photo')}</div></div></div>
       <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">Account type</legend><div class="g2">
         <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="worker" ${kind === 'worker' ? 'checked' : ''} class="sr-only" data-action="ob-kind"><b style="color:var(--ink)">🛠 Tradesperson</b></label>
-        <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="employer" ${kind === 'employer' ? 'checked' : ''} class="sr-only" data-action="ob-kind"><b style="color:var(--ink)">🏗 Employer</b></label></div></fieldset>
+        <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="employer" ${kind === 'employer' ? 'checked' : ''} class="sr-only" data-action="ob-kind"><b style="color:var(--ink)">🏢 Company · hiring only</b></label></div></fieldset>
       <div class="field"><label for="ob-n">Full name</label><input id="ob-n" name="displayName" class="input" value="${esc(me.displayName)}" required minlength="2" maxlength="80"></div>
       <div class="card handle-card">${handleField(me, 'ob-h', '<div class="xs muted" style="margin:-2px 0 6px">How people find and mention you. Pick one or make your own.</div>')}</div>
       <div class="ob-worker" ${kind === 'worker' ? '' : 'hidden'}><div class="field"><label for="ob-t">Trade</label><select id="ob-t" name="trade" class="input">${tradeOptions(me.trade, 'Pick your trade')}</select></div></div>
@@ -2873,7 +2899,11 @@ function renderSheet(sh) {
       <input type="hidden" name="kind" value="${esc(me.kind || '')}">
       <div class="field"><label for="ep-n">Full name</label><input id="ep-n" name="displayName" class="input" value="${esc(me.displayName || '')}" required minlength="2" maxlength="80" autocomplete="name"></div>
       ${handleField(me, 'ep-h')}
-      ${worker ? `<div class="field"><label for="ep-t">Trade</label><select id="ep-t" name="trade" class="input">${tradeOptions(me.trade)}</select></div>` : ''}
+      ${worker ? `<div class="field"><label for="ep-t">Trade</label><select id="ep-t" name="trade" class="input">${tradeOptions(me.trade)}</select></div>
+      <fieldset class="ws-pick" style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">Work status <span class="xs muted" style="font-weight:400">· optional, shown on your profile</span></legend><div class="chips ws-chips">${[['', 'Not shown'], ...Object.entries(WORK_STATUS)].map(([v, l]) => `<label class="chip"><input type="radio" name="workStatus" value="${v}" class="sr-only" ${(me.workStatus || '') === v ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+        <p class="xs muted" style="margin:6px 0 0">Open to work and Taking jobs also list you for members who are hiring.</p></fieldset>
+      <div class="field"><label for="ep-bn">Business name (optional)</label><input id="ep-bn" name="businessName" class="input" maxlength="80" value="${esc(me.businessName || '')}" placeholder="e.g. Nelson Steel Art"></div>
+      <div class="row between card hire-row" style="padding:12px"><span class="grow"><b class="sm" style="color:var(--ink)">I’m hiring</b><span class="xs muted" style="display:block">Shows a Hiring tag and lets you post jobs. You stay a tradesperson.</span></span><label class="switch"><input type="checkbox" data-action="toggle-hiring" ${me.hiring ? 'checked' : ''}><span class="tr"></span><span class="sr-only">I’m hiring</span></label></div>` : ''}
       ${worker ? `<div class="cp2-ai"><button type="button" class="ai-chip" data-action="ai-headline">✨ Write my headline</button><span class="ai-hint" id="ep-ai-h" aria-live="polite"></span></div><p class="ai-note">${AI_PRIVACY}</p>` : ''}
       <div class="field"><label for="ep-ti">Title</label><input id="ep-ti" name="title" class="input" maxlength="80" value="${esc(me.title || '')}" placeholder="${worker ? 'Journeyman Electrician' : 'Hiring Manager'}"></div>
       ${placeFields(me, 'ep')}
@@ -2940,8 +2970,8 @@ function renderSheet(sh) {
   }
   if (k === 'open-to-work') {
     const s = S.seeker || {};
-    return `${sheetHead('Open to work')}<form data-form="open-to-work" class="stack">
-      <label class="row between card" style="padding:12px"><span><b style="color:var(--ink)">Show me to employers</b><br><span class="xs muted">Verified companies can find you and reach out</span></span><span class="switch"><input type="checkbox" name="open" ${s.open ? 'checked' : ''}><span class="tr"></span></span></label>
+    return `${sheetHead('Found by hiring members')}<form data-form="open-to-work" class="stack">
+      <label class="row between card" style="padding:12px"><span><b style="color:var(--ink)">Show me to members who are hiring</b><br><span class="xs muted">Private: only companies and tradespeople with Hiring on see this list. Setting your work status to Open to work or Taking jobs turns this on.</span></span><span class="switch"><input type="checkbox" name="open" ${s.open ? 'checked' : ''}><span class="tr"></span></span></label>
       <div class="g2"><div class="field"><label for="ow-d">Available from</label><input id="ow-d" name="availableFrom" type="date" class="input" value="${esc(s.availableFrom || isoDate(0))}"></div><div class="field"><label for="ow-r">Travel radius</label><select id="ow-r" name="travelRadiusMi" class="input">${[25, 50, 100, 200, 500].map((r) => `<option value="${r}" ${Number(s.travelRadiusMi) === r ? 'selected' : ''}>${r} mi</option>`).join('')}</select></div></div>
       <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">Trades</legend><div class="row wrap">${Object.entries(TRADES).map(([t, l]) => `<label class="chip" style="cursor:pointer"><input type="checkbox" name="trades" value="${t}" ${(s.trades || []).includes(t) ? 'checked' : ''} class="sr-only"> ${esc(l)}</label>`).join('')}</div></fieldset>
       <div class="field"><label for="ow-n">Short note (optional)</label><input id="ow-n" name="note" class="input" maxlength="280" value="${esc(s.note || '')}" placeholder="e.g. Looking for commercial work, have my own truck"></div>
@@ -3067,6 +3097,7 @@ async function loadJobs() {
     const f = S.jobF;
     const [jobs, apps, seeker] = await Promise.all([KallusAPI.listJobs({ trade: f.trade, q: f.q, near: S.me, radius: Number(f.radius), minPay: f.minPay }), KallusAPI.listApplications({ workerId: meId() }), KallusAPI.getSeeker(meId())]);
     Object.assign(S, { jobs, apps, seeker }); if (!S.pp) await loadPP();
+    if (isHiring()) { S.employers = await KallusAPI.listEmployers().catch(() => S.employers); S.myJobs = await KallusAPI.listJobs({ employerId: S.me.employerId }); for (const id of Object.keys(S.jobApps)) S.jobApps[id] = await KallusAPI.listApplications({ jobId: id }); }
   }
 }
 async function loadRoute() {
@@ -3233,11 +3264,11 @@ function markRead(ids) {
 // Search: debounced as you type; stale answers are dropped.
 let searchSeq = 0, searchTimer = null;
 async function runSearch() {
-  const seq = ++searchSeq, s = S.search, me = meId(), opts = { q: s.q.trim(), trade: s.trade, town: s.town };
+  const seq = ++searchSeq, s = S.search, me = meId(), opts = { q: s.q.trim(), trade: s.trade, town: s.town, status: s.status || '' };
   try {
     const [people, projects, places, pymk] = await Promise.all([
-      KallusAPI.searchPeople(me, { ...opts, limit: 30 }), KallusAPI.searchProjects(me, { ...opts, limit: 30 }),
-      s.trade ? Promise.resolve([]) : KallusAPI.searchPlaces(me, s.town || opts.q, 12),
+      KallusAPI.searchPeople(me, { ...opts, limit: 30 }), s.status ? Promise.resolve([]) : KallusAPI.searchProjects(me, { ...opts, limit: 30 }),
+      s.trade || s.status ? Promise.resolve([]) : KallusAPI.searchPlaces(me, s.town || opts.q, 12),
       searchIdle() && !S.pymk ? KallusAPI.peopleYouMayKnow(me, 12).catch(() => []) : Promise.resolve(S.pymk)]);
     if (seq !== searchSeq) return;
     S.sr = { people, projects, places }; S.pymk = pymk;
@@ -3375,6 +3406,10 @@ const ACTIONS = {
   'search-tab': (d) => { S.search.tab = d.tab; render(); window.scrollTo(0, 0); },
   'search-trade': (d) => { S.search.trade = d.v || ''; runSearch(); },
   'search-town': (d) => { S.search.town = d.v || ''; runSearch(); },
+  'search-status': (d) => { S.search.status = S.search.status === d.v ? '' : d.v || ''; if (S.search.status && !['all', 'people'].includes(S.search.tab)) S.search.tab = 'people'; runSearch(); },
+  'toggle-hiring': async (d, el) => { const on = !!el?.checked; const f = el?.closest('form'); const biz = f?.querySelector('[name="businessName"]')?.value?.trim() || '';
+    const r = await run(() => KallusAPI.setHiring(meId(), on, biz), on ? 'Hiring is on. Post jobs from Jobs.' : 'Hiring is off. Your open listings were closed.');
+    if (!r) { if (el) el.checked = !on; return; } S.me = await KallusAPI.getProfile(meId()); S.myJobs = null; if (on) S.jobTab.worker = 'post'; render(); },
   'search-clear': () => { S.search.q = ''; runSearch(); document.getElementById('sq')?.focus(); },
   'open-project': (d) => { S.openAfter = { key: 'work', id: d.id, src: 'user' }; go(`#/u/${d.user}`); },
   'open-invite': () => { sheetKey = null; setState((s) => { s.sheet = { key: 'invite' }; }); },
@@ -3488,7 +3523,7 @@ function updateComposePreview() {   // cleanup (v28): re-render compose, keep ty
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]'); if (!el) return;
   const a = el.dataset.action;
-  if (['pick-photo', 'pick-avatar', 'pick-work-photos', 'pick-evidence', 'toggle-vis', 'toggle-pvis', 'job-filter', 'seek-filter', 'ob-kind'].includes(a)) return; // handled on change
+  if (['pick-photo', 'pick-avatar', 'pick-work-photos', 'pick-evidence', 'toggle-vis', 'toggle-pvis', 'toggle-hiring', 'job-filter', 'seek-filter', 'ob-kind'].includes(a)) return; // handled on change
   if (el.tagName === 'A' && a !== 'close-sheet-nav') e.preventDefault();
   const fn = ACTIONS[a]; if (fn) fn({ ...el.dataset });
 });
@@ -3504,6 +3539,7 @@ document.addEventListener('change', async (e) => {
   else if (a === 'pick-work-photos' && el.files.length) { for (const file of [...el.files]) { if (workDraft.photos.length >= 6) { toast('Up to 6 photos per entry', true); break; } const src = await run(() => readPhoto(file, LIVE ? 1600 : 900)); if (src) workDraft.photos.push({ type: 'upload', src, alt: 'Work photo' }); } el.value = ''; updateWorkPhotos(); }
   else if (a === 'pick-evidence' && el.files[0]) { const src = await run(() => readPhoto(el.files[0], 800)); if (src) { evidencePhoto = { type: 'upload', src, alt: 'Jobsite photo' }; document.getElementById('lh-ph-l').textContent = `Photo added · ${el.files[0].name}`; } }
   else if (a === 'ob-kind') { document.querySelectorAll('.ob-worker').forEach((x) => (x.hidden = el.value !== 'worker')); document.querySelectorAll('.ob-employer').forEach((x) => (x.hidden = el.value !== 'employer')); const t = document.getElementById('ob-ti'); if (t) t.placeholder = el.value === 'worker' ? 'Journeyman Electrician' : 'Hiring Manager'; }
+  else if (a === 'toggle-hiring') await ACTIONS['toggle-hiring']({ ...el.dataset }, el);
   else if (a === 'toggle-pvis') { const v = await run(() => KallusAPI.updateVisibility(meId(), el.dataset.field, el.checked), el.checked ? 'Now visible to other members' : 'Now private'); S.myVis = v || (await KallusAPI.getVisibility(meId()).catch(() => S.myVis)); S.pp = null; render(); }
   else if (a === 'toggle-vis') { await run(() => KallusAPI.updateVisibility(meId(), el.dataset.field, el.checked)); await loadPP(); render(); }
   else if (a === 'job-filter' && el.dataset.key !== 'q') { S.jobF[el.dataset.key] = el.value; refresh({ base: false }); }
@@ -3649,9 +3685,9 @@ const FORMS = {
     if (g) { S.lastLink = { kind: 'share', token: g.token }; refresh(); }
   },
   apply: async (fd, form) => { const r = await run(() => KallusAPI.applyWithPassport(meId(), form.dataset.id, { note: fd.get('note'), fields: fd.getAll('fields') }), 'Applied. Your Passport link was shared.'); if (r) { S.sheet = null; refresh(); } },
-  'open-to-work': async (fd) => { const r = await run(() => KallusAPI.upsertSeeker(meId(), { open: fd.get('open') === 'on', availableFrom: fd.get('availableFrom'), trades: fd.getAll('trades'), travelRadiusMi: fd.get('travelRadiusMi'), note: fd.get('note') }), (s) => (s.open ? 'You’re open to work. Employers can find you.' : 'Hidden from employers')); if (r) { S.sheet = null; refresh(); } },
+  'open-to-work': async (fd) => { const r = await run(() => KallusAPI.upsertSeeker(meId(), { open: fd.get('open') === 'on', availableFrom: fd.get('availableFrom'), trades: fd.getAll('trades'), travelRadiusMi: fd.get('travelRadiusMi'), note: fd.get('note') }), (s) => (s.open ? 'Members who are hiring can find you.' : 'Hidden from members who are hiring')); if (r) { S.sheet = null; refresh(); } },
   'reach-out': async (fd, form) => { const r = await run(() => KallusAPI.reachOut(S.me.employerId, meId(), form.dataset.id, { message: fd.get('message'), jobId: fd.get('jobId') || null }), LIVE ? 'Message sent' : 'Message sent (demo)'); if (r) { S.sheet = null; refresh(); } },
-  'post-job': async (fd) => { const d = Object.fromEntries(fd); const pl = resolvePlace(d, S.placeKnown); if (pl.error) return toast(pl.error, true); Object.assign(d, pl); const j = await run(() => KallusAPI.createJob(S.me.employerId, meId(), d), 'Job posted'); if (j) { S.jobTab.employer = 'listings'; refresh(); } },
+  'post-job': async (fd) => { const d = Object.fromEntries(fd); const pl = resolvePlace(d, S.placeKnown); if (pl.error) return toast(pl.error, true); Object.assign(d, pl); const j = await run(() => KallusAPI.createJob(S.me.employerId, meId(), d), 'Job posted'); if (j) { if (isEmployer()) S.jobTab.employer = 'listings'; else S.jobTab.worker = 'mine'; refresh(); } },
   confirm: async (fd, form, sub) => { const r = await run(() => KallusAPI.respondToConfirm(S.params[0], { decision: sub?.value || 'confirm', name: fd.get('name'), note: fd.get('note') }), (x) => (x.state === 'confirmed' ? 'Hours confirmed. Thank you!' : 'Sent back to the worker')); if (r) { S.confirmDispute = false; refresh(); } },
 };
 document.addEventListener('submit', async (e) => {
@@ -4365,7 +4401,7 @@ function viewEveryone() {
   const L = S.everyone;
   if (!L) return skel(3);
   const row = (x) => { const u = x.user, why = x.sameTown ? 'Same town' : x.near ? 'Within 50 miles' : x.sameTrade ? 'Same trade' : '';
-    return `<div class="prow-item ev-row">${av(u, 'sm')}<a class="grow ev-l" href="#/u/${esc(u.id)}"><div class="sm name ev-n"><span class="ell">${esc(u.displayName)}</span>${u.kind === 'employer' ? '<span class="pill emp tiny ev-emp">Employer</span>' : ''}</div><div class="xs muted ell">${esc([TRADES[u.trade] || u.title, nmPlace(u)].filter(Boolean).join(' · ')) || 'Member'}</div>${why ? `<div class="xs sres-why">${why}</div>` : ''}</a><div class="ev-a">${connectBtn(u, 'xs')}${messageBtn(u)}</div></div>`; };
+    return `<div class="prow-item ev-row">${av(u, 'sm')}<a class="grow ev-l" href="#/u/${esc(u.id)}"><div class="sm name ev-n"><span class="ell">${esc(u.displayName)}</span>${u.kind === 'employer' ? '<span class="pill emp tiny ev-emp">Company</span>' : ''}${hiringTag(u)}</div><div class="xs muted ell">${esc([TRADES[u.trade] || u.title, ...statusBits(u), nmPlace(u)].filter(Boolean).join(' · ')) || 'Member'}</div>${why ? `<div class="xs sres-why">${why}</div>` : ''}</a><div class="ev-a">${connectBtn(u, 'xs')}${messageBtn(u)}</div></div>`; };
   return `<div class="ev"><p class="sm muted ev-sub">${L.length ? `${L.length} ${L.length === 1 ? 'member' : 'members'}${S.beta ? ' · everyone on Kallus can see each other while we’re small' : ''}` : ''}</p>
     ${L.length ? `<div class="card nyl ev-list">${L.map(row).join('')}</div>` : '<div class="empty">No other members yet.</div>'}</div>`;
 }
