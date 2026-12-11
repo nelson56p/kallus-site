@@ -2283,10 +2283,11 @@ function viewCrewPage() {
   <div class="sec-h"><h3>Posts</h3><span class="xs muted">${S.crewPosts ? S.crewPosts.length : ''}</span></div>
   <div class="stack">${!S.crewPosts ? skel(1) : S.crewPosts.length ? S.crewPosts.map((p) => postCard(p)).join('') : empty(c.isMember ? 'No posts yet. Be the first to post to this crew.' : 'No posts yet. Join and be the first.')}</div>`;
 }
+const AI_PRIVACY = 'Kallus uses captions people keep to make AI suggestions better. Your info stays in Kallus.';
 function viewCompose() {
   const ph = S.compose.photo, crop = S.compose.crop || 'orig', scenes = Object.keys(SCENES);
   const thumbs = LIVE ? '' : `<div class="cp2-demo"><div class="xs muted">Or try a demo photo</div><div class="thumbs" role="group" aria-label="Demo illustrations">${scenes.map((k) => `<button type="button" data-action="pick-scene" data-scene="${k}" aria-pressed="${ph?.scene === k}" aria-label="${esc(SCENES[k].label)}"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SCENES[k].svg}</svg></button>`).join('')}</div></div>`;
-  const aiRow = ph ? `<div class="cp2-ai"><button type="button" class="ai-chip" data-action="ai-fill" ${S.compose.aiBusy ? 'disabled aria-busy="true"' : ''}>✨ ${S.compose.aiBusy ? 'Reading photo…' : 'AI fill'}</button>${S.compose.ai ? `<span class="ai-hint" id="cp-ai-hint">Suggested by AI, edit anything <button type="button" data-action="ai-clear">Clear</button></span>` : ''}</div>` : '';
+  const aiRow = ph ? `<div class="cp2-ai"><button type="button" class="ai-chip" data-action="ai-fill" ${S.compose.aiBusy ? 'disabled aria-busy="true"' : ''}>✨ ${S.compose.aiBusy ? 'Reading photo…' : 'AI fill'}</button>${S.compose.ai ? `<span class="ai-hint" id="cp-ai-hint">Suggested by AI, edit anything <button type="button" data-action="ai-clear">Clear</button></span>` : ''}</div><p class="ai-note" id="cp-ai-note">${AI_PRIVACY}</p>` : '';
   return `<form data-form="create-post" class="stack compose2${S.compose.aiBusy ? ' ai-busy' : ''}">
     ${S.compose.clipJob ? clipJobHtml() : ph ? `<div class="cp2-prev crop-${crop}${ph.type === 'video' ? ' is-clip' : ''}" id="cp-preview">${ph.type === 'video' ? composeClipHtml(ph) : photoHtml(ph, false)}<button type="button" class="cp2-x" id="cp-clear" data-action="clear-photo" aria-label="Remove photo">${icon('i-x')}</button><label class="cp2-swap">Change<input type="file" accept="image/*,video/*" class="sr-only" data-action="pick-photo"></label></div>
       ${ph.type === 'upload' ? `<div class="seg cp2-crop" role="group" aria-label="Crop">${[['orig', 'Original'], ['square', 'Square'], ['portrait', '4:5']].map(([k, l]) => `<button type="button" data-action="cp-crop" data-v="${k}" aria-pressed="${crop === k}">${l}</button>`).join('')}</div>` : ''}`
@@ -2873,7 +2874,7 @@ function renderSheet(sh) {
       <div class="field"><label for="ep-n">Full name</label><input id="ep-n" name="displayName" class="input" value="${esc(me.displayName || '')}" required minlength="2" maxlength="80" autocomplete="name"></div>
       ${handleField(me, 'ep-h')}
       ${worker ? `<div class="field"><label for="ep-t">Trade</label><select id="ep-t" name="trade" class="input">${tradeOptions(me.trade)}</select></div>` : ''}
-      ${worker ? `<div class="cp2-ai"><button type="button" class="ai-chip" data-action="ai-headline">✨ Write my headline</button><span class="ai-hint" id="ep-ai-h" aria-live="polite"></span></div>` : ''}
+      ${worker ? `<div class="cp2-ai"><button type="button" class="ai-chip" data-action="ai-headline">✨ Write my headline</button><span class="ai-hint" id="ep-ai-h" aria-live="polite"></span></div><p class="ai-note">${AI_PRIVACY}</p>` : ''}
       <div class="field"><label for="ep-ti">Title</label><input id="ep-ti" name="title" class="input" maxlength="80" value="${esc(me.title || '')}" placeholder="${worker ? 'Journeyman Electrician' : 'Hiring Manager'}"></div>
       ${placeFields(me, 'ep')}
       <div class="field"><label for="ep-b">Short bio</label><textarea id="ep-b" name="bio" class="input" maxlength="400" placeholder="What you build, where you work">${esc(me.bio || '')}</textarea></div>
@@ -3804,7 +3805,7 @@ async function aiFill(force = false) {
   S.compose.aiBusy = true; updateComposePreview();
   let r = null;
   if (!LIVE) { await new Promise((ok) => setTimeout(ok, 700)); r = aiDemoFill(ph); }
-  else if (ph.type === 'upload' || ph.type === 'video') { const img = await aiDownscale(ph.src); if (img) r = await aiPost('/api/ai/fill', { image: img }, 6000 - (Date.now() - t0)); }
+  else if (ph.type === 'upload' || ph.type === 'video') { const img = await aiDownscale(ph.src); if (img) r = await aiPost('/api/ai/fill', { image: img, trade: S.me?.trade || null }, 6000 - (Date.now() - t0)); }
   if (seq !== aiSeq) return;   // a newer photo took over
   S.compose.aiBusy = false;
   if (photoKey(S.compose.photo) !== key) { updateComposePreview(); return; }
@@ -3866,6 +3867,74 @@ ACTIONS['ai-headline-open'] = async () => {
   for (let i = 0; i < 30 && !document.querySelector('#sheet[open] form[data-form="edit-profile"]'); i++) await new Promise((r) => setTimeout(r, 100));
   ACTIONS['ai-headline']();
 };
+
+// ai learning loop (v40) -------------------------------------------------------------------------------------------------------
+// Every AI suggestion that reaches a member is logged once its fate is known: kept as is, edited, or discarded. Rows go to
+// public.ai_events (migration 022): the member's own insert, read by admins only. The database computes outcome, edit
+// distance and similarity. The Worker later uses captions people kept (still live and visible) as style examples. Nothing
+// is sent to any third party; the only model call is the existing Workers AI one.
+const aiUuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 3) | 8).toString(16); }));
+const aiTradeKey = (r) => { const t = S.me?.trade || r?.trade || null; return t && TRADES[t] ? t : null; };
+function aiMark(bag, feature, field, text, trade) {
+  const prev = bag[field]; if (prev && !prev.done) aiLogEvent(prev, '');   // replaced by a newer suggestion: the old one was not used
+  const t = String(text || '').trim(); if (!t) { delete bag[field]; return; }
+  bag[field] = { sid: aiUuid(), at: new Date().toISOString(), feature, field, trade, text: t.slice(0, 400), done: false };
+}
+function aiLogEvent(sg, finalText) {
+  if (!sg || sg.done) return; sg.done = true;
+  if (!LIVE || !meId()) return;
+  try {
+    Promise.resolve(KallusAPI.adapter.sb.from('ai_events').insert({ suggestion_id: sg.sid, feature: sg.feature, field: sg.field, trade: sg.trade, suggestion_text: sg.text, final_text: String(finalText || '').trim().slice(0, 400), suggested_at: sg.at })).catch(() => {});
+  } catch { /* logging must never get in the way */ }
+}
+const aiFlush = (bag, finals = {}) => { for (const sg of Object.values(bag || {})) aiLogEvent(sg, finals[sg.field] || ''); };
+{
+  // compose: remember what the AI put in the caption and Passport line
+  const apply0 = aiApply;
+  aiApply = function (r, force) {   // eslint-disable-line no-func-assign
+    const before = { ...(S.compose.ai || {}) };
+    apply0(r, force);
+    const now = S.compose.ai || {}, bag = S.compose.aiSug || (S.compose.aiSug = {}), tr = aiTradeKey(r);
+    if (now['cp-body'] && now['cp-body'] !== before['cp-body']) aiMark(bag, 'fill', 'caption', now['cp-body'], tr);
+    if (now['cp-ppd'] && now['cp-ppd'] !== before['cp-ppd']) aiMark(bag, 'fill', 'passport_line', now['cp-ppd'], tr);
+  };
+  // dismissed: Clear, or the photo was removed
+  const clr0 = ACTIONS['ai-clear']; ACTIONS['ai-clear'] = (d) => { aiFlush(S.compose.aiSug); S.compose.aiSug = null; return clr0(d); };
+  const cph0 = ACTIONS['clear-photo']; ACTIONS['clear-photo'] = (d) => { aiFlush(S.compose.aiSug); S.compose.aiSug = null; return cph0(d); };
+  // posted: compare what was suggested with what went out (outermost wrapper, so the earlier ones have already run)
+  const fcp3 = FORMS['create-post'];
+  FORMS['create-post'] = async (fd, form, sub) => {
+    const bag = S.compose.aiSug, body = String(fd.get('body') || ''), line = String(fd.get('ppDesc') || ''), toPP = fd.get('addToPassport') === 'on';
+    await fcp3(fd, form, sub);
+    if (!bag || S.compose.photo) return;   // the post did not go out (error or validation): keep waiting
+    if (bag.passport_line && !toPP) bag.passport_line.done = true;   // not added to the Passport: nothing to judge
+    aiFlush(bag, { caption: body, passport_line: line });
+    S.compose.aiSug = null;
+  };
+  // headline writer: remember the suggestion, judge it when the profile is saved, undone, or the sheet closes unsaved
+  const hl0 = ACTIONS['ai-headline'];
+  ACTIONS['ai-headline'] = async (d) => {
+    const f = document.querySelector('#sheet[open] form[data-form="edit-profile"]');
+    const ti = f?.querySelector('#ep-ti'), bio = f?.querySelector('#ep-b'), b4 = { t: ti?.value || '', b: bio?.value || '' };
+    await hl0(d);
+    if (!f || !ti) return;
+    const bag = S.aiHl || (S.aiHl = {}), tr = S.me?.trade || f.elements.trade?.value || null, trade = tr && TRADES[tr] ? tr : null;
+    if (ti.value && ti.value !== b4.t) aiMark(bag, 'headline', 'headline', ti.value, trade);
+    if (bio?.value && bio.value !== b4.b) aiMark(bag, 'headline', 'bio', bio.value, trade);
+  };
+  document.addEventListener('click', (e) => { if (e.target.closest?.('[data-ai-undo]') && S.aiHl) { aiFlush(S.aiHl); S.aiHl = null; } }, true);
+  const ep0 = FORMS['edit-profile'];
+  FORMS['edit-profile'] = async (fd, form, sub) => {
+    const bag = S.aiHl; if (bag) bag.saving = true;
+    const finals = { headline: String(fd.get('title') || ''), bio: String(fd.get('bio') || '') };
+    try { await ep0(fd, form, sub); } finally { if (bag) bag.saving = false; }
+    if (bag && S.aiHl === bag && S.sheet?.key !== 'edit-profile') { aiFlush(bag, finals); S.aiHl = null; }
+  };
+  document.getElementById('sheet')?.addEventListener('close', () => {
+    const bag = S.aiHl; if (!bag || bag.saving) return;
+    setTimeout(() => { if (S.aiHl === bag && !bag.saving && !document.querySelector('#sheet[open] form[data-form="edit-profile"]')) { aiFlush(bag); S.aiHl = null; } }, 400);   // closed without saving
+  });
+}
 // crews for you: deterministic (trade, region, passions, size). No AI needed for this.
 function crewScore(c, me) {
   let n = 0; const words = (me?.passions || []).flatMap((p) => String(p).toLowerCase().split(/\s+/)).filter((w) => w.length >= 4);
@@ -4114,6 +4183,7 @@ async function loadAdmin() {
   const { data, error } = await KallusAPI.adapter.sb.rpc('admin_stats', { p_range: S.admRange || '30d' });
   if (error) { S.adm = { error: error.message || 'Could not load stats' }; return; }
   S.adm = data; S.admAt = Date.now();
+  S.admAi = await KallusAPI.adapter.sb.rpc('admin_ai_quality').then(({ data: q, error: qe }) => (qe ? null : q)).catch(() => null);
 }
 const admN = (n) => { n = Number(n || 0); return n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}k` : String(n); };
 function admDelta(d7, p7) {
@@ -4153,6 +4223,31 @@ function admList(rows, { label = (k) => k, total = null, empty: e = 'Nothing yet
 }
 const admFlag = (cc) => (/^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map((c) => 127397 + c.charCodeAt(0))) : '🌐');
 const admCountry = (cc) => { let n = cc; try { n = cc === '??' ? 'Unknown' : new Intl.DisplayNames(['en'], { type: 'region' }).of(cc); } catch {} return `${admFlag(cc)} ${esc(n)}`; };
+function admAiCard() {
+  const q = S.admAi; if (!q) return '';
+  const pc = (n, t) => (t ? Math.round((n / t) * 100) : 0);
+  const col = (w, label) => {
+    const x = q[w] || {}, t = Number(x.total || 0);
+    const a = pc(x.as_is, t), e = pc(x.edited, t), d = t ? Math.max(0, 100 - a - e) : 0;
+    return `<div class="aiq-col"><div class="xs muted">${label}</div>
+      <div class="aiq-big">${t ? `${a}%` : '–'}<small> kept as is</small></div>
+      <div class="aiq-bar" role="img" aria-label="${a}% as is, ${e}% edited, ${d}% discarded"><i class="ok" style="width:${a}%"></i><i class="ed" style="width:${e}%"></i><i class="no" style="width:${d}%"></i></div>
+      <div class="xs muted aiq-legend"><b>${a}%</b> as is · <b>${e}%</b> edited · <b>${d}%</b> discarded<br>${admN(t)} suggestion${t === 1 ? '' : 's'} judged · ${admN(x.members)} member${Number(x.members) === 1 ? '' : 's'}</div></div>`;
+  };
+  const feat = (w) => { const f = (q[w] || {}).features || {}; return [['fill', '✨ AI fill'], ['headline', '✨ Headline writer']].map(([k, l]) => ({ k: l, n: Number((f[k] || {}).uses || 0) })); };
+  const trades = ((q.d30 || {}).top_trades || []).map((x) => ({ k: x.k, n: x.n })), pctOf = Object.fromEntries(((q.d30 || {}).top_trades || []).map((x) => [x.k, x.as_is_pct]));
+  const none = !(q.d30 || {}).total;
+  return `<section class="card adm-card aiq"><div class="adm-ch"><h3>✨ AI quality</h3><span class="xs muted">${admN(q.examples_ready)} kept caption${Number(q.examples_ready) === 1 ? '' : 's'} ready to learn from</span></div>
+    ${none ? '<div class="xs muted adm-empty">No AI suggestions judged yet. They show up here once members post, edit or dismiss an AI fill or headline.</div>' : ''}
+    <div class="aiq-cols">${col('d7', 'Last 7 days')}${col('d30', 'Last 30 days')}</div>
+    <div class="adm-two" style="margin-top:12px">
+      <div><div class="xs muted aiq-h">Uses · 7 days</div>${admList(feat('d7'), { label: esc, empty: 'No uses yet' })}</div>
+      <div><div class="xs muted aiq-h">Uses · 30 days</div>${admList(feat('d30'), { label: esc, empty: 'No uses yet' })}</div>
+    </div>
+    <div class="xs muted aiq-h" style="margin-top:12px">Top trades · 30 days (uses, kept as is)</div>
+    ${admList(trades, { label: (k) => `${esc(TRADES[k] || (k === 'other' ? 'Other / not set' : k))} <span class="xs muted">· ${Number(pctOf[k] || 0)}% as is</span>`, empty: 'No trades yet' })}
+    <p class="xs muted adm-foot">Kept as is = the member posted or saved the AI text unchanged. Rewrites from scratch count as discarded. Test accounts excluded.</p></section>`;
+}
 function viewAdmin() {
   const a = S.adm, range = S.admRange || '30d';
   const head = `<div class="adm-head"><div><h2>Kallus at a glance</h2><div class="xs muted">${a?.generated_at ? `Updated ${new Date(a.generated_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })} · test accounts excluded` : 'Loading…'}</div></div>
@@ -4194,6 +4289,7 @@ function viewAdmin() {
     ${admTile('✨ AI fills', admN(T('ai_fills').total), admDelta(T('ai_fills').d7, T('ai_fills').p7))}
     ${admTile('✨ AI headlines', admN(T('ai_headlines').total), admDelta(T('ai_headlines').d7, T('ai_headlines').p7))}
   </div>
+  ${admAiCard()}
   <section class="card adm-card"><div class="adm-ch"><h3>Funnel</h3><span class="xs muted">share of everyone who signed up</span></div>
     <ol class="adm-funnel">${(a.funnel || []).map((f, i) => `<li><span class="adm-fb" style="width:${u.total ? Math.max(2, Math.round((f.n / u.total) * 100)) : 2}%"></span><span class="adm-k"><i>${i + 1}</i>${esc(f.k)}</span><b>${admN(f.n)} <small>${pct(f.n)}</small></b></li>`).join('')}</ol></section>
   <div class="adm-two">
