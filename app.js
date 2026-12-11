@@ -75,12 +75,14 @@ const CREW_ICONS = {
 };
 const crewOf = (c) => (c && (S.crews || []).find((x) => x.id === c.id)) || c;
 const crewColor = (c) => (/^#[0-9a-f]{6}$/i.test(c?.color || '') ? c.color : '#c9a463');
+/** Readable text/icon ink for a crew accent on light surfaces (darkened toward black). */
+const crewInk = (c) => `color-mix(in srgb, ${crewColor(c)} 45%, #000)`;
 /** Tile with the crew's own icon + accent color. size: 'sm' | 'md' | 'lg'. Falls back to the emoji glyph. */
 function crewIcon(c, size = 'md') {
   const col = crewColor(c);
   const glyph = CREW_ICONS[c?.icon];
   const inner = glyph ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyph}</svg>` : `<span class="cglyph">${safeEmoji(c?.emoji)}</span>`;
-  return `<span class="cicon ${size}" style="color:${col};background:${col}22;border-color:${col}55" aria-hidden="true">${inner}</span>`;
+  return `<span class="cicon ${size}" style="color:${crewInk(c)};background:${col}22;border-color:${col}55" aria-hidden="true">${inner}</span>`;
 }
 // User-created crews. Server rules live in reference/migrations/009_user_crews.sql; these mirror them for instant feedback.
 const CREW_PALETTE = ['#7c8cff', '#3fa7d6', '#9be7ff', '#2ec4b6', '#34a56f', '#a3e635', '#f2b705', '#e0b872', '#ff8a1f', '#e06c4f', '#ff6b6b', '#b23a48', '#9c6b3c', '#b08968', '#8e9aaf', '#c9a463'];
@@ -1718,7 +1720,7 @@ function dmTime(iso, long = false) {
 const linkify = (h) => h.replace(/\b(https:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '<a href="$1" target="_blank" rel="noopener noreferrer nofollow">$1</a>');
 function meMsgCard() {
   const n = dmBadge(), req = S.dmUnread?.requests || 0;
-  return `<a class="card section me-conn" href="#/messages"><div class="row between"><div class="row" style="gap:10px"><span class="cicon sm msg-cicon">${MSG_SVG}</span><div><h3 style="margin:0">Messages</h3><div class="xs muted">${n ? `<b style="color:var(--gold)">${n} unread</b>${req ? ` · ${req} request${req > 1 ? 's' : ''}` : ''}` : 'Direct messages with your people'}</div></div></div><span class="muted" aria-hidden="true">›</span></div></a>`;
+  return `<a class="card section me-conn" href="#/messages"><div class="row between"><div class="row" style="gap:10px"><span class="cicon sm msg-cicon">${MSG_SVG}</span><div><h3 style="margin:0">Messages</h3><div class="xs muted">${n ? `<b style="color:var(--gold-t)">${n} unread</b>${req ? ` · ${req} request${req > 1 ? 's' : ''}` : ''}` : 'Direct messages with your people'}</div></div></div><span class="muted" aria-hidden="true">›</span></div></a>`;
 }
 function viewMessages() {
   const p0 = S.params[0];
@@ -1932,7 +1934,7 @@ function mutualLine(st) {
 }
 function meConnCard() {
   const inc = connIncoming().length, n = S.myConn?.count;
-  return `<a class="card section me-conn" href="#/connections"><div class="row between"><div class="row" style="gap:10px"><span class="cicon sm" style="--cc:var(--gold)">${icon('i-crew')}</span><div><h3 style="margin:0">Connections</h3><div class="xs muted">${n == null ? 'Your people on Kallus' : `${n} connection${n === 1 ? '' : 's'}`}${inc ? ` · <b style="color:var(--gold)">${inc} request${inc > 1 ? 's' : ''} waiting</b>` : ''}</div></div></div><span class="muted" aria-hidden="true">›</span></div></a>`;
+  return `<a class="card section me-conn" href="#/connections"><div class="row between"><div class="row" style="gap:10px"><span class="cicon sm" style="--cc:var(--gold)">${icon('i-crew')}</span><div><h3 style="margin:0">Connections</h3><div class="xs muted">${n == null ? 'Your people on Kallus' : `${n} connection${n === 1 ? '' : 's'}`}${inc ? ` · <b style="color:var(--gold-t)">${inc} request${inc > 1 ? 's' : ''} waiting</b>` : ''}</div></div></div><span class="muted" aria-hidden="true">›</span></div></a>`;
 }
 function personRow(u, right, sub = '') {
   return `<div class="prow-item">${av(u, 'sm')}<div class="grow" style="min-width:0"><div class="sm">${nameB(u)}</div><div class="xs muted ell">${esc(sub || [u.title, u.city].filter(Boolean).join(' · '))}</div></div>${right}</div>`;
@@ -2161,7 +2163,7 @@ function postCardV26(p, full = false) {
       <button class="iconbtn" style="width:34px;height:34px;border:0;background:transparent" type="button" data-action="post-menu" data-id="${esc(p.id)}" aria-label="More options">${icon('i-more')}</button></div>
     ${photo ? `<a href="#/post/${esc(p.id)}" class="photo" data-post-photo="${esc(p.id)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo)}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : ''}
     <div class="post-b">
-      <div class="row wrap" style="gap:6px"><span class="cat ${safeCat(p.category)}">${esc(CATEGORIES[p.category])}</span>${p.crew ? (() => { const c = crewOf(p.crew); return `<a class="pill crewpill" style="color:${crewColor(c)};border-color:${crewColor(c)}55" href="${crewHref(c)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; })() : ''}</div>
+      <div class="row wrap" style="gap:6px"><span class="cat ${safeCat(p.category)}">${esc(CATEGORIES[p.category])}</span>${p.crew ? (() => { const c = crewOf(p.crew); return `<a class="pill crewpill" style="color:${crewInk(c)};border-color:${crewColor(c)}55" href="${crewHref(c)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; })() : ''}</div>
       ${p.body ? `<p>${esc(full || p.body.length < 220 ? p.body : p.body.slice(0, 200) + '…')}</p>` : ''}
       ${p.tags?.length ? `<div class="tags" style="margin-top:6px">${p.tags.map((t) => `<span class="tag">#${esc(t)}</span>`).join('')}</div>` : ''}
       ${!full && p.commentCount ? `<a class="xs muted cm-more" href="#/post/${esc(p.id)}">${p.commentCount === 1 ? 'View 1 comment' : `View all ${p.commentCount} comments`}</a>` : ''}
@@ -2291,7 +2293,7 @@ function viewUser() {
       <div class="igp-sub">${[u.handle ? `@${esc(u.handle)}` : '', esc(u.title || '')].filter(Boolean).join(' · ')}</div>
       ${u.city ? `<div class="igp-sub">${icon('i-pin')} ${esc([u.city, u.region].filter(Boolean).join(', '))}</div>` : ''}
       ${u.bio ? `<p class="igp-bio">${esc(u.bio)}</p>` : ''}
-      ${(u.crews || []).filter(Boolean).length ? `<div class="row wrap" style="gap:6px;margin-top:8px">${(u.crews || []).filter(Boolean).map((c0) => { const c = crewOf(c0); return `<a class="pill crewpill" style="color:${crewColor(c)};border-color:${crewColor(c)}55" href="${crewHref(c)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; }).join('')}</div>` : ''}
+      ${(u.crews || []).filter(Boolean).length ? `<div class="row wrap" style="gap:6px;margin-top:8px">${(u.crews || []).filter(Boolean).map((c0) => { const c = crewOf(c0); return `<a class="pill crewpill" style="color:${crewInk(c)};border-color:${crewColor(c)}55" href="${crewHref(c)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; }).join('')}</div>` : ''}
       ${!mine && st ? `<div style="margin-top:8px">${mutualLine(st)}</div>` : ''}</div>
     <div class="igp-btns">${mine ? `<button class="btn small" type="button" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button><a class="btn small" href="#/passport">Open my Passport</a>` : meId() ? `${connectBtn(u)}${messageBtn(u)}${followBtn('user', u.id)}` : ''}</div>
     ${!mine && st?.status === 'incoming' ? `<p class="xs muted" style="margin:8px 0 0">${esc(u.displayName.split(' ')[0])} asked to connect. <button class="clink" type="button" data-action="conn-decline" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Decline</button></p>` : ''}
@@ -2349,7 +2351,7 @@ function workSheet(sh) {
   return `${sheetHead(esc(w.trade ? TRADES[w.trade] || 'Work' : 'Completed work'))}<div class="stack">
     <div class="wk-car" tabindex="0" aria-label="Photos">${w.video ? workClipHtml(w) : ''}${(w.video ? w.photos.slice(1) : w.photos).map((p, i) => `<div class="photo">${photoHtml(p, !LIVE)}${w.photos.length > 1 ? `<span class="count">${i + 1}/${w.photos.length}</span>` : ''}</div>`).join('')}</div>
     <p class="wk-desc">${esc(w.description)}</p>
-    <div class="row wrap" style="gap:6px">${w.town ? `<span class="pill">${icon('i-pin')} ${esc(w.town)}${w.region ? `, ${esc(w.region)}` : ''}</span>` : ''}<span class="pill">${icon('i-clock')} ${fmtDate(w.workDate)}</span>${c ? `<span class="pill crewpill" style="color:${crewColor(c)};border-color:${crewColor(c)}55">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></span>` : ''}${vouchChip(w)}</div>
+    <div class="row wrap" style="gap:6px">${w.town ? `<span class="pill">${icon('i-pin')} ${esc(w.town)}${w.region ? `, ${esc(w.region)}` : ''}</span>` : ''}<span class="pill">${icon('i-clock')} ${fmtDate(w.workDate)}</span>${c ? `<span class="pill crewpill" style="color:${crewInk(c)};border-color:${crewColor(c)}55">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></span>` : ''}${vouchChip(w)}</div>
     ${w.tags?.length ? `<div class="tags">${w.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
     ${w.vouched ? `<div class="backed">${icon('i-shield')}<span>Vouched by <b>${esc(w.vouchedName || 'a Kallus member')}</b>${w.vouchNote ? `: “${esc(w.vouchNote)}”` : ''}</span></div>` : ''}
     ${canVouch ? (w.vouchedById === meId() ? `<button class="btn small ghost" type="button" data-action="vouch-work" data-id="${esc(w.id)}" data-withdraw="1">Take back my vouch</button>`
@@ -2427,11 +2429,11 @@ function viewPassport() {   // passport trim (v30)
     <button class="btn small" type="button" data-action="open-sheet" data-sheet="log-hours">${icon('i-clock')} Log hours</button>
     ${pend.length ? `<div class="sec-h"><h3>Waiting on a vouch</h3><span class="pill info">${pend.length}</span></div><div class="stack">${pend.map((e) => `<div class="card" style="padding:12px">
       <div class="row between"><div class="grow"><div class="sm name">${fmtH(e.hours)} hrs · ${fmtDate(e.workDate, { month: 'short', day: 'numeric' })}</div><div class="xs muted">${esc(e.description || e.jobsite || '')}</div><div class="xs muted">Foreman: ${esc(e.foremanName)}</div></div>${e.status === 'disputed' ? '<span class="pill bad">Foreman flagged</span>' : new Date(e.tokenExpiresAt) < new Date() ? '<span class="pill warn">Link expired</span>' : '<span class="pill info">Waiting</span>'}</div>
-      ${e.status === 'disputed' && e.foremanNote ? `<div class="xs" style="margin-top:6px;color:#f3c3be">“${esc(e.foremanNote)}” — ${esc(e.confirmedByName)}</div>` : ''}
+      ${e.status === 'disputed' && e.foremanNote ? `<div class="xs" style="margin-top:6px;color:var(--bad)">“${esc(e.foremanNote)}” — ${esc(e.confirmedByName)}</div>` : ''}
       <div class="row wrap" style="margin-top:10px">${e.status === 'pending' && new Date(e.tokenExpiresAt) > new Date() ? `<button class="btn small" type="button" data-action="copy" data-text="${esc(confirmUrl(e.token))}">${icon('i-link')} Copy link</button>${LIVE ? '' : `<a class="btn small ghost" href="#/confirm/${esc(e.token)}">Open as foreman (demo)</a>`}` : `<button class="btn small" type="button" data-action="resend" data-id="${esc(e.id)}">Send new link</button>`}</div></div>`).join('')}</div>` : ''}
     ${pp.engagements.length ? `<div class="sec-h"><h3>Employers</h3><span class="xs muted">vouched vs reported</span></div>` : ''}
     <div class="stack">${pp.engagements.map((g) => { const h = Domain.engagementHours(g, pp.entries); const pct = h.reported ? Math.max(h.confirmed ? 2 : 0, Math.round((h.confirmed / h.reported) * 100)) : 0; return `<details class="card" style="padding:12px">
-      <summary style="list-style:none;cursor:pointer"><div class="row between" style="align-items:flex-start"><div class="grow"><div class="name">${esc(g.role)}</div><div class="sm">${esc(g.employerName)} · <span class="muted">${esc(g.city)}</span></div><div class="xs muted">${fmtDate(g.startedOn, { month: 'short', year: 'numeric' })} – ${g.endedOn ? fmtDate(g.endedOn, { month: 'short', year: 'numeric' }) : '<b style="color:var(--gold)">Present</b>'}</div></div><span class="muted" aria-hidden="true">▾</span></div>
+      <summary style="list-style:none;cursor:pointer"><div class="row between" style="align-items:flex-start"><div class="grow"><div class="name">${esc(g.role)}</div><div class="sm">${esc(g.employerName)} · <span class="muted">${esc(g.city)}</span></div><div class="xs muted">${fmtDate(g.startedOn, { month: 'short', year: 'numeric' })} – ${g.endedOn ? fmtDate(g.endedOn, { month: 'short', year: 'numeric' }) : '<b style="color:var(--gold-t)">Present</b>'}</div></div><span class="muted" aria-hidden="true">▾</span></div>
         <div class="bar" style="margin-top:10px" role="img" aria-label="${fmtH(h.confirmed)} of ${fmtH(h.reported)} hours vouched by a foreman"><span style="width:${pct}%;background:var(--ok)"></span><span style="width:${h.reported ? Math.round((h.pending / h.reported) * 100) : 0}%;background:var(--info)"></span></div>
         <div class="row wrap xs" style="margin-top:6px;gap:10px"><span style="color:var(--ok)"><b>${fmtH(h.confirmed)}</b> vouched</span>${h.pending ? `<span style="color:var(--info)">${fmtH(h.pending)} waiting</span>` : ''}<span class="muted">${fmtH(h.reported)} reported${g.priorReportedHours ? ` (incl. ${fmtH(g.priorReportedHours)} before Kallus)` : ''}</span></div>
         ${h.foremen.length ? `<div class="xs muted" style="margin-top:4px">Vouched by ${h.foremen.map(esc).join(', ')}</div>` : ''}</summary>
@@ -3592,7 +3594,7 @@ window.addEventListener('hashchange', route);
 // Inline manifest via Blob URL (works with no extra files). For a real install, also deploy sw.js beside index.html.
 function setupPWA() {
   const base = location.href.split('#')[0];
-  const manifest = { name: 'Kallus: Vibe, Jobs, Passport', short_name: 'Kallus', description: 'The social network and work passport for the trades.', start_url: base + '#/crew', scope: base.replace(/[^/]*$/, ''), display: 'standalone', orientation: 'portrait', background_color: '#0a0a0a', theme_color: '#0a0a0a', icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }, { src: '/icon-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }, { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }] };
+  const manifest = { name: 'Kallus: Vibe, Jobs, Passport', short_name: 'Kallus', description: 'The social network and work passport for the trades.', start_url: base + '#/crew', scope: base.replace(/[^/]*$/, ''), display: 'standalone', orientation: 'portrait', background_color: '#f3f1ec', theme_color: '#f3f1ec', icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }, { src: '/icon-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }, { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }] };
   if (location.protocol.startsWith('http')) document.getElementById('pwa-manifest').href = URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' }));
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; if (S.route === 'me') render(); });
   if ('serviceWorker' in navigator && location.protocol.startsWith('http') && CONFIG.serviceWorker) {
