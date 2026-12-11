@@ -949,6 +949,10 @@ class MockAdapter {
   newMembers(me, limit = 10) { return this._io(() => { const p = this._p(me); if (!p) return []; const blk = this._blk(me);
     return this.db.profiles.filter((x) => x.id !== me && x.kind === 'worker' && !this._pair(me, x.id) && !blk.has(x.id)).slice(-4).map((x, i) => ({ user: this._lite(x.id), joinedAt: new Date(Date.now() - (i * 1.4 + 0.3) * 864e5).toISOString(), sameTown: !!x.city && x.city === p.city, near: false, sameTrade: !!x.trade && x.trade === p.trade })).slice(0, limit); }); }
   peopleNearMe(me, limit = 8) { return this.peopleYouMayKnow(me, limit); }
+  betaStatus() { return this._io(() => ({ beta: true, realWorkers: this.db.profiles.filter((x) => x.kind === 'worker').length, threshold: 500 })); }
+  everyoneOnKallus(me, limit = 200) { return this._io(() => { const p = this._p(me); if (!p) return []; const blk = this._blk(me);
+    return this.db.profiles.filter((x) => x.id !== me && x.kind === 'worker' && !blk.has(x.id)).map((x) => ({ user: this._lite(x.id), sameTown: !!x.city && x.city === p.city, near: false, sameTrade: !!x.trade && x.trade === p.trade, joinedAt: x.createdAt || null }))
+      .sort((a, b) => (b.sameTown - a.sameTown) || (b.sameTrade - a.sameTrade)).slice(0, limit); }); }
   getNewMemberAlerts() { try { return localStorage.getItem('kallus.demo.nmAlerts') !== '0'; } catch { return true; } }
   setNewMemberAlerts(me, on) { try { localStorage.setItem('kallus.demo.nmAlerts', on ? '1' : '0'); } catch {} return !!on; }
   peopleYouMayKnow(me, limit = 12) { return this._io(() => { const p = this._p(me); if (!p) return [];
@@ -1341,6 +1345,8 @@ class SupabaseAdapter {
   async removeConnection(me, id) { await this._q(this.sb.rpc('remove_connection', { p_user: id })); }
   async newMembers(me, limit = 10) { return (await this._q(this.sb.rpc('new_members', { p_limit: limit }))).map((r) => ({ user: { ...Row.lite(r.profile), region: r.region }, joinedAt: r.joined_at, sameTown: r.same_town, near: r.near, sameTrade: r.same_trade })); }
   async peopleNearMe(me, limit = 8) { return (await this._q(this.sb.rpc('people_near_me', { p_limit: limit }))).map((r) => ({ user: { ...Row.lite(r.profile), region: r.region }, sameTown: r.same_town, near: r.near, sameTrade: r.same_trade, sharedCrews: r.shared_crews })); }
+  async betaStatus() { const r = await this._q(this.sb.rpc('beta_status')); const x = Array.isArray(r) ? r[0] : r; return x ? { beta: !!x.beta, realWorkers: x.real_workers, threshold: x.threshold } : { beta: false }; }
+  async everyoneOnKallus(me, limit = 200) { return (await this._q(this.sb.rpc('everyone_on_kallus', { p_limit: limit, p_offset: 0 }))).map((r) => ({ user: { ...Row.lite(r.profile), region: r.region }, sameTown: r.same_town, near: r.near, sameTrade: r.same_trade, joinedAt: r.joined_at, total: r.total })); }
   async getNewMemberAlerts() { const r = await this._q(this.sb.from('notification_prefs').select('new_members').maybeSingle()); return r ? r.new_members !== false : true; }
   async setNewMemberAlerts(me, on) { return this._q(this.sb.rpc('set_new_member_alerts', { p_on: !!on })); }
   async peopleYouMayKnow(me, limit = 12) { return (await this._q(this.sb.rpc('people_you_may_know', { p_limit: limit }))).map((r) => ({ user: Row.lite(r.profile), sharedCrews: r.shared_crews, sameTrade: r.same_trade, sameTown: r.same_town, mutual: r.mutual })); }
@@ -1576,7 +1582,7 @@ async function createAdapter() {
   return new MockAdapter({ latency: CONFIG.mockLatencyMs, storageKey: CONFIG.storageKey });
 }
 const API_METHODS = ['crewChatInbox', 'crewChatMute', 'crewChatMuteMember', 'dmInbox', 'dmUnread', 'dmOpen', 'dmThread', 'dmSend', 'dmMarkRead', 'dmRespond', 'dmDelete', 'dmSubscribe', 'dmSubscribeInbox', 'listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
-  'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
+  'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
   'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'signOut', 'completeOnboarding', 'createCompany', 'joinCompany', 'getCompanyCode', 'docUrl'];
 const KallusAPI = {
@@ -1828,7 +1834,7 @@ function viewReachThread(id) {
 
 // 10. chrome --------------------------------------------------------------------------
 const BARE = ['confirm', 'share', 'auth', 'onboard'];
-const SUB = { admin: 'Admin', messages: 'Messages', post: 'Post', u: 'Profile', job: 'Job', compose: 'New post', crews: 'Crew', connections: 'Connections', search: 'Search', place: 'Place' };
+const SUB = { everyone: 'Everyone on Kallus', admin: 'Admin', messages: 'Messages', post: 'Post', u: 'Profile', job: 'Job', compose: 'New post', crews: 'Crew', connections: 'Connections', search: 'Search', place: 'Place' };
 function tabs() {
   // cleanup (v28): workers get Search in the bar; Jobs lives in Me and the side nav
   if (!isEmployer()) return [{ r: 'crew', l: 'Vibe', i: 'i-crew' }, { r: 'search', l: 'Search', i: 'i-search' }, { r: 'compose', l: 'Post', i: 'i-plus', plus: true }, { r: 'passport', l: 'Passport', i: 'i-passport' }, { r: 'me', l: 'Me', i: 'i-user' }];
@@ -2004,7 +2010,7 @@ function notifText(g, plain = false) {
     case 'connect_request': return `${people} wants to connect`;
     case 'connect_accept': return `${people} accepted your request. You’re connected`;
     case 'new_member': return `${first} just joined${g.snippet ? ` from ${plain ? g.snippet : esc(g.snippet)}` : ''} · say hi`;
-    case 'new_member_batch': { const n = Math.max(1, Number(g.snippet) || 1); return `${plain ? n : `<b>${n}</b>`} new ${n === 1 ? 'person' : 'people'} near you joined`; }
+    case 'new_member_batch': { const raw = String(g.snippet || ''), glob = raw.startsWith('g:'); const n = Math.max(1, Number(glob ? raw.slice(2) : raw) || 1); return `${plain ? n : `<b>${n}</b>`} new ${n === 1 ? 'person' : 'people'} ${glob ? 'joined Kallus' : 'near you joined'}`; }
     case 'crew_join': return `${people} joined your crew ${b(g.crew?.name || g.snippet || '')}`;
     case 'vouch': return g.workEntryId ? `${people} vouched for your work${q}` : `${people} vouched for your hours${g.snippet ? (plain ? `: ${g.snippet}` : ` <span class="muted">${esc(g.snippet)}</span>`) : ''}`;
     default: return people;
@@ -2023,7 +2029,7 @@ function notifRow(g) {
 function notifTarget(n) {
   if (n.kind === 'connect_request') return '#/connections';
   if (n.kind === 'new_member' && n.actorId) return `#/u/${n.actorId}`;
-  if (n.kind === 'new_member_batch') return '#/search';
+  if (n.kind === 'new_member_batch') return '#/everyone';
   if (n.kind === 'connect_accept' && n.actorId) return `#/u/${n.actorId}`;
   if (n.kind === 'crew_join' && n.crew) return crewHref(n.crew);
   if (n.postId) return `#/post/${n.postId}${n.commentId ? `/${n.commentId}` : ''}`;
@@ -2078,7 +2084,7 @@ function viewSearch() {
     const none = (what) => `<div class="empty">No ${what} match “${esc(s.q.trim() || [TRADES[s.trade], s.town].filter(Boolean).join(', '))}”. Try fewer words or another spelling.</div>`;
     if (idle && (tab === 'all' || tab === 'people')) {
       const pc = pymkCards(S.pymk);
-      body = `${pc ? `<section class="ssec"><div class="sec-h"><h3>People you may know</h3><a class="xs" href="#/connections">See all</a></div><div class="prow">${pc}</div></section>` : ''}
+      body = `${!isEmployer() && meId() ? everyoneEntry() : ''}${pc ? `<section class="ssec"><div class="sec-h"><h3>People you may know</h3><a class="xs" href="#/connections">See all</a></div><div class="prow">${pc}</div></section>` : ''}
         ${searchSection('New on Kallus', people(P.slice(0, tab === 'all' ? 6 : 30)), tab === 'all' ? 'people' : '', P.length > 6)}
         ${tab === 'all' ? searchSection('Places', places(PL.slice(0, 4)), 'places', PL.length > 4) + searchSection('Recent projects', projects(PR.slice(0, 6)), 'projects', PR.length > 6) : ''}`;
     } else if (tab === 'all') {
@@ -2691,8 +2697,8 @@ function renderSheet(sh) {
   }
   if (k === 'near-you') {
     const list = (S.nearYou || []).filter((x) => x.user && connState(x.user.id) !== 'connected');
-    return `${sheetHead('People near you')}<p class="sm muted" style="margin:-2px 2px 10px">Welcome to Kallus! These folks share your town, trade or crews. Connect and they'll see you too.</p>
-      <div class="nyl">${list.length ? list.map((x) => `<div class="prow-item">${av(x.user, 'sm')}<div class="grow" style="min-width:0"><div class="sm">${nameB(x.user)}</div><div class="xs muted ell">${esc([TRADES[x.user.trade] || x.user.title, nmPlace(x.user)].filter(Boolean).join(' · '))}</div><div class="xs sres-why">${esc(nmWhy(x))}</div></div>${connectBtn(x.user, 'xs')}</div>`).join('') : '<div class="empty">You’re connected with everyone nearby. Nice start.</div>'}</div>
+    return `${sheetHead(S.beta ? 'People on Kallus' : 'People near you')}<p class="sm muted" style="margin:-2px 2px 10px">${S.beta ? 'Welcome to Kallus! These are the people here so far. Connect and they\u2019ll see you too.' : 'Welcome to Kallus! These folks share your town, trade or crews. Connect and they\u2019ll see you too.'}</p>
+      <div class="nyl">${list.length ? list.map((x) => `<div class="prow-item">${av(x.user, 'sm')}<div class="grow" style="min-width:0"><div class="sm">${nameB(x.user)}</div><div class="xs muted ell">${esc([TRADES[x.user.trade] || x.user.title, nmPlace(x.user)].filter(Boolean).join(' · '))}</div><div class="xs sres-why">${esc(nmWhy(x))}</div></div>${connectBtn(x.user, 'xs')}</div>`).join('') : '<div class="empty">You’re connected with everyone here. Nice start.</div>'}</div>
       <button class="btn gold block" type="button" data-action="close-sheet" style="margin-top:12px">${list.length ? 'Done' : 'Go to Vibe'}</button>`;
   }
   if (k === 'conn-menu') return `${sheetHead(sh.name || 'Connection')}<div>
@@ -2899,7 +2905,7 @@ function renderSheet(sh) {
 }
 
 // 17. render ------------------------------------------------------------------------------
-const VIEWS = { admin: viewAdmin, messages: viewMessages, connections: viewConnections, search: viewSearch, place: viewPlace, auth: viewAuth, onboard: viewOnboard, crew: viewCrew, crews: viewCrewPage, post: viewPost, compose: viewCompose, u: viewUser, passport: viewPassport, company: viewCompany, me: viewMe, jobs: viewJobs, job: viewJob, confirm: viewConfirm, share: viewShare };
+const VIEWS = { everyone: viewEveryone, admin: viewAdmin, messages: viewMessages, connections: viewConnections, search: viewSearch, place: viewPlace, auth: viewAuth, onboard: viewOnboard, crew: viewCrew, crews: viewCrewPage, post: viewPost, compose: viewCompose, u: viewUser, passport: viewPassport, company: viewCompany, me: viewMe, jobs: viewJobs, job: viewJob, confirm: viewConfirm, share: viewShare };
 let sheetKey = null;
 function render() {
   const a = document.activeElement, keep = a && a.id && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') ? { id: a.id, s: a.selectionStart } : null;
@@ -3010,8 +3016,8 @@ async function loadJobs() {
 }
 async function loadRoute() {
   const [p0] = S.params, r = S.route;
-  if (r === 'crew') { const lim = S.feedLimit || 50; const [feed, pymk, nm] = await Promise.all([KallusAPI.listFeed(meId(), { tab: S.feedTab, category: S.feedCat, limit: lim }), PYMK_TABS.includes(S.feedTab) ? KallusAPI.peopleYouMayKnow(meId(), 12).catch(() => []) : Promise.resolve(S.pymk), ['everyone', 'nearby'].includes(S.feedTab) && !isEmployer() ? KallusAPI.newMembers(meId(), 10).catch(() => S.newMembers || []) : Promise.resolve(S.newMembers)]); Object.assign(S, { feed, pymk, newMembers: nm }); S.feedHasMore = feed.length >= lim && lim < 100;
-    if (S.nearAfter) { S.nearAfter = false; const nl = await KallusAPI.peopleNearMe(meId(), 8).catch(() => []); if (nl.length) { S.nearYou = nl; S.sheet = { key: 'near-you' }; } } }
+  if (r === 'crew') { const lim = S.feedLimit || 50; const [feed, pymk, nm] = await Promise.all([KallusAPI.listFeed(meId(), { tab: S.feedTab, category: S.feedCat, limit: lim }), PYMK_TABS.includes(S.feedTab) ? KallusAPI.peopleYouMayKnow(meId(), 12).catch(() => []) : Promise.resolve(S.pymk), ['everyone', 'nearby'].includes(S.feedTab) && !isEmployer() ? (loadBeta(), KallusAPI.newMembers(meId(), 10)).catch(() => S.newMembers || []) : Promise.resolve(S.newMembers)]); Object.assign(S, { feed, pymk, newMembers: nm }); S.feedHasMore = feed.length >= lim && lim < 100;
+    if (S.nearAfter) { S.nearAfter = false; await loadBeta(); const nl = await KallusAPI.peopleNearMe(meId(), S.beta ? 40 : 8).catch(() => []); if (nl.length) { S.nearYou = nl; S.sheet = { key: 'near-you' }; } } }
   else if (r === 'crews' && p0 !== 'new') {
     const crewPage = await KallusAPI.getCrew(p0, meId());
     const crewPosts = S.params[1] === 'edit' ? [] : await KallusAPI.listCrewPosts(crewPage.id, meId());
@@ -3020,6 +3026,7 @@ async function loadRoute() {
   }
   else if (r === 'post') { const [post, comments] = await Promise.all([KallusAPI.getPost(p0, meId()), KallusAPI.listComments({ postId: p0 }, meId())]); Object.assign(S, { post, comments }); if (S.params[1]) S.focusComment = S.params[1]; }
   else if (r === 'connections') { const [connList, pymk] = await Promise.all([KallusAPI.listConnections(meId()), KallusAPI.peopleYouMayKnow(meId(), 18)]); Object.assign(S, { connList, pymk }); S.conns = Object.fromEntries(connList.map((c) => [c.user.id, c.status])); }
+  else if (r === 'everyone') { await loadBeta(); S.everyone = isEmployer() ? [] : await KallusAPI.everyoneOnKallus(meId(), 300).catch(() => S.everyone || []); }
   else if (r === 'search') { if (!S.sTowns) S.sTowns = await KallusAPI.peopleTowns(meId()).catch(() => []); await runSearch(); }
   else if (r === 'place') S.place = await KallusAPI.placeSummary(meId(), p0, S.params[1] || '');
   else if (r === 'u') { const [user, userPosts, userWork] = await Promise.all([KallusAPI.getProfile(p0), KallusAPI.listUserPosts(p0, meId()), KallusAPI.listWorkEntries(p0).catch(() => [])]); Object.assign(S, { user, userPosts, userWork }); S.userConn = meId() ? await KallusAPI.connectionState(meId(), p0).catch(() => null) : null; if (S.openAfter) { S.sheet = S.openAfter; S.openAfter = null; } }
@@ -3120,6 +3127,7 @@ async function loadSocial() {
   const me = meId(); if (!me) { S.conns = {}; S.notifs = []; S.blocks = []; return; }
   const [list, notifs, blocks] = await Promise.all([KallusAPI.listConnections(me).catch(() => []), KallusAPI.listNotifications(me).catch(() => []), KallusAPI.listBlocks(me).catch(() => [])]);
   S.conns = Object.fromEntries(list.map((c) => [c.user.id, c.status])); S.notifs = notifs; S.blocks = blocks;
+  if (!isEmployer()) await loadBeta();
   if (S.route === 'connections') S.connList = list;
   startNotifs(me);
 }
@@ -4155,14 +4163,14 @@ const nmWhen = (iso) => { const d = Math.floor((Date.now() - new Date(iso)) / 86
 function nmToggle(card = false) {
   if (!LIVE || !meId() || isEmployer()) return '';
   const on = S.prefNewMembers !== false;
-  return `<div class="nm-set${card ? ' card-in' : ''}"><div class="grow"><b class="sm">New members near me</b><div class="xs muted">A bell alert when someone joins from your town or trade</div></div><button class="nm-sw" type="button" role="switch" aria-checked="${on}" aria-label="New members near me" data-action="pref-newmembers"><span></span></button></div>`;
+  return `<div class="nm-set${card ? ' card-in' : ''}"><div class="grow"><b class="sm">New member alerts</b><div class="xs muted">${S.beta ? 'A bell alert when someone new joins Kallus' : 'A bell alert when someone joins from your town or trade'}</div></div><button class="nm-sw" type="button" role="switch" aria-checked="${on}" aria-label="New member alerts" data-action="pref-newmembers"><span></span></button></div>`;
 }
 function welcomeCard() {
   if (!meId() || isEmployer()) return '';
   const hide = new Set(pymkHidden());
   const list = (S.newMembers || []).filter((x) => x.user && !hide.has(x.user.id) && connState(x.user.id) !== 'connected');
   if (!list.length) return '';
-  return `<section class="wc" aria-labelledby="h-wc"><div class="wc-h"><h3 id="h-wc">👋 New on Kallus</h3><span class="xs muted">Joined this week</span></div><div class="wc-row">${list.map((x) => {
+  return `<section class="wc" aria-labelledby="h-wc"><div class="wc-h"><h3 id="h-wc">👋 New on Kallus</h3><a class="xs wc-all" href="#/everyone">See all</a></div><div class="wc-row">${list.map((x) => {
     const u = x.user, st = connState(u.id), place = nmPlace(u), bits = [TRADES[u.trade] || u.title, place].filter(Boolean).map(esc).join(' · ');
     return `<div class="wc-t"><button class="pcard-x" type="button" data-action="pymk-hide" data-id="${esc(u.id)}" aria-label="Hide ${esc(u.displayName)}">${icon('i-x')}</button>
       <a href="#/u/${esc(u.id)}" class="wc-l">${avBox(u.displayName, u.color, u.avatarUrl, 'lg')}<div class="sm name wc-n">${esc(u.displayName)}</div><div class="xs muted wc-b">${bits || 'New member'}</div><div class="xs wc-w">${nmWhen(x.joinedAt)}</div></a>
@@ -4177,7 +4185,27 @@ Object.assign(ACTIONS, {
   'say-hi': (d) => { S.dmPrefill = { userId: d.id, text: 'Welcome to Kallus!' }; go(`#/messages/to/${encodeURIComponent(d.id)}`); },
   'pref-newmembers': async () => {
     const on = !(S.prefNewMembers !== false); S.prefNewMembers = on; if (S.sheet?.key === 'notifs') rerenderSheet(); else render();
-    const ok = await run(() => KallusAPI.setNewMemberAlerts(meId(), on), on ? 'You’ll hear when new people join near you' : 'New-member alerts are off');
+    const ok = await run(() => KallusAPI.setNewMemberAlerts(meId(), on), on ? (S.beta ? 'You’ll hear when new people join Kallus' : 'You’ll hear when new people join near you') : 'New member alerts are off');
     if (ok === undefined) { S.prefNewMembers = !on; if (S.sheet?.key === 'notifs') rerenderSheet(); else render(); }
   },
 });
+
+// beta everyone (v36) ------------------------------------------------------------------------------------------------------
+// Server side: migration 019 (private.beta_mode + threshold in private.app_settings 'beta_mode_threshold', beta_status(),
+// everyone_on_kallus(), beta-aware announce_new_member() and people_near_me()).
+async function loadBeta() {
+  if (!meId() || S.betaFor === meId()) return;
+  try { const b = await KallusAPI.betaStatus(); S.beta = !!b?.beta; S.betaFor = meId(); } catch { /* keep last known */ }
+}
+function everyoneEntry() {
+  return `<a class="card ev-entry" href="#/everyone"><span class="cicon sm">${icon('i-crew')}</span><span class="grow"><b class="sm">Everyone on Kallus</b><span class="xs muted">${S.beta ? 'See every member and say hi' : 'See all members'}</span></span><span class="muted" aria-hidden="true">›</span></a>`;
+}
+function viewEveryone() {
+  if (!meId() || isEmployer()) return empty('This list is for members.');
+  const L = S.everyone;
+  if (!L) return skel(3);
+  const row = (x) => { const u = x.user, why = x.sameTown ? 'Same town' : x.near ? 'Within 50 miles' : x.sameTrade ? 'Same trade' : '';
+    return `<div class="prow-item ev-row">${av(u, 'sm')}<a class="grow ev-l" href="#/u/${esc(u.id)}"><div class="sm name">${esc(u.displayName)}</div><div class="xs muted ell">${esc([TRADES[u.trade] || u.title, nmPlace(u)].filter(Boolean).join(' · ')) || 'Member'}</div>${why ? `<div class="xs sres-why">${why}</div>` : ''}</a><div class="ev-a">${connectBtn(u, 'xs')}${messageBtn(u)}</div></div>`; };
+  return `<div class="ev"><p class="sm muted ev-sub">${L.length ? `${L.length} ${L.length === 1 ? 'member' : 'members'}${S.beta ? ' · everyone on Kallus can see each other while we’re small' : ''}` : ''}</p>
+    ${L.length ? `<div class="card nyl ev-list">${L.map(row).join('')}</div>` : '<div class="empty">No other members yet.</div>'}</div>`;
+}

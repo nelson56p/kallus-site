@@ -802,3 +802,13 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .opt.bad{color:var(--bad)}
 .share-qr{border:1px solid var(--line)}
 .card,.sheet,.adm-tile{box-shadow:0 1px 2px rgba(60,50,30,.06)}
+
+/* beta everyone (v36): Everyone on Kallus page, Search entry, welcome row See all */
+.wc-all{color:var(--gold-t);text-decoration:none;font-weight:600}
+.ev-entry{display:flex;align-items:center;gap:10px;padding:12px 14px;margin:0 0 14px;color:inherit;text-decoration:none}
+.ev-entry .grow{display:grid;gap:1px;min-width:0}
+.ev-sub{margin:2px 2px 10px}
+.ev-list{padding:4px 12px}
+.ev-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.ev-row:last-child{border-bottom:0}
+.ev-l{flex:1 1 auto;min-width:0;color:inherit;text-decoration:none;display:grid;gap:1px}
+.ev-a{display:flex;flex-direction:column;align-items:stretch;gap:6px;flex:none;width:104px}.ev-a .btn,.ev-a .msg-btn{width:100%;justify-content:center;white-space:nowrap}.ev-a .msg-btn{padding-left:9px;padding-right:9px}
