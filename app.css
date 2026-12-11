@@ -724,3 +724,45 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .ig-ph .clip-btn svg,.igp-cell .play-b svg,.reel-t .play-b svg,.tl-ph .play-b svg,.play-b svg{position:static;inset:auto;width:14px;height:14px;flex:none}
 .ig-ph .clip-btn svg{width:30px;height:30px}
 .cp2-prev .clip-dur{left:auto;right:10px;bottom:auto;top:62px}
+
+/* admin dashboard (v34) */
+.adm{display:flex;flex-direction:column;gap:12px;padding-bottom:24px}
+.adm.busy .adm-grid,.adm.busy .adm-card{opacity:.55;transition:opacity .2s}
+.adm-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:4px}
+.adm-head h2{margin:0;font-size:20px;color:var(--ink)}
+.iconbtn.spin svg{animation:admspin .8s linear infinite}@keyframes admspin{to{transform:rotate(360deg)}}
+.adm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media (min-width:760px){.adm-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.adm-two{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.adm-tile{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 12px 10px;min-width:0}
+.adm-tile.big{background:linear-gradient(180deg,#191712,var(--card));border-color:#2c281f}
+.adm-l{font-size:12px;font-weight:700;color:var(--mute);letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.adm-v{font-size:26px;font-weight:800;color:var(--ink);line-height:1.15;margin:2px 0 3px;font-variant-numeric:tabular-nums}
+.adm-tile.big .adm-v{font-size:34px}
+.adm-s{font-size:11.5px;line-height:1.3;min-height:15px}
+.adm-d.up{color:var(--ok)}.adm-d.down{color:var(--bad)}.adm-d.flat{color:var(--mute)}
+.adm-sub{padding:0 2px}.adm-sub b{color:var(--ink)}
+.adm-card{padding:14px}.adm-card h3{margin:0 0 8px;font-size:15px;color:var(--ink)}
+.adm-ch{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px}.adm-ch h3{margin:0}
+.adm-chart{width:100%;height:130px;display:block;overflow:visible}
+.adm-grid line.adm-grid,.adm-chart .adm-grid{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
+.adm-line{stroke-width:2.2;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+.adm-line.gold{stroke:var(--gold)}.adm-line.ok{stroke:var(--ok)}.adm-line.info{stroke:var(--info)}
+.adm-area.gold{fill:rgba(201,164,99,.14)}.adm-area.ok{fill:rgba(79,194,122,.14)}.adm-area.info{fill:rgba(128,179,255,.13)}
+.adm-bar.gold{fill:var(--gold)}.adm-bar.ok{fill:var(--ok)}
+.adm-ax{fill:var(--mute2);font-size:10px;font-family:var(--sans)}
+.adm-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 4px 0 8px;vertical-align:0}.adm-dot.info{background:var(--info)}.adm-dot.gold{background:var(--gold)}
+.adm-two{display:grid;grid-template-columns:1fr;gap:10px}
+.adm-list,.adm-funnel{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.adm-list li,.adm-funnel li{position:relative;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;border-radius:9px;background:var(--bg2);overflow:hidden;font-size:13.5px}
+.adm-bg,.adm-fb{position:absolute;left:0;top:0;bottom:0;background:var(--gold-bg);border-radius:9px}
+.adm-fb{background:linear-gradient(90deg,rgba(201,164,99,.28),rgba(201,164,99,.12))}
+.adm-k{position:relative;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--body)}
+.adm-list b,.adm-funnel b{position:relative;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.adm-funnel small{color:var(--mute);font-weight:600;margin-left:4px}
+.adm-funnel i{font-style:normal;display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--card2);color:var(--gold);font-size:11px;font-weight:800;margin-right:8px}
+.adm-empty{padding:6px 2px}
+.adm-recent ul{list-style:none;margin:0;padding:0}
+.adm-recent li{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}.adm-recent li:first-child{border-top:0;padding-top:0}
+.adm-recent b{color:var(--ink)}
+.adm-foot{text-align:center;padding:4px 10px}
+.adm-seg{margin-top:-2px}

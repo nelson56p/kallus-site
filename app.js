@@ -11,6 +11,7 @@ import qrcode from '/vendor/qrcode.mjs?v=e3793ea824';   // qrcode-generator 1.4.
 // Pretty links (/c/:token confirm, /p/:token share, /post/:id, /crews/:id) are served as this page.
 // Map them onto the hash router before anything else reads the URL.
 (() => {
+  if (/^\/admin\/?$/.test(location.pathname)) { history.replaceState(null, '', `/${location.search}#/admin`); return; }   // kallus.app/admin (admins only)
   const at = location.pathname.match(/^\/@([A-Za-z0-9._]{3,20})\/?$/);   // kallus.app/@username
   const m = at ? [null, 'u', '@' + at[1].toLowerCase()] : location.pathname.match(/^\/(c|p|post|crews|u)\/([^/]+)\/?$/);
   if (!m) return;
@@ -1816,7 +1817,7 @@ function viewReachThread(id) {
 
 // 10. chrome --------------------------------------------------------------------------
 const BARE = ['confirm', 'share', 'auth', 'onboard'];
-const SUB = { messages: 'Messages', post: 'Post', u: 'Profile', job: 'Job', compose: 'New post', crews: 'Crew', connections: 'Connections', search: 'Search', place: 'Place' };
+const SUB = { admin: 'Admin', messages: 'Messages', post: 'Post', u: 'Profile', job: 'Job', compose: 'New post', crews: 'Crew', connections: 'Connections', search: 'Search', place: 'Place' };
 function tabs() {
   // cleanup (v28): workers get Search in the bar; Jobs lives in Me and the side nav
   if (!isEmployer()) return [{ r: 'crew', l: 'Vibe', i: 'i-crew' }, { r: 'search', l: 'Search', i: 'i-search' }, { r: 'compose', l: 'Post', i: 'i-plus', plus: true }, { r: 'passport', l: 'Passport', i: 'i-passport' }, { r: 'me', l: 'Me', i: 'i-user' }];
@@ -2435,6 +2436,7 @@ function viewMe() {
   ${meMsgCard()}
   ${meConnCard()}
   ${LIVE ? '' : `<section class="card section"><h3>Demo role</h3><p class="xs muted" style="margin:4px 0 10px">Switch between the worker and employer side of the app.</p><div class="seg" role="group" aria-label="Demo role">${['worker', 'employer'].map((r) => `<button type="button" data-action="set-role" data-role="${r}" aria-pressed="${S.role === r}">${r === 'worker' ? 'Worker · Cody' : 'Employer · Tess'}</button>`).join('')}</div></section>`}
+  ${S.isAdmin ? `<a class="card section me-jobs me-admin" href="#/admin"><span class="cicon sm">${ADM_ICON}</span><span class="grow"><b class="sm">Admin</b><span class="xs muted">Stats and traffic · only you see this</span></span><span aria-hidden="true">›</span></a>` : ''}
   ${worker ? `<a class="card section me-jobs" href="#/jobs"><span class="cicon sm">${icon('i-jobs')}</span><span class="grow"><b class="sm">Jobs</b><span class="xs muted">Find work near you</span></span><span aria-hidden="true">›</span></a>` : ''}
   ${worker ? `<section class="card section"><div class="row between"><div><h3>Open to work</h3><div class="xs muted">${S.seeker?.open ? `Visible to employers · available ${daysUntil(S.seeker.availableFrom) <= 0 ? 'now' : fmtDate(S.seeker.availableFrom, { month: 'short', day: 'numeric' })} · ${S.seeker.travelRadiusMi} mi` : 'Hidden from the seeker directory'}</div></div><button class="btn small" type="button" data-action="open-sheet" data-sheet="open-to-work">${S.seeker?.open ? 'Edit' : 'Turn on'}</button></div></section>
   <div class="sec-h"><h3>Employer messages</h3>${(S.reach || []).filter((r) => r.status === 'sent').length ? `<span class="pill bad">${(S.reach || []).filter((r) => r.status === 'sent').length} new</span>` : ''}</div>
@@ -2875,7 +2877,7 @@ function renderSheet(sh) {
 }
 
 // 17. render ------------------------------------------------------------------------------
-const VIEWS = { messages: viewMessages, connections: viewConnections, search: viewSearch, place: viewPlace, auth: viewAuth, onboard: viewOnboard, crew: viewCrew, crews: viewCrewPage, post: viewPost, compose: viewCompose, u: viewUser, passport: viewPassport, company: viewCompany, me: viewMe, jobs: viewJobs, job: viewJob, confirm: viewConfirm, share: viewShare };
+const VIEWS = { admin: viewAdmin, messages: viewMessages, connections: viewConnections, search: viewSearch, place: viewPlace, auth: viewAuth, onboard: viewOnboard, crew: viewCrew, crews: viewCrewPage, post: viewPost, compose: viewCompose, u: viewUser, passport: viewPassport, company: viewCompany, me: viewMe, jobs: viewJobs, job: viewJob, confirm: viewConfirm, share: viewShare };
 let sheetKey = null;
 function render() {
   const a = document.activeElement, keep = a && a.id && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') ? { id: a.id, s: a.selectionStart } : null;
@@ -2903,6 +2905,7 @@ async function loadBase() {
   if (!meId()) { S.me = null; return; }
   const [me, follows, crews, employers] = await Promise.all([KallusAPI.getProfile(meId()), KallusAPI.listFollows(meId()), KallusAPI.listCrews(), KallusAPI.listEmployers()]);
   Object.assign(S, { me, follows, crews: sortCrews(crews), employers });
+  await adminBoot();
   await loadSocial();
   S.dmUnread = await KallusAPI.dmUnread(meId()).catch(() => S.dmUnread); startDM(meId());
   S.reach = isEmployer() && !me.employerId ? [] : await KallusAPI.listReachOuts(isEmployer() ? { employerId: me.employerId } : { workerId: me.id });
@@ -3012,6 +3015,7 @@ async function loadRoute() {
       startThreadSub(t.id);
     }
   }
+  else if (r === 'admin') await loadAdmin();
   else if (r === 'confirm') S.confirm = await KallusAPI.getConfirmRequest(p0);
   else if (r === 'share') S.shared = await KallusAPI.getSharedPassport(p0);
 }
@@ -3190,10 +3194,11 @@ async function route() {
     if (id) { location.replace(`#/messages/${encodeURIComponent(id)}`); return; }
     if (S.route) { history.back(); return; }
   }
+  if (r === 'admin' && !(LIVE && S.isAdmin)) { location.replace('#/crew'); return; }   // admins only (server re-checks in admin_stats)
   if (r === 'company' && !isEmployer()) r = 'passport';
   if (r === 'passport' && isEmployer()) r = 'company';
   if (r === 'compose' && S.route !== 'crews') S.compose.crewId = null;
-  S.route = r; S.params = parts.slice(1);
+  S.route = r; S.params = parts.slice(1); trackHit(r);
   if (r === 'messages' && S.dmThread?.id !== parts[1]) { S.dmThread = null; S.dmGone = null; S.dm = { ...S.dm, draft: '', photo: null, warned: null, typingUntil: 0 }; }
   if (r === 'post') { S.post = null; S.comments = null; S.replyTo = null; } if (r === 'u') S.userConn = null; if (r === 'place') S.place = null; if (r === 'u') { S.user = null; S.userPosts = null; S.userWork = null; } if (r === 'confirm') { S.confirm = null; S.confirmDispute = false; } if (r === 'share') S.shared = null; if (r === 'job') S.jobDetail = null; if (r === 'crews' && ![S.crewPage?.id, S.crewPage?.slug].includes(parts[1])) { S.crewPage = null; S.crewPosts = null; } if (r === 'crews') S.crewDraft = null;
   if (S.sheet) S.sheet = null;
@@ -3585,7 +3590,7 @@ function setupPWA() {
     KallusAPI.onAuth((evt, session) => {
       const was = S.session?.user?.id, now = session?.user?.id; S.session = session;
       if (was === now) return;
-      Object.assign(S, { me: null, feed: null, pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {}, lastLink: null, companyCode: null, sheet: null });
+      Object.assign(S, { me: null, feed: null, pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {}, lastLink: null, companyCode: null, sheet: null, isAdmin: false, adminFor: null, adm: null });
       setTimeout(() => { if (!now) { S.authTab = 'signin'; go('#/auth'); } else go(['auth', 'onboard'].includes(S.route) ? takeNext() || '#/crew' : location.hash || '#/crew'); }, 0);
     });
   }
@@ -3973,3 +3978,148 @@ document.addEventListener('click', (e) => {   // single tap = sound on/off, doub
   }
   clipTap = { id, t: setTimeout(() => { clipTap = null; clipToggleSound(box); }, 280) };
 }, true);
+
+// admin dashboard (v34) -------------------------------------------------------------------------------------------------
+// Founder-only. The Admin entry and route show only when is_admin() says so; every number comes from admin_stats(), a
+// SECURITY DEFINER function that checks private.admins first (migration 017). Aggregates only; test accounts excluded.
+const ADM_ICON = '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>';
+async function adminBoot() {
+  if (!LIVE || !meId()) return;
+  if (S.adminFor !== meId()) {
+    S.adminFor = meId();
+    S.isAdmin = await KallusAPI.adapter.sb.rpc('is_admin').then(({ data }) => data === true).catch(() => false);
+  }
+  touchActive();
+}
+// DAU/WAU/MAU signal: at most one call per user per day (America/Denver), remembered in localStorage.
+function touchActive() {
+  if (!LIVE || !meId()) return;
+  const k = 'kallus.seen', v = `${meId()}|${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Denver' })}`;
+  try { if (localStorage.getItem(k) === v) return; } catch {}
+  KallusAPI.adapter.sb.rpc('touch_active').then(({ error }) => { if (!error) { try { localStorage.setItem(k, v); } catch {} } }).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.session) touchActive(); });
+// Pageviews: route name only (never ids or tokens), referrer + utm_source on the first view, device class. No cookies, no
+// ids; the worker adds country and a daily-rotating visitor hash. Skipped for Do Not Track / GPC, automation and http.
+const HIT_PATH = { crew: '/vibe', crews: '/crews', u: '/profile', share: '/shared-passport', confirm: '/confirm', compose: '/new-post', auth: '/sign-in' };
+function trackHit(r) {
+  try {
+    if (location.protocol !== 'https:' || navigator.webdriver || navigator.globalPrivacyControl === true || navigator.doNotTrack === '1') return;
+    const p = HIT_PATH[r] || `/${r}`, now = Date.now(), st = S.hit || (S.hit = { p: '', t: 0, first: true });
+    if (st.p === p && now - st.t < 1500) return;
+    st.p = p; st.t = now;
+    const ua = navigator.userAgent, d = /iPad|Tablet/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'tablet' : /Mobi|iPhone|Android/i.test(ua) ? 'mobile' : 'desktop';
+    const b = { p, d, s: !!S.session };
+    if (st.first) { st.first = false; const q = new URLSearchParams(location.search); if (document.referrer) b.r = document.referrer; const u = q.get('utm_source') || q.get('ref'); if (u) b.u = u; }
+    const body = JSON.stringify(b);
+    if (!(navigator.sendBeacon && navigator.sendBeacon('/api/hit', new Blob([body], { type: 'application/json' })))) fetch('/api/hit', { method: 'POST', body, headers: { 'content-type': 'application/json' }, keepalive: true, credentials: 'omit' }).catch(() => {});
+  } catch { /* never break navigation */ }
+}
+async function loadAdmin() {
+  if (!LIVE || !S.isAdmin) return;
+  const { data, error } = await KallusAPI.adapter.sb.rpc('admin_stats', { p_range: S.admRange || '30d' });
+  if (error) { S.adm = { error: error.message || 'Could not load stats' }; return; }
+  S.adm = data; S.admAt = Date.now();
+}
+const admN = (n) => { n = Number(n || 0); return n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}k` : String(n); };
+function admDelta(d7, p7) {
+  d7 = Number(d7 || 0); p7 = Number(p7 || 0);
+  if (!d7 && !p7) return '<span class="adm-d flat">no change this week</span>';
+  const pct = p7 ? Math.round(((d7 - p7) / p7) * 100) : null;
+  const cls = d7 > p7 ? 'up' : d7 < p7 ? 'down' : 'flat';
+  return `<span class="adm-d ${cls}">+${admN(d7)} this week${pct === null ? '' : ` · ${pct > 0 ? '▲' : pct < 0 ? '▼' : ''}${Math.abs(pct)}%`}</span>`;
+}
+function admTile(label, value, sub, cls = '') { return `<div class="adm-tile ${cls}"><div class="adm-l">${label}</div><div class="adm-v">${value}</div><div class="adm-s">${sub || '&nbsp;'}</div></div>`; }
+// Inline SVG charts (no libraries; CSP script-src 'self').
+function admChart(series, keys, { kind = 'line', h = 120 } = {}) {
+  const W = 320, H = h, P = 4, n = series.length; if (!n) return '';
+  const max = Math.max(1, ...series.flatMap((x) => keys.map((k) => Number(x[k.k] || 0))));
+  const X = (i) => (n === 1 ? W / 2 : P + (i * (W - 2 * P)) / (n - 1)), Y = (v) => H - 18 - (Number(v || 0) / max) * (H - 34);
+  let g = '';
+  [0.5, 1].forEach((f) => { const y = Y(max * f); g += `<line x1="0" x2="${W}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="adm-grid"/>`; });
+  if (kind === 'bar') {
+    const bw = Math.max(1.5, (W - 2 * P) / n - (n > 60 ? 0.6 : 2));
+    series.forEach((x, i) => { const v = Number(x[keys[0].k] || 0), y = Y(v), cx = P + ((W - 2 * P) / n) * (i + 0.5); if (v) g += `<rect x="${(cx - bw / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - 18 - y).toFixed(1)}" rx="1.5" class="adm-bar ${keys[0].c}"/>`; });
+  } else {
+    keys.forEach((k, j) => {
+      const pts = series.map((x, i) => `${X(i).toFixed(1)},${Y(x[k.k]).toFixed(1)}`);
+      if (j === 0) g += `<polygon points="${X(0).toFixed(1)},${H - 18} ${pts.join(' ')} ${X(n - 1).toFixed(1)},${H - 18}" class="adm-area ${k.c}"/>`;
+      g += `<polyline points="${pts.join(' ')}" class="adm-line ${k.c}" fill="none"/>`;
+    });
+  }
+  const lab = (d) => fmtDate(d, { month: 'short', day: 'numeric' });
+  g += `<text x="2" y="11" class="adm-ax">${admN(max)}</text><text x="2" y="${H - 4}" class="adm-ax">${lab(series[0].d)}</text><text x="${W - 2}" y="${H - 4}" class="adm-ax" text-anchor="end">${lab(series[n - 1].d)}</text>`;
+  const sum = keys.map((k) => `${k.l}: ${series.reduce((a, x) => a + Number(x[k.k] || 0), 0)}`).join(', ');
+  return `<svg class="adm-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(sum)}">${g}</svg>`;
+}
+function admList(rows, { label = (k) => k, total = null, empty: e = 'Nothing yet' } = {}) {
+  if (!rows || !rows.length) return `<div class="xs muted adm-empty">${e}</div>`;
+  const max = total || Math.max(...rows.map((r) => r.n), 1);
+  return `<ol class="adm-list">${rows.map((r) => `<li><span class="adm-bg" style="width:${Math.max(3, Math.round((r.n / max) * 100))}%"></span><span class="adm-k">${label(r.k)}</span><b>${admN(r.n)}</b></li>`).join('')}</ol>`;
+}
+const admFlag = (cc) => (/^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map((c) => 127397 + c.charCodeAt(0))) : '🌐');
+const admCountry = (cc) => { let n = cc; try { n = cc === '??' ? 'Unknown' : new Intl.DisplayNames(['en'], { type: 'region' }).of(cc); } catch {} return `${admFlag(cc)} ${esc(n)}`; };
+function viewAdmin() {
+  const a = S.adm, range = S.admRange || '30d';
+  const head = `<div class="adm-head"><div><h2>Kallus at a glance</h2><div class="xs muted">${a?.generated_at ? `Updated ${new Date(a.generated_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })} · test accounts excluded` : 'Loading…'}</div></div>
+    <button class="iconbtn${S.admBusy ? ' spin' : ''}" type="button" data-action="adm-refresh" aria-label="Refresh"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button></div>
+    <div class="seg adm-seg" role="group" aria-label="Range">${[['7d', '7 days'], ['30d', '30 days'], ['all', 'All time']].map(([k, l]) => `<button type="button" data-action="adm-range" data-range="${k}" aria-pressed="${range === k}">${l}</button>`).join('')}</div>`;
+  if (!a) return `<div class="adm">${head}<div class="adm-grid">${skel(4)}</div></div>`;
+  if (a.error) return `<div class="adm">${head}${empty(esc(a.error))}</div>`;
+  const t = a.tiles || {}, T = (k) => t[k] || { total: 0, d7: 0, p7: 0 }, u = a.users || {}, act = a.active || {}, tr = a.traffic || {}, ser = a.series || [];
+  const posts = { total: T('photos').total + T('clips').total, d7: T('photos').d7 + T('clips').d7, p7: T('photos').p7 + T('clips').p7 };
+  const pct = (n) => (u.total ? `${Math.round((n / u.total) * 100)}%` : '–');
+  const rl = range === 'all' ? 'all time' : `last ${range === '7d' ? '7' : '30'} days`;
+  const sumS = (k) => ser.reduce((s, x) => s + Number(x[k] || 0), 0);
+  return `<div class="adm${S.admBusy ? ' busy' : ''}">${head}
+  <div class="adm-grid hero">
+    ${admTile('Members', admN(u.total), admDelta(T('users').d7, T('users').p7), 'big')}
+    ${admTile('Active today', admN(act.dau), `<span class="adm-d flat">${admN(act.wau)} this week · ${admN(act.mau)} this month</span>`, 'big')}
+    ${admTile('Visitors today', admN(tr.today_uniques), `<span class="adm-d flat">${admN(tr.today)} page views</span>`, 'big')}
+    ${admTile('Posts', admN(posts.total), admDelta(posts.d7, posts.p7), 'big')}
+  </div>
+  <div class="adm-sub xs muted">New members: <b>${admN(u.today)}</b> today · <b>${admN(u.d7)}</b> in 7 days · <b>${admN(u.d30)}</b> in 30 days · ${admN(u.workers)} workers, ${admN(u.employers)} employers</div>
+  <section class="card adm-card"><div class="adm-ch"><h3>Sign-ups</h3><span class="xs muted">${sumS('signups')} · ${rl}</span></div>${admChart(ser, [{ k: 'signups', l: 'Sign-ups', c: 'gold' }], { kind: 'bar' })}</section>
+  <section class="card adm-card"><div class="adm-ch"><h3>Daily active members</h3><span class="xs muted">WAU ${admN(act.wau)} · MAU ${admN(act.mau)}</span></div>${admChart(ser, [{ k: 'dau', l: 'Active', c: 'ok' }])}</section>
+  <section class="card adm-card"><div class="adm-ch"><h3>Traffic</h3><span class="xs muted"><i class="adm-dot info"></i>Visits ${admN(tr.hits)} <i class="adm-dot gold"></i>Visitors ${admN(tr.visitors)}</span></div>${admChart(ser, [{ k: 'hits', l: 'Page views', c: 'info' }, { k: 'uniques', l: 'Visitors', c: 'gold' }])}
+    <div class="xs muted" style="margin-top:6px">${tr.signed_in_pct == null ? 'No visits logged yet' : `${tr.signed_in_pct}% of page views from signed-in members`} · ${rl}</div></section>
+  <div class="sec-h"><h3>Activity</h3><span class="xs muted">total · this week vs last</span></div>
+  <div class="adm-grid">
+    ${admTile('Photos', admN(T('photos').total), admDelta(T('photos').d7, T('photos').p7))}
+    ${admTile('Clips', admN(T('clips').total), admDelta(T('clips').d7, T('clips').p7))}
+    ${admTile('Likes', admN(T('likes').total), admDelta(T('likes').d7, T('likes').p7))}
+    ${admTile('Comments', admN(T('comments').total), admDelta(T('comments').d7, T('comments').p7))}
+    ${admTile('Connections', admN(T('connections').total), `${admDelta(T('connections').d7, T('connections').p7)}${u.pending_connections ? `<span class="adm-d flat"> · ${u.pending_connections} pending</span>` : ''}`)}
+    ${admTile('Crews made', admN(T('crews').total), `<span class="adm-d flat">${admN(u.crews_all)} crews in all</span>`)}
+    ${admTile('Crew joins', admN(T('crew_members').total), admDelta(T('crew_members').d7, T('crew_members').p7))}
+    ${admTile('Direct messages', admN(T('dms').total), admDelta(T('dms').d7, T('dms').p7))}
+    ${admTile('Crew chat messages', admN(T('crew_msgs').total), admDelta(T('crew_msgs').d7, T('crew_msgs').p7))}
+    ${admTile('Passport work entries', admN(T('work').total), admDelta(T('work').d7, T('work').p7))}
+    ${admTile('Licenses &amp; certs', admN(T('licenses').total), admDelta(T('licenses').d7, T('licenses').p7))}
+    ${admTile('Verified workers', admN(u.verified), `<span class="adm-d flat">${pct(u.verified)} of members</span>`)}
+    ${admTile('✨ AI fills', admN(T('ai_fills').total), admDelta(T('ai_fills').d7, T('ai_fills').p7))}
+    ${admTile('✨ AI headlines', admN(T('ai_headlines').total), admDelta(T('ai_headlines').d7, T('ai_headlines').p7))}
+  </div>
+  <section class="card adm-card"><div class="adm-ch"><h3>Funnel</h3><span class="xs muted">share of everyone who signed up</span></div>
+    <ol class="adm-funnel">${(a.funnel || []).map((f, i) => `<li><span class="adm-fb" style="width:${u.total ? Math.max(2, Math.round((f.n / u.total) * 100)) : 2}%"></span><span class="adm-k"><i>${i + 1}</i>${esc(f.k)}</span><b>${admN(f.n)} <small>${pct(f.n)}</small></b></li>`).join('')}</ol></section>
+  <div class="adm-two">
+    <section class="card adm-card"><h3>Top towns</h3>${admList(a.top_towns, { label: esc, empty: 'No towns yet' })}</section>
+    <section class="card adm-card"><h3>Top trades</h3>${admList(a.top_trades, { label: (k) => esc(TRADES[k] || k), empty: 'No trades yet' })}</section>
+  </div>
+  <div class="sec-h"><h3>Where visitors come from</h3><span class="xs muted">${rl}</span></div>
+  <div class="adm-two">
+    <section class="card adm-card"><h3>Top pages</h3>${admList(tr.pages, { label: esc, empty: 'No visits yet' })}</section>
+    <section class="card adm-card"><h3>Referrers</h3>${admList(tr.referrers, { label: esc, empty: 'No visits yet' })}</section>
+    <section class="card adm-card"><h3>Countries</h3>${admList(tr.countries, { label: admCountry, empty: 'No visits yet' })}</section>
+    <section class="card adm-card"><h3>Devices</h3>${admList(tr.devices, { label: (k) => esc(k[0].toUpperCase() + k.slice(1)), empty: 'No visits yet' })}</section>
+    ${(tr.sources || []).length ? `<section class="card adm-card"><h3>Campaigns (utm_source)</h3>${admList(tr.sources, { label: esc })}</section>` : ''}
+  </div>
+  <div class="sec-h"><h3>Newest members</h3><span class="xs muted">${(a.recent || []).length} most recent</span></div>
+  <section class="card adm-card adm-recent">${(a.recent || []).length ? `<ul>${a.recent.map((m) => `<li><div class="grow"><b class="sm">${esc(m.name || 'New member')}</b>${m.handle ? ` <span class="xs muted">@${esc(m.handle)}</span>` : ''}<div class="xs muted">${[m.trade ? esc(TRADES[m.trade] || m.trade) : (m.kind === 'employer' ? 'Employer' : ''), m.town ? esc(m.town) : '', m.onboarded ? '' : 'profile not finished'].filter(Boolean).join(' · ') || '—'}</div></div><span class="xs muted nw">${fmtDate(m.at, { month: 'short', day: 'numeric' })}</span></li>`).join('')}</ul>` : empty('No members yet')}</section>
+  <p class="xs muted adm-foot">Counts only, never message content. Visitors are counted with a daily-rotating anonymous hash: no cookies, no IP addresses stored.</p>
+  </div>`;
+}
+Object.assign(ACTIONS, {
+  'adm-range': async (d) => { if (!['7d', '30d', 'all'].includes(d.range) || S.admRange === d.range) return; S.admRange = d.range; S.admBusy = true; render(); try { await loadAdmin(); } finally { S.admBusy = false; render(); } },
+  'adm-refresh': async () => { if (S.admBusy) return; S.admBusy = true; render(); try { await loadAdmin(); toast('Stats updated'); } finally { S.admBusy = false; render(); } },
+});

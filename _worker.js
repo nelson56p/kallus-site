@@ -89,12 +89,50 @@ async function headline(req, env) {
   return json({ headline: head, bio, left: t.left });
 }
 
+// pageview logger (v34) ---------------------------------------------------------------------------------------------
+// No cookies, no IPs stored. Visitor = sha256(today's random salt | ip | user agent), truncated; the salt lives in the DB
+// for one day and is then deleted, so hashes can't be linked across days or reversed. Bots are dropped by user agent.
+// Writes go through log_hit(), which needs env.HIT_KEY (a Pages secret), so only this worker can write traffic rows.
+const BOT_UA = /bot|crawl|spider|slurp|archiver|preview|fetch|facebookexternalhit|embedly|quora|whatsapp|telegram|discord|slack|skype|vkshare|pinterest|redditbot|headless|lighthouse|pagespeed|pingdom|uptime|monitor|curl|wget|python|go-http|java\/|okhttp|node|axios|undici|scrapy|httpclient|libwww|phantom|selenium|puppeteer|playwright|cypress/i;
+const noContent = () => new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
+let saltCache = { day: '', salt: '' };
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+async function rpcAnon(fn, body) {
+  const r = await fetch(`${SB}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: ANON, authorization: 'Bearer ' + ANON, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error('db ' + r.status);
+  return r.json();
+}
+async function hit(req, env, ctx) {
+  const ua = (req.headers.get('user-agent') || '').slice(0, 400);
+  if (!env.HIT_KEY || !ua || BOT_UA.test(ua) || !/Mozilla\//.test(ua)) return noContent();
+  if (Number(req.headers.get('content-length') || 0) > 2048) return fail(413, 'Too large');
+  const b = await req.text().then((t) => JSON.parse(t.slice(0, 2048))).catch(() => null);
+  if (!b || typeof b !== 'object') return fail(400, 'Bad request');
+  const host = new URL(req.url).hostname;
+  const path = String(b.p || '/').toLowerCase().replace(/[^a-z0-9/_@.-]/g, '').slice(0, 60) || '/';
+  let ref = null;
+  try { if (b.r) { const h = new URL(String(b.r).slice(0, 500)).hostname.toLowerCase().replace(/^(www|m|l|lm)\./, ''); if (h && h !== host && !h.endsWith('kallus.app') && !h.endsWith('kallus.pages.dev')) ref = h.slice(0, 80); } } catch { /* not a URL */ }
+  const utm = String(b.u || '').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 40) || null;
+  const device = ['mobile', 'tablet', 'desktop'].includes(b.d) ? b.d : /iPad|Tablet/i.test(ua) ? 'tablet' : /Mobi|iPhone|Android/i.test(ua) ? 'mobile' : 'desktop';
+  const country = String(req.cf?.country || req.headers.get('cf-ipcountry') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2) || null;
+  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Denver' });
+  const work = (async () => {
+    if (saltCache.day !== day) saltCache = { day, salt: await rpcAnon('hit_salt', { p_key: env.HIT_KEY }) };
+    const ip = req.headers.get('cf-connecting-ip') || '';
+    const vhash = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${saltCache.salt}|${ip}|${ua}`))).slice(0, 32);
+    await rpcAnon('log_hit', { p_key: env.HIT_KEY, p_path: path, p_ref: ref, p_utm: utm, p_device: device, p_country: country, p_vhash: vhash, p_signed_in: b.s === true });
+  })().catch((e) => console.log('hit error', String(e?.message || e).slice(0, 40)));   // a code only, never request data
+  if (ctx?.waitUntil) ctx.waitUntil(work); else await work;
+  return noContent();
+}
+
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     if (req.method !== 'POST') return fail(405, 'POST only');
     const o = req.headers.get('origin'); if (o && o !== url.origin) return fail(403, 'Wrong origin');
+    if (url.pathname === '/api/hit') return hit(req, env, ctx).catch(() => noContent());
     try {
       if (url.pathname === '/api/ai/fill') return await fill(req, env);
       if (url.pathname === '/api/ai/headline') return await headline(req, env);
