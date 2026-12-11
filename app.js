@@ -11,6 +11,7 @@ import qrcode from '/vendor/qrcode.mjs?v=e3793ea824';   // qrcode-generator 1.4.
 // Pretty links (/c/:token confirm, /p/:token share, /post/:id, /crews/:id) are served as this page.
 // Map them onto the hash router before anything else reads the URL.
 (() => {
+  if (/^\/(proof|vibe)\/?$/.test(location.pathname)) { history.replaceState(null, '', `/${location.search}#/proof`); return; }   // kallus.app/proof (old: /vibe)
   if (/^\/admin\/?$/.test(location.pathname)) { history.replaceState(null, '', `/${location.search}#/admin`); return; }   // kallus.app/admin (admins only)
   const at = location.pathname.match(/^\/@([A-Za-z0-9._]{3,20})\/?$/);   // kallus.app/@username
   const m = at ? [null, 'u', '@' + at[1].toLowerCase()] : location.pathname.match(/^\/(c|p|post|crews|u)\/([^/]+)\/?$/);
@@ -86,13 +87,13 @@ function crewIcon(c, size = 'md') {
 }
 // User-created crews. Server rules live in reference/migrations/009_user_crews.sql; these mirror them for instant feedback.
 const CREW_PALETTE = ['#7c8cff', '#3fa7d6', '#9be7ff', '#2ec4b6', '#34a56f', '#a3e635', '#f2b705', '#e0b872', '#ff8a1f', '#e06c4f', '#ff6b6b', '#b23a48', '#9c6b3c', '#b08968', '#8e9aaf', '#c9a463'];
-const CREW_RESERVED = new Set('new edit create start delete admin api auth login logout signin signup settings kallus support help about crew crews me jobs job passport post posts p c u share confirm official staff moderator mod root system null undefined www app vibe company compose onboard invite join'.split(' '));
+const CREW_RESERVED = new Set('new edit create start delete admin api auth login logout signin signup settings kallus support help about crew crews me jobs job passport post posts p c u share confirm official staff moderator mod root system null undefined www app vibe proof company compose onboard invite join'.split(' '));
 const crewSlugify = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
 const crewHref = (c) => `#/crews/${encodeURIComponent(c?.slug || c?.id || '')}`;
 const crewInvite = (c) => `${CONFIG.publicBase}/crews/${encodeURIComponent(c?.slug || c?.id || '')}`;
 const isSystemCrew = (c) => (c?.is_system ?? !c?.created_by);
 // usernames (migration 011 §9): same rules the database enforces
-const HANDLE_RESERVED = new Set('admin administrator root system sysadmin kallus kallusapp support help helpdesk staff team mod moderator moderation official security abuse privacy terms legal about contact press jobs job crews crew passport passports search place places post posts vibe me u p c api auth login logout signin signup register settings account connections notifications share confirm company compose onboard everyone www mail email null undefined anonymous test tests billing status app apps blog news'.split(' '));
+const HANDLE_RESERVED = new Set('admin administrator root system sysadmin kallus kallusapp support help helpdesk staff team mod moderator moderation official security abuse privacy terms legal about contact press jobs job crews crew passport passports search place places post posts vibe proof me u p c api auth login logout signin signup register settings account connections notifications share confirm company compose onboard everyone www mail email null undefined anonymous test tests billing status app apps blog news'.split(' '));
 const normHandle = (h) => String(h || '').trim().replace(/^@+/, '').toLowerCase();
 function handleProblem(h) {
   if (h.length < 3) return 'At least 3 characters';
@@ -732,7 +733,7 @@ class MockAdapter {
   createPost(authorId, { category, body, tags = [], photos = [], crewId = null, hourEntryId = null, video = null }) {
     return this._io(() => {
       const a = this._p(authorId);
-      if (!a.identityVerified) throw new Error('Confirm your identity before posting — Vibe is real names only');
+      if (!a.identityVerified) throw new Error('Confirm your identity before posting — Proof is real names only');
       if (!(body || '').trim() && !photos.length) throw new Error('Add a photo or write something');
       if (!CATEGORIES[category]) throw new Error('Pick a category');
       if (hourEntryId && !this.db.hourEntries.some((e) => e.id === hourEntryId && e.workerId === authorId && e.status === 'confirmed')) throw new Error('You can only attach your own foreman-confirmed hours');
@@ -776,7 +777,7 @@ class MockAdapter {
       ['u_dakota', 9000, 'Quick one: 3/0 or 4/0 for a 200A service at 150 ft?'], ['u_cody', 8990, 'Voltage drop says go 4/0 aluminum at that run. Check it against 310.12 though.'], ['u_dakota', 8980, 'That’s what I got. Thanks!!'],
     ]);
     T('dm_kyle', 'u_kyle', 'u_cody', 'request', [
-      ['u_kyle', 90, 'Hey Cody, saw your panel work on Vibe. I’m putting a crew together for an ag shop near Great Falls in March. Any interest?'],
+      ['u_kyle', 90, 'Hey Cody, saw your panel work on Proof. I’m putting a crew together for an ag shop near Great Falls in March. Any interest?'],
     ], true, false);
     T('dm_maria', 'u_maria', 'u_cody', 'request', [['u_maria', 600, 'Hi! Are you the electrician who did the heat pump circuit on Bozeman Pass? I have a question about the disconnect.']], true, false);
     T('dm_tess', 'u_tess', 'u_marcus', 'active', [['u_tess', 3000, 'Marcus, can you run the excavator on the Belgrade site next week?'], ['u_marcus', 2950, 'Tue through Fri works. Send the address.'], ['u_tess', 60, 'Sent it to your email. Thanks!']]);
@@ -1837,8 +1838,8 @@ const BARE = ['confirm', 'share', 'auth', 'onboard'];
 const SUB = { everyone: 'Everyone on Kallus', admin: 'Admin', messages: 'Messages', post: 'Post', u: 'Profile', job: 'Job', compose: 'New post', crews: 'Crew', connections: 'Connections', search: 'Search', place: 'Place' };
 function tabs() {
   // cleanup (v28): workers get Search in the bar; Jobs lives in Me and the side nav
-  if (!isEmployer()) return [{ r: 'crew', l: 'Vibe', i: 'i-crew' }, { r: 'search', l: 'Search', i: 'i-search' }, { r: 'compose', l: 'Post', i: 'i-plus', plus: true }, { r: 'passport', l: 'Passport', i: 'i-passport' }, { r: 'me', l: 'Me', i: 'i-user' }];
-  return [{ r: 'crew', l: 'Vibe', i: 'i-crew' }, { r: 'jobs', l: 'Jobs', i: 'i-jobs' }, { r: 'compose', l: 'Post', i: 'i-plus', plus: true },
+  if (!isEmployer()) return [{ r: 'crew', l: 'Proof', i: 'i-crew' }, { r: 'search', l: 'Search', i: 'i-search' }, { r: 'compose', l: 'Post', i: 'i-plus', plus: true }, { r: 'passport', l: 'Passport', i: 'i-passport' }, { r: 'me', l: 'Me', i: 'i-user' }];
+  return [{ r: 'crew', l: 'Proof', i: 'i-crew' }, { r: 'jobs', l: 'Jobs', i: 'i-jobs' }, { r: 'compose', l: 'Post', i: 'i-plus', plus: true },
     isEmployer() ? { r: 'company', l: 'Company', i: 'i-briefcase-plus' } : { r: 'passport', l: 'Passport', i: 'i-passport' }, { r: 'me', l: 'Me', i: 'i-user' }];
 }
 function renderChrome() {
@@ -1850,16 +1851,16 @@ function renderChrome() {
   if (bare) return;
   const unread = (isEmployer() ? 0 : (S.reach || []).filter((r) => r.status === 'sent').length) + connIncoming().length;
   const cur = (r) => (S.route === r ? 'aria-current="page"' : '');
-  document.getElementById('tabbar').innerHTML = tabs().map((t) => `<a href="#/${t.r}" ${cur(t.r)} class="${t.plus ? 'plus' : ''}" aria-label="${t.l}">${t.plus ? `<span class="b">${icon(t.i)}</span>` : icon(t.i)}${t.plus ? '' : `<span>${t.l}</span>`}${t.r === 'me' && unread ? `<span class="dotn">${unread}</span>` : ''}</a>`).join('');
+  document.getElementById('tabbar').innerHTML = tabs().map((t) => `<a href="#/${t.r === 'crew' ? 'proof' : t.r}" ${cur(t.r)} class="${t.plus ? 'plus' : ''}" aria-label="${t.l}">${t.plus ? `<span class="b">${icon(t.i)}</span>` : icon(t.i)}${t.plus ? '' : `<span>${t.l}</span>`}${t.r === 'me' && unread ? `<span class="dotn">${unread}</span>` : ''}</a>`).join('');
   const sub = SUB[S.route];
   document.getElementById('top').innerHTML = sub
     ? `<button class="iconbtn" data-action="back" type="button" aria-label="Back">${icon('i-back')}</button><h1 class="title">${sub}</h1><span class="sp"></span>${demoTag('Demo data')}${searchBtn()}${msgBtn()}${bellBtn()}`
-    : `<a class="logo" href="#/crew" aria-label="Kallus home"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a><span class="sp"></span>${searchBtn()}${msgBtn()}${bellBtn()}${LIVE ? '' : `
+    : `<a class="logo" href="#/proof" aria-label="Kallus home"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a><span class="sp"></span>${searchBtn()}${msgBtn()}${bellBtn()}${LIVE ? '' : `
        <button class="role-chip" data-action="toggle-role" type="button" aria-label="Demo data. Switch demo role, currently ${S.role}">Demo · ${isEmployer() ? 'Employer' : 'Worker'}</button>`}`;
-  document.getElementById('side').innerHTML = `<a class="logo" href="#/crew"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a>
-    ${[...tabs().filter((t) => !t.plus && t.r !== 'search'), ...(isEmployer() ? [] : [{ r: 'jobs', l: 'Jobs', i: 'i-jobs' }])].map((t) => `<a class="nav" href="#/${t.r}" ${cur(t.r)}>${icon(t.i)}${t.l}${t.r === 'me' && unread ? ` <span class="pill bad" style="margin-left:auto">${unread}</span>` : ''}</a>`).join('')}
+  document.getElementById('side').innerHTML = `<a class="logo" href="#/proof"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a>
+    ${[...tabs().filter((t) => !t.plus && t.r !== 'search'), ...(isEmployer() ? [] : [{ r: 'jobs', l: 'Jobs', i: 'i-jobs' }])].map((t) => `<a class="nav" href="#/${t.r === 'crew' ? 'proof' : t.r}" ${cur(t.r)}>${icon(t.i)}${t.l}${t.r === 'me' && unread ? ` <span class="pill bad" style="margin-left:auto">${unread}</span>` : ''}</a>`).join('')}
     ${meId() ? `<a class="nav" href="#/search" ${cur('search')}>${icon('i-search')}Search</a><a class="nav" href="#/messages" ${cur('messages')}>${MSG_SVG}Messages${dmBadge() ? ` <span class="pill bad" style="margin-left:auto">${dmBadge()}</span>` : ''}</a><button class="nav" type="button" data-action="open-notifs">${icon('i-bell')}Notifications${notifUnread() ? ` <span class="pill bad" style="margin-left:auto">${notifUnread()}</span>` : ''}</button><a class="nav" href="#/connections" ${cur('connections')}>${icon('i-crew')}Connections</a>` : ''}
-    <a class="btn gold post-btn" href="#/compose">${icon('i-plus')} Post to Vibe</a>
+    <a class="btn gold post-btn" href="#/compose">${icon('i-plus')} Post to Proof</a>
     <div class="foot">${LIVE ? '' : `<div class="seg" role="group" aria-label="Demo role">${['worker', 'employer'].map((r) => `<button type="button" data-action="set-role" data-role="${r}" aria-pressed="${S.role === r}">${r === 'worker' ? 'Worker' : 'Employer'}</button>`).join('')}</div>`}
       <div class="xs muted">${S.me ? `Signed in as <b style="color:var(--ink)">${esc(S.me.displayName)}</b>` : ''}</div>${LIVE ? '<button class="btn small ghost" type="button" data-action="sign-out" style="justify-self:start">Sign out</button>' : '<span class="demo" style="justify-self:start">Demo data · invented people</span>'}</div>`;
   document.getElementById('aside').innerHTML = S.route === 'crew' && !bare ? asideCrew() : '';
@@ -1888,7 +1889,7 @@ function feedEmpty() {
   return emptyNext(t[0], t[1], '', 'See everyone', 'data-action="feed-tab" data-tab="everyone"');
 }
 function feedEmptyV27() {
-  if (S.feedTab === 'everyone') return empty(`No posts yet. Be the first. <a class="btn small gold" style="margin-top:10px" href="#/compose">${icon('i-plus')} Post to Vibe</a>`);
+  if (S.feedTab === 'everyone') return empty(`No posts yet. Be the first. <a class="btn small gold" style="margin-top:10px" href="#/compose">${icon('i-plus')} Post to Proof</a>`);
   const why = { following: 'You’re not following anyone yet, so this tab is quiet.', connections: 'No posts from your connections yet.', trades: 'No posts in your trades yet.', nearby: 'No posts near you yet.' }[S.feedTab] || 'Nothing here yet.';
   return empty(`${why}<br><button class="btn small gold" type="button" style="margin-top:10px" data-action="feed-tab" data-tab="everyone">See everyone’s posts</button>`);
 }
@@ -1952,7 +1953,7 @@ function viewConnections() {
   return `<div class="stack">
     ${inc.length ? `<section class="card"><div class="sec-h" style="margin-top:0"><h3>Requests</h3><span class="pill bad">${inc.length}</span></div>${inc.map((c) => personRow(c.user, `<div class="row" style="gap:6px"><button class="btn small gold" type="button" data-action="conn-accept" data-id="${esc(c.user.id)}" data-name="${esc(c.user.displayName)}">Accept</button><button class="btn small ghost" type="button" data-action="conn-decline" data-id="${esc(c.user.id)}" data-name="${esc(c.user.displayName)}">Decline</button></div>`, `${esc(c.user.title || '')} · asked ${ago(c.at)} ago`)).join('')}</section>` : ''}
     ${pc ? `<section><div class="sec-h"><h3>People you may know</h3><span class="xs muted">Same crews, trade and town</span></div><div class="pgrid">${pc}</div></section>` : ''}
-    <section class="card"><div class="sec-h" style="margin-top:0"><h3>Your connections</h3><span class="xs muted">${con.length}</span></div>${con.length ? con.map((c) => personRow(c.user, `<div class="row" style="gap:6px;flex:none">${msgIcon(c.user)}${connectBtn(c.user, 'xs')}</div>`)).join('') : '<p class="sm muted" style="margin:0">No connections yet. Tap Connect on someone you’ve worked with. They’ll get a request and you’ll see each other’s posts in Vibe.</p>'}</section>
+    <section class="card"><div class="sec-h" style="margin-top:0"><h3>Your connections</h3><span class="xs muted">${con.length}</span></div>${con.length ? con.map((c) => personRow(c.user, `<div class="row" style="gap:6px;flex:none">${msgIcon(c.user)}${connectBtn(c.user, 'xs')}</div>`)).join('') : '<p class="sm muted" style="margin:0">No connections yet. Tap Connect on someone you’ve worked with. They’ll get a request and you’ll see each other’s posts in Proof.</p>'}</section>
     ${inviteCard()}
     ${out.length ? `<section class="card"><div class="sec-h" style="margin-top:0"><h3>Sent</h3><span class="xs muted">${out.length} pending</span></div>${out.map((c) => personRow(c.user, connectBtn(c.user, 'xs'))).join('')}</section>` : ''}
   </div>`;
@@ -1975,7 +1976,7 @@ function commentForm(attrs, ph = 'Add a comment…') {
     <form data-form="comment" ${attrs} class="row cform">${avBox(S.me?.displayName || '', S.me?.color, S.me?.avatarUrl, 'sm')}<label for="cm-in" class="sr-only">Add a comment</label><input id="cm-in" name="body" class="input grow" placeholder="${S.replyTo ? `Reply to ${esc(S.replyTo.name)}…` : ph}" maxlength="1000" autocomplete="off" required>${S.replyTo ? `<input type="hidden" name="parentId" value="${esc(S.replyTo.id)}">` : ''}<button class="iconbtn send" type="submit" aria-label="Send comment">${icon('i-send')}</button></form>`;
 }
 function workComments(w, mine) {
-  if (w.postId) return mine ? '' : `<a class="btn small ghost" href="#/post/${esc(w.postId)}" data-action="close-sheet-nav">${icon('i-comment')} Comments on Vibe</a>`;
+  if (w.postId) return mine ? '' : `<a class="btn small ghost" href="#/post/${esc(w.postId)}" data-action="close-sheet-nav">${icon('i-comment')} Comments on Proof</a>`;
   const list = S.workComments[w.id]; if (!list) loadWorkComments(w.id);
   return `<section class="wk-cm"><h3 style="font-size:15px;margin:4px 0 6px">Comments${list?.length ? ` <span class="muted">${list.length}</span>` : ''}</h3>
     ${!list ? skel(1) : list.length ? commentThread(list, w.workerId) : `<p class="xs muted" style="margin:0 0 6px">${mine ? 'No comments yet. Share your profile and your people can weigh in.' : 'Be the first to say something about this job.'}</p>`}
@@ -2215,7 +2216,7 @@ function viewCrewForm(c) {
   if (!S.crewDraft || S.crewDraft.id !== (c?.id || null)) S.crewDraft = c ? { id: c.id, name: c.name, description: c.description || '', kind: c.kind, trade: c.trade || S.me?.trade || 'electrical', region: c.region || '', icon: c.icon || 'hardhat', color: c.color || '#c9a463' }
     : { id: null, name: '', description: '', kind: 'trade', trade: TRADES[S.me?.trade] ? S.me.trade : Object.keys(TRADES)[0], region: S.me?.city || '', icon: 'hardhat', color: '#ff8a1f' };
   const d = S.crewDraft, f = crewFields(d);
-  return `<div class="vibe-head" style="margin:2px 2px 12px"><h2 style="font-size:20px;margin:0">${c ? 'Edit crew' : 'Start a crew'}</h2><p class="xs muted" style="margin:2px 0 0">${c ? 'Changes show everywhere right away. The invite link stays the same.' : 'Your own corner of Vibe. You run it, you invite people, they post to it.'}</p></div>
+  return `<div class="vibe-head" style="margin:2px 2px 12px"><h2 style="font-size:20px;margin:0">${c ? 'Edit crew' : 'Start a crew'}</h2><p class="xs muted" style="margin:2px 0 0">${c ? 'Changes show everywhere right away. The invite link stays the same.' : 'Your own corner of Proof. You run it, you invite people, they post to it.'}</p></div>
   <div id="cf-preview">${crewPreviewCard(d)}</div>
   <form data-form="crew-save" data-id="${esc(c?.id || '')}" class="card section stack crew-form" style="--cc:${crewColor(f)}" novalidate>
     <div class="field"><label for="cf-name">Crew name <span class="xs muted cf-count" data-for="name">${f.name.length}/40</span></label><input id="cf-name" name="name" class="input" value="${esc(d.name)}" required minlength="2" maxlength="40" placeholder="Gallatin Valley Sparkies" autocomplete="off"></div>
@@ -2228,7 +2229,7 @@ function viewCrewForm(c) {
     <fieldset class="cf-set"><legend class="lbl">Icon</legend><div class="icon-grid">${Object.entries(CREW_ICONS).map(([k, g]) => `<label class="ipick" title="${esc(k)}"><input type="radio" name="icon" value="${esc(k)}" ${f.icon === k ? 'checked' : ''} aria-label="${esc(k)} icon"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${g}</svg></span></label>`).join('')}</div></fieldset>
     <fieldset class="cf-set"><legend class="lbl">Color</legend><div class="swatches">${CREW_PALETTE.map((col) => `<label class="swatch"><input type="radio" name="color" value="${col}" ${f.color === col ? 'checked' : ''} aria-label="Color ${col}"><span style="background:${col}"></span></label>`).join('')}</div></fieldset>
     <p class="xs muted" style="margin:0">Real crews, real names. No slurs or adult stuff. You can start up to 5 crews a day.</p>
-    <div class="row wrap" style="gap:8px"><button class="btn gold" type="submit">${c ? 'Save changes' : `${icon('i-plus')} Start crew`}</button><a class="btn ghost" href="${c ? crewHref(c) : '#/crew'}">Cancel</a></div>
+    <div class="row wrap" style="gap:8px"><button class="btn gold" type="submit">${c ? 'Save changes' : `${icon('i-plus')} Start crew`}</button><a class="btn ghost" href="${c ? crewHref(c) : '#/proof'}">Cancel</a></div>
   </form>
   ${c ? `<section class="card section danger-zone"><h3 style="margin:0 0 4px">Delete crew</h3><p class="xs muted" style="margin:0 0 10px">Removes the crew and its member list. Posts stay up without the crew tag.</p><button class="btn small bad" type="button" data-action="open-sheet" data-sheet="crew-delete" data-id="${esc(c.id)}">Delete ${esc(c.name)}</button></section>` : ''}`;
 }
@@ -2364,7 +2365,7 @@ function workSheet(sh) {
     ${w.vouched ? `<div class="backed">${icon('i-shield')}<span>Vouched by <b>${esc(w.vouchedName || 'a Kallus member')}</b>${w.vouchNote ? `: “${esc(w.vouchNote)}”` : ''}</span></div>` : ''}
     ${canVouch ? (w.vouchedById === meId() ? `<button class="btn small ghost" type="button" data-action="vouch-work" data-id="${esc(w.id)}" data-withdraw="1">Take back my vouch</button>`
       : `<form data-form="vouch-work" data-id="${esc(w.id)}" class="stack" style="gap:8px"><div class="field"><label for="vw-n">Saw this work? Vouch for it (optional note)</label><input id="vw-n" name="note" class="input" maxlength="200" placeholder="e.g. I ran this job with them"></div><button class="btn gold small" type="submit">${icon('i-check')} Vouch for this work</button></form>`) : ''}
-    ${mine ? `<div class="row wrap">${w.postId ? `<a class="btn small" href="#/post/${esc(w.postId)}" data-action="close-sheet-nav">View on Vibe</a>` : ''}<button class="btn small danger" type="button" data-action="delete-work" data-id="${esc(w.id)}">${icon('i-x')} Delete</button></div>
+    ${mine ? `<div class="row wrap">${w.postId ? `<a class="btn small" href="#/post/${esc(w.postId)}" data-action="close-sheet-nav">View on Proof</a>` : ''}<button class="btn small danger" type="button" data-action="delete-work" data-id="${esc(w.id)}">${icon('i-x')} Delete</button></div>
       ${w.vouched ? '' : '<p class="xs muted" style="margin:0">Want it backed? Anyone signed in to Kallus can open this from your profile and vouch for it. It’s a bonus, not a requirement.</p>'}` : ''}
     ${sh.src !== 'share' && meId() ? workComments(w, mine) : ''}
   </div>`;
@@ -2387,7 +2388,7 @@ function addWorkSheet() {
     <div class="g2"><div class="field"><label for="wk-dt">Finished</label><input id="wk-dt" name="workDate" type="date" class="input" value="${localIso()}" max="${localIso()}" required></div>
       <div class="field"><label for="wk-cr">Crew (optional)</label><select id="wk-cr" name="crewId" class="input"><option value="">None</option>${(S.crews || []).map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></div></div>
     <div class="field"><label for="wk-tags">Tags (optional, comma-separated)</label><input id="wk-tags" name="tags" class="input" maxlength="200" placeholder="panel upgrade, timber frame" autocomplete="off"></div>
-    <label class="check-row"><input type="checkbox" name="alsoPost" checked> Also post it to Vibe</label>
+    <label class="check-row"><input type="checkbox" name="alsoPost" checked> Also post it to Proof</label>
     <button class="btn gold block" type="submit">${icon('i-plus')} Add to Passport</button>
     <p class="xs muted" style="margin:0">Work photos show on your Passport, your profile and any share link you make. Skip faces, house numbers and anything a client wouldn’t want online.</p></form>`;
 }
@@ -2548,7 +2549,7 @@ function viewConfirm() {
   const head = `<div class="row" style="margin:6px 0 16px"><svg width="24" height="24" aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span><span class="sp" style="flex:1"></span>${demoTag()}</div>`;
   if (!c) return head + skel(1);
   if (c.state === 'invalid') return head + empty('This confirmation link isn’t valid. Ask the worker to send a new one.');
-  const demoBack = LIVE ? `<div class="card section" style="border-style:dashed"><div class="xs muted">Kallus is a free work passport for the trades. Workers own their records, and foremen never need an account.</div>${S.session ? `<a class="btn small" style="margin-top:8px" href="#/crew">Back to Kallus</a>` : `<a class="btn small" style="margin-top:8px" href="#/auth">Get Kallus for your crew</a>`}</div>` : `<div class="card section" style="border-style:dashed"><div class="xs muted">Demo: this is the page your foreman sees after tapping the texted link. They don't need an account or login.</div><a class="btn small" style="margin-top:8px" href="#/passport">← Back to ${esc(c.workerName.split(' ')[0])}’s Passport</a></div>`;
+  const demoBack = LIVE ? `<div class="card section" style="border-style:dashed"><div class="xs muted">Kallus is a free work passport for the trades. Workers own their records, and foremen never need an account.</div>${S.session ? `<a class="btn small" style="margin-top:8px" href="#/proof">Back to Kallus</a>` : `<a class="btn small" style="margin-top:8px" href="#/auth">Get Kallus for your crew</a>`}</div>` : `<div class="card section" style="border-style:dashed"><div class="xs muted">Demo: this is the page your foreman sees after tapping the texted link. They don't need an account or login.</div><a class="btn small" style="margin-top:8px" href="#/passport">← Back to ${esc(c.workerName.split(' ')[0])}’s Passport</a></div>`;
   if (c.state !== 'pending') return `${head}<section class="confirm-hero" style="text-align:center"><div style="width:56px;height:56px;margin:0 auto">${c.state === 'confirmed' ? icon('i-seal') : ''}</div><h2 style="margin-top:8px">${c.state === 'confirmed' ? 'Hours confirmed' : c.state === 'disputed' ? 'Sent back to the worker' : 'This link expired'}</h2>
       <p class="sm muted">${c.state === 'confirmed' ? `${esc(c.confirmedByName)} confirmed ${fmtH(c.hours)} hrs for ${esc(c.workerName)} on ${fmtDate(c.workDate)}. Thanks. It now shows as vouched hours on their Passport.` : c.state === 'disputed' ? `${esc(c.workerName)} will see your note: “${esc(c.foremanNote || '')}”` : 'Ask the worker to send a fresh link.'}</p>
       <p class="xs muted">Want your crew on Kallus? Workers own their records, and it’s free for foremen.</p></section>${demoBack}`;
@@ -2640,7 +2641,7 @@ function viewAuth() {
       <button class="btn ghost block" type="button" data-action="magic-link">Email me a sign-in link instead</button></form>`
     : `<form data-form="sign-up" class="stack section">
       <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">I’m joining as</legend><div class="g2">
-        <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="worker" checked class="sr-only"><b style="color:var(--ink)">🛠 Tradesperson</b><div class="xs muted">Post to Vibe, build your Passport, find work</div></label>
+        <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="worker" checked class="sr-only"><b style="color:var(--ink)">🛠 Tradesperson</b><div class="xs muted">Post to Proof, build your Passport, find work</div></label>
         <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="employer" class="sr-only"><b style="color:var(--ink)">🏗 Employer</b><div class="xs muted">Post jobs, find verified crew</div></label></div></fieldset>
       <div class="field"><label for="su-name">Full name (real names only)</label><input id="su-name" name="displayName" class="input" autocomplete="name" required minlength="2" maxlength="80"></div>
       <div class="field"><label for="su-email">Email</label><input id="su-email" name="email" type="email" class="input" autocomplete="email" required></div>
@@ -2701,7 +2702,7 @@ function renderSheet(sh) {
     const list = (S.nearYou || []).filter((x) => x.user && connState(x.user.id) !== 'connected');
     return `${sheetHead(S.beta ? 'People on Kallus' : 'People near you')}<p class="sm muted" style="margin:-2px 2px 10px">${S.beta ? 'Welcome to Kallus! These are the people here so far. Connect and they\u2019ll see you too.' : 'Welcome to Kallus! These folks share your town, trade or crews. Connect and they\u2019ll see you too.'}</p>
       <div class="nyl">${list.length ? list.map((x) => `<div class="prow-item">${av(x.user, 'sm')}<div class="grow" style="min-width:0"><div class="sm">${nameB(x.user)}</div><div class="xs muted ell">${esc([TRADES[x.user.trade] || x.user.title, nmPlace(x.user)].filter(Boolean).join(' · '))}</div><div class="xs sres-why">${esc(nmWhy(x))}</div></div>${connectBtn(x.user, 'xs')}</div>`).join('') : '<div class="empty">You’re connected with everyone here. Nice start.</div>'}</div>
-      <button class="btn gold block" type="button" data-action="close-sheet" style="margin-top:12px">${list.length ? 'Done' : 'Go to Vibe'}</button>`;
+      <button class="btn gold block" type="button" data-action="close-sheet" style="margin-top:12px">${list.length ? 'Done' : 'Go to Proof'}</button>`;
   }
   if (k === 'conn-menu') return `${sheetHead(sh.name || 'Connection')}<div>
       <a class="opt" href="#/u/${esc(sh.id)}" data-action="close-sheet-nav">${icon('i-user')} View profile</a>
@@ -3213,10 +3214,11 @@ function loadInvite() {
 async function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   let r = parts[0] || 'crew';
+  if (r === 'proof' || r === 'vibe') r = 'crew';   // Proof (was Vibe): #/proof is the feed; #/vibe and #/crew still open it
   if (!VIEWS[r]) r = 'crew';
   if (LIVE) {   // auth gate: public token pages stay open; everything else needs a session + finished onboarding
     const pub = ['confirm', 'share'];
-    if (!S.session) { if (!pub.includes(r)) { if (r !== 'auth' && parts.length && parts[0] !== 'crew') rememberNext(location.hash); r = 'auth'; loadInvite(); } }
+    if (!S.session) { if (!pub.includes(r)) { if (r !== 'auth' && parts.length && parts[0] !== 'crew' && parts[0] !== 'proof' && parts[0] !== 'vibe') rememberNext(location.hash); r = 'auth'; loadInvite(); } }
     else {
       if (!S.me) { try { await loadBase(); } catch (e) { console.warn(e); } }
       const incomplete = S.me && (!S.me.onboardedAt || (S.me.kind === 'employer' && !S.me.employerId));
@@ -3234,7 +3236,7 @@ async function route() {
     if (id) { if (S.dmPrefill?.userId === parts[2]) S.dmPrefill = { ...S.dmPrefill, convId: id }; location.replace(`#/messages/${encodeURIComponent(id)}`); return; }
     if (S.route) { history.back(); return; }
   }
-  if (r === 'admin' && !(LIVE && S.isAdmin)) { location.replace('#/crew'); return; }   // admins only (server re-checks in admin_stats)
+  if (r === 'admin' && !(LIVE && S.isAdmin)) { location.replace('#/proof'); return; }   // admins only (server re-checks in admin_stats)
   if (r === 'company' && !isEmployer()) r = 'passport';
   if (r === 'passport' && isEmployer()) r = 'company';
   if (r === 'compose' && S.route !== 'crews') S.compose.crewId = null;
@@ -3291,7 +3293,7 @@ const ACTIONS = {
   'block-do': async (d) => {
     const r = await run(() => KallusAPI.blockUser(meId(), d.id, true), `Blocked ${d.name || ''}`.trim()); if (r === undefined) return;
     S.blocks = [...new Set([...(S.blocks || []), d.id])]; S.conns = { ...S.conns, [d.id]: 'none' }; S.sheet = null;
-    if (S.route === 'post' && (S.post?.author?.id === d.id)) go('#/crew'); else await refresh();
+    if (S.route === 'post' && (S.post?.author?.id === d.id)) go('#/proof'); else await refresh();
   },
   'unblock-user': async (d) => { const r = await run(() => KallusAPI.blockUser(meId(), d.id, false), `Unblocked ${d.name || ''}`.trim()); if (r === undefined) return; S.blocks = (S.blocks || []).filter((x) => x !== d.id); await refresh(); },
   'open-notifs': () => { sheetKey = null; setState((s) => { s.sheet = { key: 'notifs' }; }); pollNotifs(); },
@@ -3326,7 +3328,7 @@ const ACTIONS = {
   'open-invite': () => { sheetKey = null; setState((s) => { s.sheet = { key: 'invite' }; }); },
   'share-invite': async (d) => { try { await navigator.share({ title: 'Join me on Kallus', text: 'Kallus is where the trades connect. Build your Passport from photos of your finished work.', url: d.url }); } catch { /* dismissed */ } },
 
-  back: () => (history.length > 1 ? history.back() : go('#/crew')),
+  back: () => (history.length > 1 ? history.back() : go('#/proof')),
   'toggle-role': () => switchRole(isEmployer() ? 'worker' : 'employer'),
   'set-role': (d) => switchRole(d.role),
   'close-sheet': () => closeSheet(),
@@ -3367,7 +3369,7 @@ const ACTIONS = {
     toastUndo(`Deleted ${c.name}`, () => { const p = pendingCredDeletes.get(c.id); if (p) { clearTimeout(p.t); pendingCredDeletes.delete(c.id); } S.pp.credentials.splice(Math.min(i, S.pp.credentials.length), 0, c); render(); });
   },
   'share-post': async (d) => { const url = `${CONFIG.publicBase}/post/${d.id}`; if (navigator.share) { try { await navigator.share({ title: 'Kallus', text: 'Check out this post on Kallus', url }); } catch { /* dismissed */ } } else copyText(url); },
-  'delete-post': async (d) => { await run(() => KallusAPI.deletePost(d.id, meId()), 'Post deleted'); S.sheet = null; if (S.route === 'post') go('#/crew'); else refresh(); },
+  'delete-post': async (d) => { await run(() => KallusAPI.deletePost(d.id, meId()), 'Post deleted'); S.sheet = null; if (S.route === 'post') go('#/proof'); else refresh(); },
   copy: (d) => copyText(d.text),
   'pick-scene': (d) => { S.compose.photo = { type: 'scene', scene: d.scene }; updateComposePreview(); aiFill(); },
   'clear-photo': () => { S.compose.photo = null; updateComposePreview(); },
@@ -3389,14 +3391,14 @@ const ACTIONS = {
     await refresh();
   },
   'crew-remove': async (d) => { const c = S.crewPage; if (!c) return; const ok = await run(() => KallusAPI.removeCrewMember(c.id, meId(), d.id), 'Removed from the crew'); if (ok) { S.sheet = null; await refresh(); } },
-  'crew-delete': async (d) => { const ok = await run(() => KallusAPI.deleteCrew(d.id, meId()), 'Crew deleted'); if (ok) { S.sheet = null; S.crewPage = null; go('#/crew'); } },
+  'crew-delete': async (d) => { const ok = await run(() => KallusAPI.deleteCrew(d.id, meId()), 'Crew deleted'); if (ok) { S.sheet = null; S.crewPage = null; go('#/proof'); } },
   'share-crew': async (d) => { try { await navigator.share({ title: `${d.title} on Kallus`, text: `Join ${d.title} on Kallus`, url: d.url }); } catch { /* dismissed */ } },
   'compose-crew': (d) => { S.compose.crewId = d.id; go('#/compose'); },
   'auth-next': () => { rememberNext(location.hash); S.authTab = 'signin'; go('#/auth'); },
   'confirm-dispute': (d) => setState((s) => { s.confirmDispute = d.on === '1'; }),
   install: async () => { const e = S.installEvt; if (!e) return; e.prompt(); await e.userChoice.catch(() => {}); S.installEvt = null; render(); },
   'auth-tab': (d) => setState((s) => { s.authTab = d.tab; s.authMsg = null; }),
-  'try-demo': () => { localStorage.setItem(DEMO_KEY, 'demo'); location.hash = '#/crew'; location.reload(); },
+  'try-demo': () => { localStorage.setItem(DEMO_KEY, 'demo'); location.hash = '#/proof'; location.reload(); },
   'exit-demo': () => { localStorage.removeItem(DEMO_KEY); location.hash = '#/auth'; location.reload(); },
   'sign-out': async () => { await KallusAPI.signOut(); },
   'magic-link': async () => {
@@ -3413,7 +3415,7 @@ async function switchRole(role) {
   S.role = role; try { localStorage.setItem('kallus.mvp1.role', role); } catch {}
   Object.assign(S, { conns: {}, connList: null, pymk: null, notifs: [], blocks: [], myConn: null, sr: null, sTowns: null, place: null, me: null, feed: null, pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {}, lastLink: null });
   toast(role === 'employer' ? 'Now viewing as Tess · Bridger Builders' : 'Now viewing as Cody · Electrician');
-  const h = S.route === 'passport' ? '#/company' : S.route === 'company' ? '#/passport' : BARE.includes(S.route) ? '#/crew' : location.hash || '#/crew';
+  const h = S.route === 'passport' ? '#/company' : S.route === 'company' ? '#/passport' : BARE.includes(S.route) ? '#/proof' : location.hash || '#/proof';
   go(h);
 }
 function updateComposePreview() {   // cleanup (v28): re-render compose, keep typed values
@@ -3519,7 +3521,7 @@ const FORMS = {
       if (d.kind === 'employer' && !S.me.employerId) { if (d.companyMode === 'join') await KallusAPI.joinCompany(d.joinCode.trim()); else await KallusAPI.createCompany({ name: d.companyName.trim(), city: d.city, region: d.region, country: d.country, lat: d.lat, lng: d.lng }); }
       await KallusAPI.completeOnboarding(meId(), d, { finish: true });
     }, 'You’re all set. Welcome to Kallus!');
-    if (ok) { S.me = null; const nx = takeNext(); if (!nx && d.kind === 'worker') S.nearAfter = true; go(nx || '#/crew'); }
+    if (ok) { S.me = null; const nx = takeNext(); if (!nx && d.kind === 'worker') S.nearAfter = true; go(nx || '#/proof'); }
   },
   'crew-save': async (fd, form) => {
     syncCrewForm(form); const d = crewFields(S.crewDraft); const err = crewInputError(d); if (err) { toast(err, true); return; }
@@ -3555,7 +3557,7 @@ const FORMS = {
     const id = form.dataset.id, name = S.sheet?.name || '';
     const r = await run(() => KallusAPI.reportUser(meId(), id, { reason: fd.get('reason'), note: fd.get('note') }), 'Thanks. A moderator will review it.'); if (r === undefined) return;
     if (fd.get('block')) { await run(() => KallusAPI.blockUser(meId(), id, true)); S.blocks = [...new Set([...(S.blocks || []), id])]; S.conns = { ...S.conns, [id]: 'none' }; }
-    S.sheet = null; if (fd.get('block') && S.route === 'post') go('#/crew'); else await refresh();
+    S.sheet = null; if (fd.get('block') && S.route === 'post') go('#/proof'); else await refresh();
     void name;
   },
   search: async (fd) => { S.search.q = String(fd.get('q') || ''); await runSearch(); document.getElementById('sq')?.blur(); },
@@ -3566,12 +3568,12 @@ const FORMS = {
     if (toPP) {   // one upload: work entry + linked Vibe post (keeps the chosen category and the full caption)
       const me = S.me || {};
       p = await run(() => KallusAPI.addWorkEntry(meId(), { description: String(fd.get('ppDesc') || '').trim().slice(0, 280) || d.body.slice(0, 280) || CATEGORIES[d.category] || 'Finished work', trade: me.trade || (TRADES[fd.get('ppTrade')] ? fd.get('ppTrade') : null), town: me.city, region: me.region, tags: d.tags.join(','), crewId: d.crewId || null, photos: d.photos, video: d.video, alsoPost: true, postCategory: d.category, postBody: d.body }),
-        (x) => (x.postFailed ? 'Added to your Passport. The Vibe post didn’t go through.' : 'Posted to Vibe and added to your Passport'));
+        (x) => (x.postFailed ? 'Added to your Passport. The Proof post didn’t go through.' : 'Posted to Proof and added to your Passport'));
       if (p) S.pp = null;
     } else p = await run(() => KallusAPI.createPost(meId(), d));
-    if (p) { S.compose.photo = null; S.compose.crewId = null; S.feedTab = 'everyone'; S.feedCat = 'all'; go('#/crew'); }
+    if (p) { S.compose.photo = null; S.compose.crewId = null; S.feedTab = 'everyone'; S.feedCat = 'all'; go('#/proof'); }
   },
-  report: async (fd, form) => { const r = await run(() => KallusAPI.reportPost(form.dataset.id, meId(), { reason: fd.get('reason'), note: fd.get('note') }), 'Thanks. We’ll review it, and it’s hidden from your feed.'); if (r !== undefined) { S.sheet = null; if (S.route === 'post') go('#/crew'); else refresh(); } },
+  report: async (fd, form) => { const r = await run(() => KallusAPI.reportPost(form.dataset.id, meId(), { reason: fd.get('reason'), note: fd.get('note') }), 'Thanks. We’ll review it, and it’s hidden from your feed.'); if (r !== undefined) { S.sheet = null; if (S.route === 'post') go('#/proof'); else refresh(); } },
   'log-hours': async (fd) => {
     const d = Object.fromEntries(fd); d.photos = evidencePhoto ? [evidencePhoto] : [];
     const e = await run(() => KallusAPI.logHours(meId(), d)); if (!e) return;
@@ -3581,7 +3583,7 @@ const FORMS = {
   'add-work': async (fd) => {
     const before = !!S.me?.badge?.verified;
     const d = { description: fd.get('description'), trade: fd.get('trade'), town: String(fd.get('town') || '').split(',')[0], region: fd.get('region'), workDate: fd.get('workDate'), tags: fd.get('tags'), crewId: fd.get('crewId') || null, alsoPost: fd.get('alsoPost') === 'on', photos: workDraft.photos };
-    const w = await run(() => KallusAPI.addWorkEntry(meId(), d), (x) => (x.postFailed ? 'Added to your Passport. The Vibe post didn’t go through.' : d.alsoPost ? 'Added to your Passport and posted to Vibe' : 'Added to your Passport'));
+    const w = await run(() => KallusAPI.addWorkEntry(meId(), d), (x) => (x.postFailed ? 'Added to your Passport. The Proof post didn’t go through.' : d.alsoPost ? 'Added to your Passport and posted to Proof' : 'Added to your Passport'));
     if (!w) return; workDraft = { photos: [] }; S.sheet = null; S.feed = null; S.ppView = 'grid';
     if (S.route !== 'passport') { go('#/passport'); return; }
     await refresh(); if (!before && S.me?.badge?.verified) toast('You’re Verified! The badge now shows on your posts and applications.');
@@ -3611,7 +3613,7 @@ window.addEventListener('hashchange', route);
 // Inline manifest via Blob URL (works with no extra files). For a real install, also deploy sw.js beside index.html.
 function setupPWA() {
   const base = location.href.split('#')[0];
-  const manifest = { name: 'Kallus: Vibe, Jobs, Passport', short_name: 'Kallus', description: 'The social network and work passport for the trades.', start_url: base + '#/crew', scope: base.replace(/[^/]*$/, ''), display: 'standalone', orientation: 'portrait', background_color: '#f3f1ec', theme_color: '#f3f1ec', icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }, { src: '/icon-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }, { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }] };
+  const manifest = { name: 'Kallus: Proof, Jobs, Passport', short_name: 'Kallus', description: 'The social network and work passport for the trades.', start_url: base + '#/proof', scope: base.replace(/[^/]*$/, ''), display: 'standalone', orientation: 'portrait', background_color: '#f3f1ec', theme_color: '#f3f1ec', icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }, { src: '/icon-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }, { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }] };
   if (location.protocol.startsWith('http')) document.getElementById('pwa-manifest').href = URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' }));
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; if (S.route === 'me') render(); });
   if ('serviceWorker' in navigator && location.protocol.startsWith('http') && CONFIG.serviceWorker) {
@@ -3631,7 +3633,7 @@ function setupPWA() {
       const was = S.session?.user?.id, now = session?.user?.id; S.session = session;
       if (was === now) return;
       Object.assign(S, { me: null, feed: null, pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {}, lastLink: null, companyCode: null, sheet: null, isAdmin: false, adminFor: null, adm: null });
-      setTimeout(() => { if (!now) { S.authTab = 'signin'; go('#/auth'); } else go(['auth', 'onboard'].includes(S.route) ? takeNext() || '#/crew' : location.hash || '#/crew'); }, 0);
+      setTimeout(() => { if (!now) { S.authTab = 'signin'; go('#/auth'); } else go(['auth', 'onboard'].includes(S.route) ? takeNext() || '#/proof' : location.hash || '#/proof'); }, 0);
     });
   }
   await route();
@@ -4148,7 +4150,7 @@ function viewAdmin() {
   </div>
   <div class="sec-h"><h3>Where visitors come from</h3><span class="xs muted">${rl}</span></div>
   <div class="adm-two">
-    <section class="card adm-card"><h3>Top pages</h3>${admList(tr.pages, { label: esc, empty: 'No visits yet' })}</section>
+    <section class="card adm-card"><h3>Top pages</h3>${admList(tr.pages, { label: (k) => esc(k === '/vibe' || k === '/crew' ? '/proof' : k), empty: 'No visits yet' })}</section>
     <section class="card adm-card"><h3>Referrers</h3>${admList(tr.referrers, { label: esc, empty: 'No visits yet' })}</section>
     <section class="card adm-card"><h3>Countries</h3>${admList(tr.countries, { label: admCountry, empty: 'No visits yet' })}</section>
     <section class="card adm-card"><h3>Devices</h3>${admList(tr.devices, { label: (k) => esc(k[0].toUpperCase() + k.slice(1)), empty: 'No visits yet' })}</section>

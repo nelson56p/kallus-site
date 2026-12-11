@@ -1,8 +1,8 @@
 {
-  "name": "Kallus: Vibe, Jobs, Passport",
+  "name": "Kallus: Proof, Jobs, Passport",
   "short_name": "Kallus",
   "description": "The social network and work passport for the trades.",
-  "start_url": "./index.html#/crew",
+  "start_url": "./index.html#/proof",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
