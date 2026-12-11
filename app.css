@@ -687,3 +687,17 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .credrow-empty{width:100%;border:1px dashed var(--line2);border-radius:14px;background:transparent;color:var(--mute);justify-content:center;gap:8px}
 .ppx-shd>summary,.hours-log>summary{min-height:44px;display:flex;align-items:center}
 .ppx-shd>summary{list-style:none;cursor:pointer;gap:12px}.nw{white-space:nowrap}.ppx-shd>summary::-webkit-details-marker{display:none}
+
+/* ai helpers (v31) */
+.cp2-ai{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ai-chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line2);background:var(--card);color:var(--ink);font-family:inherit;font-weight:600;font-size:13.5px;cursor:pointer}
+.ai-chip[disabled]{opacity:.65;cursor:default}
+.ai-hint{font-size:12.5px;color:var(--mute)}
+.ai-hint button{border:0;background:none;color:var(--gold);font:inherit;text-decoration:underline;cursor:pointer;padding:6px 2px;min-height:32px}
+@keyframes aiShim{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.ai-busy #cp-body,.ai-busy #cp-tags,.ai-busy #cp-ppd,.ai-busy .cp2-cats .chip,.ai-busy-ep #ep-ti,.ai-busy-ep #ep-b{background-image:linear-gradient(90deg,transparent 20%,rgba(201,164,99,.22) 50%,transparent 80%);background-size:200% 100%;animation:aiShim 1.1s linear infinite}
+@media (prefers-reduced-motion:reduce){.ai-busy #cp-body,.ai-busy #cp-tags,.ai-busy #cp-ppd,.ai-busy .cp2-cats .chip,.ai-busy-ep #ep-ti,.ai-busy-ep #ep-b{animation:none;background-image:none;opacity:.7}}
+.ppx-bio{margin:6px 0 0;font-size:14px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ppx-ai{margin-top:8px;min-height:32px;font-size:12.5px;padding:0 12px}
+.crew-sugg{margin:4px -2px}
+.crew-sugg .pcard-a{display:flex;flex-direction:column;align-items:center;gap:4px;color:inherit;text-decoration:none}

@@ -2123,7 +2123,7 @@ function postCard(p, full = false) {
 }
 function storiesRow() {   // crews + people, Instagram-style circles
   const mine = new Set((S.follows || []).filter((f) => f.targetType === 'crew').map((f) => f.targetId));
-  const crews = [...(S.crews || [])].sort((x, y) => (mine.has(y.id) - mine.has(x.id))).slice(0, 10);
+  const crews = [...(S.crews || []).filter((c) => mine.has(c.id)), ...rankCrews((S.crews || []).filter((c) => !mine.has(c.id)))].slice(0, 10);
   const people = (S.pymk || []).slice(0, 10).map((x) => x.user || x).filter((u) => u && u.id);
   if (!crews.length && !people.length) return '';
   const ring = (inner, label, href, cls = '') => `<a class="st ${cls}" href="${href}"><span class="st-r">${inner}</span><span class="st-l">${esc(label)}</span></a>`;
@@ -2237,15 +2237,18 @@ function viewCrewPage() {
 function viewCompose() {
   const ph = S.compose.photo, crop = S.compose.crop || 'orig', scenes = Object.keys(SCENES);
   const thumbs = LIVE ? '' : `<div class="cp2-demo"><div class="xs muted">Or try a demo photo</div><div class="thumbs" role="group" aria-label="Demo illustrations">${scenes.map((k) => `<button type="button" data-action="pick-scene" data-scene="${k}" aria-pressed="${ph?.scene === k}" aria-label="${esc(SCENES[k].label)}"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SCENES[k].svg}</svg></button>`).join('')}</div></div>`;
-  return `<form data-form="create-post" class="stack compose2">
+  const aiRow = ph ? `<div class="cp2-ai"><button type="button" class="ai-chip" data-action="ai-fill" ${S.compose.aiBusy ? 'disabled aria-busy="true"' : ''}>✨ ${S.compose.aiBusy ? 'Reading photo…' : 'AI fill'}</button>${S.compose.ai ? `<span class="ai-hint" id="cp-ai-hint">Suggested by AI, edit anything <button type="button" data-action="ai-clear">Clear</button></span>` : ''}</div>` : '';
+  return `<form data-form="create-post" class="stack compose2${S.compose.aiBusy ? ' ai-busy' : ''}">
     ${ph ? `<div class="cp2-prev crop-${crop}" id="cp-preview">${photoHtml(ph, false)}<button type="button" class="cp2-x" id="cp-clear" data-action="clear-photo" aria-label="Remove photo">${icon('i-x')}</button><label class="cp2-swap">Change<input type="file" accept="image/*" class="sr-only" data-action="pick-photo"></label></div>
       ${ph.type === 'upload' ? `<div class="seg cp2-crop" role="group" aria-label="Crop">${[['orig', 'Original'], ['square', 'Square'], ['portrait', '4:5']].map(([k, l]) => `<button type="button" data-action="cp-crop" data-v="${k}" aria-pressed="${crop === k}">${l}</button>`).join('')}</div>` : ''}`
     : `<label class="cp2-pick" id="cp-preview">${icon('i-camera')}<b>Choose a photo</b><span class="xs muted">Show the work, or just write below</span><input type="file" accept="image/*" class="sr-only" data-action="pick-photo"></label>${thumbs}`}
+    ${aiRow}
     <div class="field"><label for="cp-body" class="sr-only">Caption</label><textarea id="cp-body" name="body" class="input cp2-cap" maxlength="2000" placeholder="${ph ? 'Write a caption…' : 'What did you build, fix, catch or haul?'}"></textarea></div>
     <div class="cp2-cats" role="radiogroup" aria-label="Type of post">${Object.entries(CATEGORIES).map(([k, l], i) => `<label class="chip"><input type="radio" name="category" value="${k}" ${i === 0 ? 'checked' : ''} class="sr-only"> ${esc(l)}</label>`).join('')}</div>
     ${isEmployer() ? '' : `<label class="card pp-toggle" for="cp-pp"><span class="grow"><b class="sm">Add to my Passport</b><span class="xs muted">Saves it as finished work. Needs a photo.</span></span><span class="switch"><input type="checkbox" id="cp-pp" name="addToPassport" checked><span class="tr"></span></span></label>`}
     <details class="cp2-more"${S.compose.crewId ? ' open' : ''}><summary>More options</summary><div class="stack" style="margin-top:10px">
       <div class="field"><label for="cp-tags">Tags</label><input id="cp-tags" name="tags" class="input" placeholder="electrical, bozeman, elk" autocomplete="off"></div>
+      ${isEmployer() ? '' : `<div class="field"><label for="cp-ppd">Passport line</label><input id="cp-ppd" name="ppDesc" class="input" maxlength="160" placeholder="Ran 200A service upgrade, panel swap, residential" autocomplete="off"><input type="hidden" id="cp-ppt" name="ppTrade"></div>`}
       <div class="field"><label for="cp-crew">Post to a crew</label><select id="cp-crew" name="crewId" class="input"><option value="">No crew</option>${S.crews.map((c) => `<option value="${esc(c.id)}" ${S.compose.crewId === c.id ? 'selected' : ''}>${safeEmoji(c.emoji)} ${esc(c.name)}</option>`).join('')}</select></div>
       ${ph && !LIVE ? thumbs : ''}</div></details>
     <button class="btn gold block" type="submit">Share</button>
@@ -2372,6 +2375,7 @@ function viewPassport() {   // passport trim (v30)
   return `<section class="ppx-hero" aria-labelledby="pp-n">
     <div class="av-hero">${avBox(me.displayName, me.color, me.avatarUrl, 'lg', true)}<label class="av-edit" title="${me.avatarUrl ? 'Change photo' : 'Add a photo'}">${icon('i-camera')}<span class="sr-only">${me.avatarUrl ? 'Change profile photo' : 'Add a profile photo'}</span><input type="file" accept="image/*" class="sr-only" data-action="pick-avatar"></label></div>
     <div class="grow" style="min-width:0"><h2 id="pp-n">${esc(me.displayName)}${seal(b.verified)}</h2><div class="ppx-sub">${esc([me.title, [me.city, me.region].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</div>
+      ${me.bio ? `<p class="ppx-bio">${esc(me.bio)}</p>` : `<button type="button" class="ai-chip ppx-ai" data-action="ai-headline-open">✨ Write my headline</button>`}
       <div class="ppx-meta">${esc(meta)} · <a class="nw conn-chip" href="#/connections">${S.myConn ? S.myConn.count : '–'} connection${S.myConn?.count === 1 ? '' : 's'}</a></div></div>
   </section>
   <details class="ppx-v">${sumHtml}${b.verified ? badgeCard(b).replace('id="h-badge"', 'id="h-badge-full"') : badgeCard(b)}</details>
@@ -2777,6 +2781,7 @@ function renderSheet(sh) {
       <div class="field"><label for="ep-n">Full name</label><input id="ep-n" name="displayName" class="input" value="${esc(me.displayName || '')}" required minlength="2" maxlength="80" autocomplete="name"></div>
       ${handleField(me, 'ep-h')}
       ${worker ? `<div class="field"><label for="ep-t">Trade</label><select id="ep-t" name="trade" class="input">${tradeOptions(me.trade)}</select></div>` : ''}
+      ${worker ? `<div class="cp2-ai"><button type="button" class="ai-chip" data-action="ai-headline">✨ Write my headline</button><span class="ai-hint" id="ep-ai-h" aria-live="polite"></span></div>` : ''}
       <div class="field"><label for="ep-ti">Title</label><input id="ep-ti" name="title" class="input" maxlength="80" value="${esc(me.title || '')}" placeholder="${worker ? 'Journeyman Electrician' : 'Hiring Manager'}"></div>
       ${placeFields(me, 'ep')}
       <div class="field"><label for="ep-b">Short bio</label><textarea id="ep-b" name="bio" class="input" maxlength="400" placeholder="What you build, where you work">${esc(me.bio || '')}</textarea></div>
@@ -3311,7 +3316,7 @@ const ACTIONS = {
   'share-post': async (d) => { const url = `${CONFIG.publicBase}/post/${d.id}`; if (navigator.share) { try { await navigator.share({ title: 'Kallus', text: 'Check out this post on Kallus', url }); } catch { /* dismissed */ } } else copyText(url); },
   'delete-post': async (d) => { await run(() => KallusAPI.deletePost(d.id, meId()), 'Post deleted'); S.sheet = null; if (S.route === 'post') go('#/crew'); else refresh(); },
   copy: (d) => copyText(d.text),
-  'pick-scene': (d) => { S.compose.photo = { type: 'scene', scene: d.scene }; updateComposePreview(); },
+  'pick-scene': (d) => { S.compose.photo = { type: 'scene', scene: d.scene }; updateComposePreview(); aiFill(); },
   'clear-photo': () => { S.compose.photo = null; updateComposePreview(); },
   resend: async (d) => { const e = await run(() => KallusAPI.resendConfirm(d.id, meId())); if (e) { await refresh(); setState((s) => { s.sheet = { key: 'link', token: e.token, hours: e.hours, workDate: e.workDate, foreman: e.foremanName, contact: e.foremanContact || '' }; }); } },
   revoke: async (d) => { await run(() => KallusAPI.revokeShareGrant(d.id, meId()), 'Link revoked. It stops working right away.'); refresh(); },
@@ -3386,7 +3391,7 @@ document.addEventListener('change', async (e) => {
   if (e.target.dataset?.action === 'dm-pick-photo' && e.target.files?.[0]) { const src = await run(() => readPhoto(e.target.files[0], 1280)); e.target.value = ''; if (src) { S.dm.photo = src; S.dm.scrollBottom = true; render(); } return; }
   if (e.target.dataset?.place) { splitPlaceInput(e.target); return; }
   const el = e.target, a = el.dataset?.action; if (!a) return;
-  if (a === 'pick-photo' && el.files[0]) { const src = await run(() => readPhoto(el.files[0])); if (src) { S.compose.photo = { type: 'upload', src, alt: 'Uploaded photo' }; updateComposePreview(); } }
+  if (a === 'pick-photo' && el.files[0]) { const src = await run(() => readPhoto(el.files[0])); if (src) { S.compose.photo = { type: 'upload', src, alt: 'Uploaded photo' }; updateComposePreview(); aiFill(); } }
   else if (a === 'pick-avatar' && el.files[0]) { const src = await run(() => cropSquare(el.files[0], LIVE ? 640 : 320)); el.value = ''; if (src) await saveAvatar(src); }
   else if (a === 'pick-work-photos' && el.files.length) { for (const file of [...el.files]) { if (workDraft.photos.length >= 6) { toast('Up to 6 photos per entry', true); break; } const src = await run(() => readPhoto(file, LIVE ? 1600 : 900)); if (src) workDraft.photos.push({ type: 'upload', src, alt: 'Work photo' }); } el.value = ''; updateWorkPhotos(); }
   else if (a === 'pick-evidence' && el.files[0]) { const src = await run(() => readPhoto(el.files[0], 800)); if (src) { evidencePhoto = { type: 'upload', src, alt: 'Jobsite photo' }; document.getElementById('lh-ph-l').textContent = `Photo added · ${el.files[0].name}`; } }
@@ -3506,7 +3511,7 @@ const FORMS = {
     let p;
     if (toPP) {   // one upload: work entry + linked Vibe post (keeps the chosen category and the full caption)
       const me = S.me || {};
-      p = await run(() => KallusAPI.addWorkEntry(meId(), { description: d.body.slice(0, 280) || CATEGORIES[d.category] || 'Finished work', trade: me.trade, town: me.city, region: me.region, tags: d.tags.join(','), crewId: d.crewId || null, photos: d.photos, alsoPost: true, postCategory: d.category, postBody: d.body }),
+      p = await run(() => KallusAPI.addWorkEntry(meId(), { description: String(fd.get('ppDesc') || '').trim().slice(0, 280) || d.body.slice(0, 280) || CATEGORIES[d.category] || 'Finished work', trade: me.trade || (TRADES[fd.get('ppTrade')] ? fd.get('ppTrade') : null), town: me.city, region: me.region, tags: d.tags.join(','), crewId: d.crewId || null, photos: d.photos, alsoPost: true, postCategory: d.category, postBody: d.body }),
         (x) => (x.postFailed ? 'Added to your Passport. The Vibe post didn’t go through.' : 'Posted to Vibe and added to your Passport'));
       if (p) S.pp = null;
     } else p = await run(() => KallusAPI.createPost(meId(), d));
@@ -3650,3 +3655,124 @@ document.addEventListener('click', (e) => {
 
 // passport trim (v30): remember which Passport disclosures are open across re-renders
 document.addEventListener('toggle', (e) => { const el = e.target; if (el?.id === 'share-sec') S.ppShareOpen = el.open; else if (el?.id === 'pp-hours') S.ppHoursOpen = el.open; }, true);
+
+// ai helpers (v31) ------------------------------------------------------------------------------------
+// Same-origin /api (Pages worker, Workers AI). Sends the signed-in user's token; photos downscaled to 768px, never stored.
+async function aiPost(path, body, ms) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), Math.max(ms, 800));
+  try {
+    const tok = (await KallusAPI.getSession())?.access_token; if (!tok) return null;
+    const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tok }, body: JSON.stringify(body), signal: ctl.signal });
+    if (r.status === 429) return { limited: true };
+    return r.ok ? await r.json() : null;
+  } catch { return null; } finally { clearTimeout(t); }
+}
+function aiDownscale(src, max = 768) {
+  return new Promise((res) => { const img = new Image(); img.onload = () => {
+    const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.8)); };
+  img.onerror = () => res(null); img.src = src; });
+}
+const AI_DEMO = {
+  panel: { caption: 'Swapped the old panel and labeled every circuit today.', category: 'work', trade: 'electrical', tags: ['panel', 'breakers', 'labeling'], description: 'Panel swap and circuit labeling, residential' },
+  timber: { caption: 'Raised the last bent this morning. Pegs went in tight.', category: 'build', trade: 'timber_frame', tags: ['timber-frame', 'joinery', 'raising'], description: 'Timber frame raising, pegged joinery' },
+  elk: { caption: 'Glassing the ridge before the crew showed up.', category: 'passion', trade: null, tags: ['elk', 'glassing', 'sunrise'], description: 'Morning in elk country' },
+  conduit: { caption: 'Ran and bent the EMT along the shop wall.', category: 'work', trade: 'electrical', tags: ['conduit', 'emt', 'bending'], description: 'EMT conduit run, commercial shop' },
+  weld: { caption: 'Laid the root and cap on the beam connection today.', category: 'work', trade: 'welding', tags: ['structural', 'beam', 'stick-weld'], description: 'Structural beam weld, root and cap' },
+};
+function aiDemoFill(ph) {
+  const d = AI_DEMO[ph?.scene]; if (d) return d;
+  const l = SCENES[ph?.scene]?.label || 'Finished work', w = l.toLowerCase().split(/[\s-]+/).filter((x) => x.length > 2);
+  return { caption: `${l}. Wrapped it up today.`, category: 'work', trade: S.me?.trade || null, tags: (w.length >= 2 ? w : [...w, 'finished']).slice(0, 3), description: l };
+}
+let aiSeq = 0;
+const photoKey = (ph) => ph?.src || ph?.scene || null;
+async function aiFill(force = false) {
+  const ph = S.compose.photo, key = photoKey(ph); if (!key || !meId()) return;
+  if (!force && S.compose.aiKey === key) return;
+  S.compose.aiKey = key; const seq = ++aiSeq, t0 = Date.now();
+  let f; for (let i = 0; i < 30 && !(f = document.querySelector('#view form[data-form="create-post"]')); i++) await new Promise((r) => setTimeout(r, 100));
+  if (!f || seq !== aiSeq) return;
+  S.compose.aiBusy = true; updateComposePreview();
+  let r = null;
+  if (!LIVE) { await new Promise((ok) => setTimeout(ok, 700)); r = aiDemoFill(ph); }
+  else if (ph.type === 'upload') { const img = await aiDownscale(ph.src); if (img) r = await aiPost('/api/ai/fill', { image: img }, 6000 - (Date.now() - t0)); }
+  if (seq !== aiSeq) return;   // a newer photo took over
+  S.compose.aiBusy = false;
+  if (photoKey(S.compose.photo) !== key) { updateComposePreview(); return; }
+  if (!r || r.limited || !r.caption) { updateComposePreview(); if (force) toast(r?.limited ? 'You’ve used today’s AI fills. Try again tomorrow.' : 'AI couldn’t read that photo this time. Fill it in yourself.', true); return; }
+  aiApply(r, force);
+}
+function aiApply(r, force) {
+  const f = document.querySelector('#view form[data-form="create-post"]'); if (!f) return;
+  const prev = S.compose.ai || {}, filled = {};
+  const put = (id, v) => { const el = f.querySelector('#' + id); if (!el || !v) return; if (el.value.trim() && !(force && el.value === prev[id])) return; el.value = v; filled[id] = v; };
+  put('cp-body', r.caption); put('cp-tags', (r.tags || []).join(', ')); put('cp-ppd', r.description);
+  const tr = f.querySelector('#cp-ppt'); if (tr && r.trade && TRADES[r.trade]) tr.value = r.trade;
+  if (CATEGORIES[r.category] && !S.compose.catTouched) {
+    const rb = f.querySelector(`input[name=category][value="${r.category}"]`);
+    if (rb) { rb.checked = true; filled.category = r.category; const tog = f.querySelector('#cp-pp'); if (tog && !tog.dataset.touched) tog.checked = PP_DEFAULT_CATS.includes(r.category); }
+  }
+  S.compose.ai = Object.keys(filled).length ? { ...prev, ...filled } : (S.compose.ai || null);
+  if (filled['cp-tags'] || filled['cp-ppd']) { const d = f.querySelector('details.cp2-more'); if (d) d.open = true; }
+  updateComposePreview();
+}
+ACTIONS['ai-fill'] = () => { if (!S.compose.aiBusy) aiFill(true); };
+ACTIONS['ai-clear'] = () => {
+  const f = document.querySelector('#view form[data-form="create-post"]'), a = S.compose.ai || {};
+  if (f) for (const [id, v] of Object.entries(a)) { const el = id !== 'category' && f.querySelector('#' + id); if (el && el.value === v) el.value = ''; }
+  const tr = f?.querySelector('#cp-ppt'); if (tr) tr.value = '';
+  S.compose.ai = null; updateComposePreview(); document.getElementById('cp-body')?.focus();
+};
+{ const cp = ACTIONS['clear-photo']; ACTIONS['clear-photo'] = (d) => { aiSeq++; S.compose.aiBusy = false; S.compose.aiKey = null; cp(d); }; }
+document.addEventListener('change', (e) => { if (e.isTrusted && e.target.name === 'category' && e.target.closest?.('form[data-form="create-post"]')) S.compose.catTouched = true; });
+{
+  const fcp2 = FORMS['create-post'];
+  FORMS['create-post'] = async (fd, form, sub) => {
+    if (S.compose.aiBusy) { aiSeq++; S.compose.aiBusy = false; }   // posting wins over a slow suggestion
+    await fcp2(fd, form, sub);
+    if (!S.compose.photo) Object.assign(S.compose, { ai: null, aiKey: null, catTouched: false });
+  };
+}
+// headline writer: drafts Title + Short bio from trade, town and work entries. Nothing is saved until Save.
+function aiDemoHeadline(v) {
+  const me = S.me || {}, work = (S.pp?.work || []).map((w) => w.description).filter(Boolean);
+  const trade = TRADES[v.trade || me.trade] || 'Tradesperson', town = [v.city || me.city, v.region || me.region].filter(Boolean).join(', ');
+  const top = (work[0] || 'finished work').replace(/[.,;]+$/, '');
+  return { headline: `${trade} · ${top.toLowerCase()}`.slice(0, 60), bio: `I work out of ${town || 'Montana'} and take pride in clean, finished work. Lately: ${top.charAt(0).toLowerCase() + top.slice(1)}.` };
+}
+ACTIONS['ai-headline'] = async () => {
+  const f = document.querySelector('#sheet[open] form[data-form="edit-profile"]'); if (!f || f.dataset.aiBusy) return;
+  const btn = f.querySelector('[data-action="ai-headline"]'), hint = f.querySelector('#ep-ai-h'), ti = f.querySelector('#ep-ti'), bio = f.querySelector('#ep-b');
+  const v = { trade: f.elements.trade?.value || '', title: ti?.value || '', city: f.elements.city?.value || '', region: f.elements.region?.value || '', passions: String(f.elements.passions?.value || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 5) };
+  f.dataset.aiBusy = '1'; f.classList.add('ai-busy-ep'); if (btn) { btn.disabled = true; btn.textContent = '✨ Writing…'; }
+  const r = LIVE ? await aiPost('/api/ai/headline', v, 9000) : (await new Promise((ok) => setTimeout(ok, 700)), aiDemoHeadline(v));
+  delete f.dataset.aiBusy; f.classList.remove('ai-busy-ep'); if (btn) { btn.disabled = false; btn.textContent = '✨ Write my headline'; }
+  if (!r || r.limited || !(r.headline || r.bio)) { toast(r?.limited ? 'You’ve used today’s AI drafts. Try again tomorrow.' : 'Couldn’t write one right now. Try again in a bit.', true); return; }
+  const before = { t: ti.value, b: bio.value };
+  if (r.headline) ti.value = r.headline.slice(0, 80); if (r.bio) bio.value = r.bio.slice(0, 400);
+  if (hint) { hint.innerHTML = 'Suggested by AI, edit anything, then Save <button type="button" data-ai-undo>Undo</button>'; hint.querySelector('[data-ai-undo]').onclick = () => { ti.value = before.t; bio.value = before.b; hint.textContent = ''; }; }
+};
+ACTIONS['ai-headline-open'] = async () => {
+  ACTIONS['open-sheet']({ sheet: 'edit-profile' });
+  for (let i = 0; i < 30 && !document.querySelector('#sheet[open] form[data-form="edit-profile"]'); i++) await new Promise((r) => setTimeout(r, 100));
+  ACTIONS['ai-headline']();
+};
+// crews for you: deterministic (trade, region, passions, size). No AI needed for this.
+function crewScore(c, me) {
+  let n = 0; const words = (me?.passions || []).flatMap((p) => String(p).toLowerCase().split(/\s+/)).filter((w) => w.length >= 4);
+  if (me?.trade && c.trade === me.trade) n += 4;
+  if (me?.region && c.region && String(c.region).toLowerCase() === String(me.region).toLowerCase()) n += 2;
+  if (words.length && c.kind === 'passion' && words.some((w) => `${c.name} ${c.description || ''}`.toLowerCase().includes(w))) n += 3;
+  return n + Math.log2((c.memberCount || 0) + 1) * 0.5;
+}
+const crewWhy = (c, me) => (me?.trade && c.trade === me.trade ? 'Your trade' : me?.region && c.region && String(c.region).toLowerCase() === String(me.region).toLowerCase() ? `In ${esc(c.region)}` : c.memberCount ? `${c.memberCount} member${c.memberCount === 1 ? '' : 's'}` : esc(crewKind(c)));
+const rankCrews = (crews, me = S.me) => [...(crews || [])].map((c, i) => ({ c, i, n: crewScore(c, me) })).sort((a, b) => b.n - a.n || a.i - b.i).map((x) => x.c);
+function crewSuggestRow() {
+  if (!meId()) return '';
+  const mine = new Set((S.follows || []).filter((f) => f.targetType === 'crew').map((f) => f.targetId));
+  if (mine.size >= 3) return '';
+  const list = rankCrews((S.crews || []).filter((c) => !mine.has(c.id))).slice(0, 6); if (!list.length) return '';
+  return `<section class="crew-sugg" aria-labelledby="h-crsugg"><div class="sec-h" style="margin:0 2px 8px"><h3 id="h-crsugg">Crews for you</h3><a class="xs" href="#/crews">See all</a></div><div class="prow">${list.map((c) => `<div class="pcard"><a class="pcard-a" href="${crewHref(c)}">${crewIcon(c, 'md')}<div class="pcard-n">${esc(c.name)}</div><div class="xs pcard-r">${crewWhy(c, S.me)}</div></a>${joinBtn(c.id)}</div>`).join('')}</div></section>`;
+}
+{ const pr = pymkRow; pymkRow = function () { return crewSuggestRow() + pr(); }; }
