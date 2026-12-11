@@ -766,3 +766,21 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .adm-recent b{color:var(--ink)}
 .adm-foot{text-align:center;padding:4px 10px}
 .adm-seg{margin-top:-2px}
+
+/* new members (v35): welcome card, bell toggle, near-you sheet */
+.wc{margin:2px 0 12px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 0 8px}
+.wc-h{display:flex;align-items:baseline;justify-content:space-between;padding:0 14px 8px}.wc-h h3{margin:0;font-size:15px;color:var(--ink)}
+.wc-row{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px 14px 6px;scrollbar-width:none}.wc-row::-webkit-scrollbar{display:none}
+.wc-t{position:relative;flex:0 0 156px;scroll-snap-align:start;background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:12px 8px 8px;display:grid;gap:8px;text-align:center}
+.wc-t .pcard-x{top:4px;right:4px}
+.wc-l{display:grid;justify-items:center;gap:2px;color:inherit;text-decoration:none;min-width:0}.wc-l .av{margin-bottom:4px}
+.wc-n{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.wc-b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wc-w{color:var(--gold)}
+.wc-a{display:grid;grid-template-columns:1fr 1fr;gap:6px}.wc-a .follow{width:100%;padding-left:0;padding-right:0;text-align:center;justify-content:center}.wc-a .follow:only-child{grid-column:1/-1}
+.nm-set{display:flex;align-items:center;gap:12px;padding:12px 4px 2px;margin-top:10px;border-top:1px solid var(--line)}
+.nm-set.card-in{margin:0;padding:0;border:0}
+.nm-sw{flex:none;width:46px;height:28px;border-radius:999px;border:1px solid var(--line2);background:var(--bg2);position:relative;padding:0;transition:background .15s}
+.nm-sw span{position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:var(--mute);transition:transform .15s,background .15s}
+.nm-sw[aria-checked="true"]{background:var(--gold-bg);border-color:var(--gold-d)}.nm-sw[aria-checked="true"] span{transform:translateX(18px);background:var(--gold)}
+.nyl{display:flex;flex-direction:column}
