@@ -955,6 +955,10 @@ class MockAdapter {
   newMembers(me, limit = 10) { return this._io(() => { const p = this._p(me); if (!p) return []; const blk = this._blk(me);
     return this.db.profiles.filter((x) => x.id !== me && x.kind === 'worker' && !this._pair(me, x.id) && !blk.has(x.id)).slice(-4).map((x, i) => ({ user: this._lite(x.id), joinedAt: new Date(Date.now() - (i * 1.4 + 0.3) * 864e5).toISOString(), sameTown: !!x.city && x.city === p.city, near: false, sameTrade: !!x.trade && x.trade === p.trade })).slice(0, limit); }); }
   peopleNearMe(me, limit = 8) { return this.peopleYouMayKnow(me, limit); }
+  getStarted() { return Promise.resolve({ eligible: false }); }
+  onboardingMark() { return Promise.resolve({ eligible: false }); }
+  submitFeedback() { return Promise.resolve(true); }
+  adminFeedback() { return Promise.resolve({ total: 0, d7: 0, p7: 0, rows: [] }); }
   betaStatus() { return this._io(() => ({ beta: true, realWorkers: this.db.profiles.filter((x) => x.kind === 'worker').length, threshold: 500 })); }
   everyoneOnKallus(me, limit = 200) { return this._io(() => { const p = this._p(me); if (!p) return []; const blk = this._blk(me);
     return this.db.profiles.filter((x) => x.id !== me && ['worker', 'employer'].includes(x.kind) && !blk.has(x.id)).map((x) => ({ user: this._lite(x.id), sameTown: !!x.city && x.city === p.city, near: false, sameTrade: !!x.trade && x.trade === p.trade, joinedAt: x.createdAt || null }))
@@ -1366,6 +1370,20 @@ class SupabaseAdapter {
   async removeConnection(me, id) { await this._q(this.sb.rpc('remove_connection', { p_user: id })); }
   async newMembers(me, limit = 10) { return (await this._q(this.sb.rpc('new_members', { p_limit: limit }))).map((r) => ({ user: { ...Row.lite(r.profile), region: r.region }, joinedAt: r.joined_at, sameTown: r.same_town, near: r.near, sameTrade: r.same_trade })); }
   async peopleNearMe(me, limit = 8) { return (await this._q(this.sb.rpc('people_near_me', { p_limit: limit }))).map((r) => ({ user: { ...Row.lite(r.profile), region: r.region }, sameTown: r.same_town, near: r.near, sameTrade: r.same_trade, sharedCrews: r.shared_crews })); }
+  async getStarted() { return this._q(this.sb.rpc('get_started')); }
+  async onboardingMark(what) { return this._q(this.sb.rpc('onboarding_mark', { p_what: what })); }
+  async submitFeedback(me, { body, route, version, ua, photo }) {
+    let path = null;
+    if (photo) { path = `${me}/${crypto.randomUUID()}.jpg`; await this._q(this.sb.storage.from('feedback-shots').upload(path, dataUrlToBlob(photo), { contentType: 'image/jpeg' })); }
+    try { await this._q(this.sb.from('feedback').insert({ body, route, app_version: version, user_agent: ua, photo_path: path })); }
+    catch (e) { if (path) await this.sb.storage.from('feedback-shots').remove([path]).catch(() => {}); throw e; }
+    return true;
+  }
+  async adminFeedback(limit = 50) {
+    const d = await this._q(this.sb.rpc('admin_feedback', { p_limit: limit })); const rows = d.rows || [], paths = rows.map((r) => r.photo_path).filter(Boolean);
+    if (paths.length) { const { data } = await this.sb.storage.from('feedback-shots').createSignedUrls(paths, 3600); const m = new Map((data || []).map((x) => [x.path, x.signedUrl])); rows.forEach((r) => { r.url = m.get(r.photo_path) || null; }); }
+    return { total: d.total || 0, d7: d.d7 || 0, p7: d.p7 || 0, rows };
+  }
   async betaStatus() { const r = await this._q(this.sb.rpc('beta_status')); const x = Array.isArray(r) ? r[0] : r; return x ? { beta: !!x.beta, realWorkers: x.real_workers, threshold: x.threshold } : { beta: false }; }
   async everyoneOnKallus(me, limit = 200) { return (await this._q(this.sb.rpc('everyone_on_kallus', { p_limit: limit, p_offset: 0 }))).map((r) => ({ user: { ...Row.lite(r.profile), region: r.region }, sameTown: r.same_town, near: r.near, sameTrade: r.same_trade, joinedAt: r.joined_at, total: r.total })); }
   async getNewMemberAlerts() { const r = await this._q(this.sb.from('notification_prefs').select('new_members').maybeSingle()); return r ? r.new_members !== false : true; }
@@ -1606,7 +1624,7 @@ async function createAdapter() {
   return new MockAdapter({ latency: CONFIG.mockLatencyMs, storageKey: CONFIG.storageKey });
 }
 const API_METHODS = ['crewChatInbox', 'crewChatMute', 'crewChatMuteMember', 'dmInbox', 'dmUnread', 'dmOpen', 'dmThread', 'dmSend', 'dmMarkRead', 'dmRespond', 'dmDelete', 'dmSubscribe', 'dmSubscribeInbox', 'listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
-  'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'profileCredentials', 'userConnections', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
+  'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'getStarted', 'onboardingMark', 'submitFeedback', 'adminFeedback', 'profileCredentials', 'userConnections', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
   'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'signOut', 'completeOnboarding', 'createCompany', 'setHiring', 'joinCompany', 'getCompanyCode', 'docUrl'];
 const KallusAPI = {
@@ -1866,7 +1884,7 @@ function viewReachThread(id) {
 
 // 10. chrome --------------------------------------------------------------------------
 const BARE = ['confirm', 'share', 'auth', 'onboard'];
-const SUB = { everyone: 'Everyone on Kallus', admin: 'Admin', messages: 'Messages', post: 'Post', u: 'Profile', job: 'Job', compose: 'New post', crews: 'Crew', connections: 'Connections', search: 'Search', place: 'Place' };
+const SUB = { help: 'How Kallus works', everyone: 'Everyone on Kallus', admin: 'Admin', messages: 'Messages', post: 'Post', u: 'Profile', job: 'Job', compose: 'New post', crews: 'Crew', connections: 'Connections', search: 'Search', place: 'Place' };
 function tabs() {
   // cleanup (v28): workers get Search in the bar; Jobs lives in Me and the side nav
   if (!isEmployer()) return [{ r: 'crew', l: 'Proof', i: 'i-crew' }, { r: 'search', l: 'Search', i: 'i-search' }, { r: 'compose', l: 'Post', i: 'i-plus', plus: true }, { r: 'passport', l: 'Passport', i: 'i-passport' }, { r: 'me', l: 'Me', i: 'i-user' }];
@@ -2225,7 +2243,7 @@ function viewCrew() {
     : f.length ? f.slice(0, show).map((p, i) => postCard(p) + (i === 1 && PYMK_TABS.includes(S.feedTab) ? pymkRow() : '')).join('') + (f.length < 2 && PYMK_TABS.includes(S.feedTab) ? pymkRow() : '')
       + (f.length > show || S.feedHasMore ? `<div id="feed-more">${skelCard()}</div>` : `<p class="ig-end">You’re all caught up</p>`)
     : (S.feedTab === 'connections' && connFeedHead() ? '' : feedEmpty()) + (PYMK_TABS.includes(S.feedTab) ? pymkRow() : '');
-  return `<div id="ptr" class="ptr" aria-hidden="true"><span></span></div>${storiesRow()}${tabsH}${extra}${['everyone', 'nearby'].includes(S.feedTab) ? welcomeCard() : ''}${ppNudge()}<div class="ig-feed">${list}</div>`;
+  return `<div id="ptr" class="ptr" aria-hidden="true"><span></span></div>${getStartedCard()}${storiesRow()}${tabsH}${extra}${['everyone', 'nearby'].includes(S.feedTab) ? welcomeCard() : ''}${ppNudge()}<div class="ig-feed">${list}</div>`;
 }
 function viewPost() {
   const p = S.post;
@@ -2306,6 +2324,7 @@ function viewCompose() {
   const thumbs = LIVE ? '' : `<div class="cp2-demo"><div class="xs muted">Or try a demo photo</div><div class="thumbs" role="group" aria-label="Demo illustrations">${scenes.map((k) => `<button type="button" data-action="pick-scene" data-scene="${k}" aria-pressed="${ph?.scene === k}" aria-label="${esc(SCENES[k].label)}"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SCENES[k].svg}</svg></button>`).join('')}</div></div>`;
   const aiRow = ph ? `<div class="cp2-ai"><button type="button" class="ai-chip" data-action="ai-fill" ${S.compose.aiBusy ? 'disabled aria-busy="true"' : ''}>✨ ${S.compose.aiBusy ? 'Reading photo…' : 'AI fill'}</button>${S.compose.ai ? `<span class="ai-hint" id="cp-ai-hint">Suggested by AI, edit anything <button type="button" data-action="ai-clear">Clear</button></span>` : ''}</div><p class="ai-note" id="cp-ai-note">${AI_PRIVACY}</p>` : '';
   return `<form data-form="create-post" class="stack compose2${S.compose.aiBusy ? ' ai-busy' : ''}">
+    ${S.compose.aiHint && !isEmployer() ? '<div class="cp2-tip"><span aria-hidden="true">✨</span><span>Pick a job photo and <b>AI fill</b> writes the caption for you.</span></div>' : ''}
     ${S.compose.clipJob ? clipJobHtml() : ph ? `<div class="cp2-prev crop-${crop}${ph.type === 'video' ? ' is-clip' : ''}" id="cp-preview">${ph.type === 'video' ? composeClipHtml(ph) : photoHtml(ph, false)}<button type="button" class="cp2-x" id="cp-clear" data-action="clear-photo" aria-label="Remove photo">${icon('i-x')}</button><label class="cp2-swap">Change<input type="file" accept="image/*,video/*" class="sr-only" data-action="pick-photo"></label></div>
       ${ph.type === 'upload' ? `<div class="seg cp2-crop" role="group" aria-label="Crop">${[['orig', 'Original'], ['square', 'Square'], ['portrait', '4:5']].map(([k, l]) => `<button type="button" data-action="cp-crop" data-v="${k}" aria-pressed="${crop === k}">${l}</button>`).join('')}</div>` : ''}`
     : `<label class="cp2-pick" id="cp-preview">${icon('i-camera')}<b>Choose a photo or clip</b><span class="xs muted">Up to 15 seconds of video, or just write below</span><input type="file" accept="image/*,video/*" class="sr-only" data-action="pick-photo"></label>${thumbs}`}
@@ -2526,6 +2545,7 @@ function viewMe() {
   const me = S.me; if (!me) return skel(1);
   const worker = !isEmployer();
   return `<section class="card" style="padding:16px"><div class="row" style="gap:12px">${av(me, 'lg')}<div class="grow"><h2>${esc(me.displayName)}${seal(me.badge?.verified)}</h2><div class="muted sm">@${esc(me.handle)} · ${esc(me.title)}</div><a class="xs" href="#/u/${esc(me.id)}">View public profile →</a></div></div><button class="btn small block" style="margin-top:12px" type="button" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button></section>
+  ${getStartedRow()}${helpRow()}
   ${meMsgCard()}
   ${meConnCard()}
   ${LIVE && !isEmployer() ? `<section class="card section">${nmToggle(true)}</section>` : ''}
@@ -2536,6 +2556,7 @@ function viewMe() {
   ${worker ? `<section class="card section"><div class="row between"><div><h3>Found by hiring members</h3><div class="xs muted">${S.seeker?.open ? `Visible to members who are hiring · available ${daysUntil(S.seeker.availableFrom) <= 0 ? 'now' : fmtDate(S.seeker.availableFrom, { month: 'short', day: 'numeric' })} · ${S.seeker.travelRadiusMi} mi` : 'Off. Turns on when your work status is Open to work or Taking jobs'}</div></div><button class="btn small" type="button" data-action="open-sheet" data-sheet="open-to-work">${S.seeker?.open ? 'Edit' : 'Turn on'}</button></div></section>
   <div class="sec-h"><h3>Hiring messages</h3>${(S.reach || []).filter((r) => r.status === 'sent').length ? `<span class="pill bad">${(S.reach || []).filter((r) => r.status === 'sent').length} new</span>` : ''}</div>
   <div class="stack">${(S.reach || []).length ? S.reach.map((r) => `<div class="card" style="padding:12px"><div class="row">${logoSq(r.employer)}<div class="grow"><div class="sm name">${esc(r.employer?.name)}${r.employer?.verified ? ' <span class="pill ok" style="font-size:10px">Verified employer</span>' : ''}</div><div class="xs muted">${esc(r.sender?.displayName)} · ${ago(r.createdAt)}${r.job ? ` · re: ${esc(r.job.title)}` : ''}</div></div></div><p class="sm" style="margin:8px 0">${esc(r.message)}</p>${r.status === 'sent' ? `<div class="row"><button class="btn small ok" type="button" data-action="reach-respond" data-id="${esc(r.id)}" data-status="interested">I’m interested</button><button class="btn small ghost" type="button" data-action="reach-respond" data-id="${esc(r.id)}" data-status="declined">Not now</button></div>` : `<span class="pill ${r.status === 'interested' ? 'ok' : ''}">${r.status === 'interested' ? 'You said interested' : 'Declined'}</span>`}</div>`).join('') : empty('No messages yet. Set your work status to Open to work or Taking jobs so people who are hiring can find you.')}</div>` : ''}
+  ${LIVE ? `<button class="card section me-jobs me-row" type="button" data-action="open-sheet" data-sheet="feedback"><span class="cicon sm"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></svg></span><span class="grow"><b class="sm">Report a problem</b><span class="xs muted">Something broken or confusing? Tell us</span></span><span aria-hidden="true">›</span></button>` : ''}
   <section class="card section"><h3>Install Kallus</h3><p class="xs muted" style="margin:4px 0 10px">Add it to your home screen. It opens full-screen like any other app.</p>${S.installEvt ? '<button class="btn gold small" type="button" data-action="install">Install app</button>' : '<div class="xs muted">iPhone: tap Share, then <b>Add to Home Screen</b>. Android/Chrome: menu, then <b>Install app</b>.</div>'}</section>
   ${LIVE ? `<section class="card section"><h3>Account</h3><p class="xs muted" style="margin:4px 0 10px">${esc(S.session?.user?.email || '')}</p>
       ${isEmployer() && S.companyCode ? `<div class="sm" style="margin-bottom:10px">Company code for teammates: <b class="linkbox" style="display:inline-block;padding:4px 8px">${esc(S.companyCode)}</b> <button class="btn small ghost" type="button" data-action="copy" data-text="${esc(S.companyCode)}">Copy</button></div>` : ''}
@@ -2776,6 +2797,14 @@ function renderSheet(sh) {
       ${un ? `<div class="row between" style="margin:-4px 0 6px"><span class="xs muted">${un} new</span><button class="clink sm" type="button" data-action="notifs-all-read">Mark all read</button></div>` : ''}
       ${gs.length ? gs.map(notifRow).join('') : `<div class="empty" style="padding:26px 10px">${icon('i-bell')}<p class="sm" style="margin:8px 0 0">Nothing yet. Likes, comments, connection requests and vouches land here.</p></div>`}</div>${nmToggle()}`;
   }
+  if (k === 'get-started') return `${sheetHead(S.gs && S.gs.done >= 4 ? 'You’re set 🎉' : 'Get started')}${gsProgress()}${gsList()}<button class="btn gold block" type="button" data-action="close-sheet" style="margin-top:12px">Done</button><button class="btn small ghost block" type="button" data-action="go-help" style="margin-top:6px">How Kallus works</button>`;
+  if (k === 'intro') return introSheet();
+  if (k === 'a2hs') return a2hsSheet();
+  if (k === 'feedback') return `${sheetHead('Report a problem')}<form data-form="feedback" class="stack rp">
+      <div class="field"><label for="rp-t">What went wrong?</label><textarea id="rp-t" name="body" class="input" rows="5" maxlength="2000" required placeholder="Tell us what happened and what you expected."></textarea></div>
+      <div class="field"><label class="btn small ghost rp-pick" for="rp-f">${icon('i-camera')} Add a screenshot or photo</label><input id="rp-f" name="shot" type="file" accept="image/*" class="sr-only"><div class="xs muted" id="rp-fn" aria-live="polite">Optional</div></div>
+      <p class="xs muted rp-note">We attach your app version, device and the page you were on, so we can find it faster.</p>
+      <button class="btn gold block" type="submit">Send report</button></form>`;
   if (k === 'near-you') {
     const list = (S.nearYou || []).filter((x) => x.user && connState(x.user.id) !== 'connected');
     return `${sheetHead(S.beta ? 'People on Kallus' : 'People near you')}<p class="sm muted" style="margin:-2px 2px 10px">${S.beta ? 'Welcome to Kallus! These are the people here so far. Connect and they\u2019ll see you too.' : 'Welcome to Kallus! These folks share your town, trade or crews. Connect and they\u2019ll see you too.'}</p>
@@ -2894,7 +2923,7 @@ function renderSheet(sh) {
   }
   if (k === 'edit-profile') {
     const me = S.me || {}, worker = me.kind === 'worker';
-    return `${sheetHead('Edit profile')}<form data-form="edit-profile" class="stack">
+    const epHtml = `${sheetHead('Edit profile')}<form data-form="edit-profile" class="stack">
       <div class="row" style="gap:12px">${avBox(me.displayName, me.color, me.avatarUrl, 'lg', true)}<div class="grow"><div class="sm" style="font-weight:700">Profile photo</div><div class="xs muted" style="margin:2px 0 8px">Square, shown on your posts, crews and Passport.</div><div class="row wrap" style="gap:6px">${avPickBtn(me.avatarUrl ? 'Change' : 'Add photo')}<button class="btn small ghost" type="button" data-action="remove-avatar" data-av-remove ${me.avatarUrl ? '' : 'hidden'}>Remove</button></div></div></div>
       <input type="hidden" name="kind" value="${esc(me.kind || '')}">
       <div class="field"><label for="ep-n">Full name</label><input id="ep-n" name="displayName" class="input" value="${esc(me.displayName || '')}" required minlength="2" maxlength="80" autocomplete="name"></div>
@@ -2910,6 +2939,11 @@ function renderSheet(sh) {
       <div class="field"><label for="ep-b">Short bio</label><textarea id="ep-b" name="bio" class="input" maxlength="400" placeholder="What you build, where you work">${esc(me.bio || '')}</textarea></div>
       ${worker ? `<div class="field"><label for="ep-p">Passions (comma-separated)</label><input id="ep-p" name="passions" class="input" maxlength="160" value="${esc((me.passions || []).join(', '))}" placeholder="elk hunting, fly fishing, diesel trucks"></div>` : ''}
       <button class="btn gold block" type="submit">Save changes</button></form>`;
+    if (sh.focus === 'status' && worker) {   // opened from Get started: the status picker comes first, one tap each (still optional)
+      const ws = epHtml.match(/<fieldset class="ws-pick"[\s\S]*?<\/fieldset>/);
+      if (ws) return epHtml.replace(ws[0], '').replace('<form data-form="edit-profile" class="stack">', `<form data-form="edit-profile" class="stack">${ws[0]}`);
+    }
+    return epHtml;
   }
   if (k === 'report') return `${sheetHead('Report post')}<form data-form="report" data-id="${esc(sh.id)}" class="stack">
       <p class="sm muted" style="margin:0">Reports are private. Posts with several reports are hidden until a moderator reviews them.</p>
@@ -2990,7 +3024,7 @@ function renderSheet(sh) {
 }
 
 // 17. render ------------------------------------------------------------------------------
-const VIEWS = { everyone: viewEveryone, admin: viewAdmin, messages: viewMessages, connections: viewConnections, search: viewSearch, place: viewPlace, auth: viewAuth, onboard: viewOnboard, crew: viewCrew, crews: viewCrewPage, post: viewPost, compose: viewCompose, u: viewUser, passport: viewPassport, company: viewCompany, me: viewMe, jobs: viewJobs, job: viewJob, confirm: viewConfirm, share: viewShare };
+const VIEWS = { help: viewHelp, everyone: viewEveryone, admin: viewAdmin, messages: viewMessages, connections: viewConnections, search: viewSearch, place: viewPlace, auth: viewAuth, onboard: viewOnboard, crew: viewCrew, crews: viewCrewPage, post: viewPost, compose: viewCompose, u: viewUser, passport: viewPassport, company: viewCompany, me: viewMe, jobs: viewJobs, job: viewJob, confirm: viewConfirm, share: viewShare };
 let sheetKey = null;
 function render() {
   const a = document.activeElement, keep = a && a.id && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') ? { id: a.id, s: a.selectionStart } : null;
@@ -3011,7 +3045,7 @@ function toast(msg, err = false) {
   const w = document.getElementById('toasts'), t = document.createElement('div');
   t.className = `toast${err ? ' err' : ''}`; t.textContent = msg; w.appendChild(t); setTimeout(() => t.remove(), 3200);
 }
-const closeSheet = () => setState((s) => { s.sheet = null; });
+const closeSheet = () => { if (S.sheet?.key === 'intro') { setState((s) => { s.sheet = (s.nearYou || []).length ? { key: 'near-you' } : null; }); return; } setState((s) => { s.sheet = null; }); };
 
 // 18. loaders --------------------------------------------------------------------------------
 async function loadBase() {
@@ -3102,8 +3136,8 @@ async function loadJobs() {
 }
 async function loadRoute() {
   const [p0] = S.params, r = S.route;
-  if (r === 'crew') { const lim = S.feedLimit || 50; const [feed, pymk, nm] = await Promise.all([KallusAPI.listFeed(meId(), { tab: S.feedTab, category: S.feedCat, limit: lim }), PYMK_TABS.includes(S.feedTab) ? KallusAPI.peopleYouMayKnow(meId(), 12).catch(() => []) : Promise.resolve(S.pymk), ['everyone', 'nearby'].includes(S.feedTab) && !isEmployer() ? (loadBeta(), KallusAPI.newMembers(meId(), 10)).catch(() => S.newMembers || []) : Promise.resolve(S.newMembers)]); Object.assign(S, { feed, pymk, newMembers: nm }); S.feedHasMore = feed.length >= lim && lim < 100;
-    if (S.nearAfter) { S.nearAfter = false; await loadBeta(); const nl = await KallusAPI.peopleNearMe(meId(), S.beta ? 40 : 8).catch(() => []); if (nl.length) { S.nearYou = nl; S.sheet = { key: 'near-you' }; } } }
+  if (r === 'crew') { const gsP = refreshGS(); const lim = S.feedLimit || 50; const [feed, pymk, nm] = await Promise.all([KallusAPI.listFeed(meId(), { tab: S.feedTab, category: S.feedCat, limit: lim }), PYMK_TABS.includes(S.feedTab) ? KallusAPI.peopleYouMayKnow(meId(), 12).catch(() => []) : Promise.resolve(S.pymk), ['everyone', 'nearby'].includes(S.feedTab) && !isEmployer() ? (loadBeta(), KallusAPI.newMembers(meId(), 10)).catch(() => S.newMembers || []) : Promise.resolve(S.newMembers)]); await gsP; Object.assign(S, { feed, pymk, newMembers: nm }); S.feedHasMore = feed.length >= lim && lim < 100;
+    if (S.nearAfter) { S.nearAfter = false; await loadBeta(); const nl = await KallusAPI.peopleNearMe(meId(), S.beta ? 40 : 8).catch(() => []); S.nearYou = nl; S.sheet = { key: 'intro' }; Promise.resolve(KallusAPI.onboardingMark('intro')).catch(() => {}); } }
   else if (r === 'crews' && p0 !== 'new') {
     let crewPage, crewPosts;
     try {
@@ -3119,6 +3153,7 @@ async function loadRoute() {
   }
   else if (r === 'post') { const [post, comments] = await Promise.all([KallusAPI.getPost(p0, meId()), KallusAPI.listComments({ postId: p0 }, meId())]); Object.assign(S, { post, comments }); if (S.params[1]) S.focusComment = S.params[1]; }
   else if (r === 'connections') { const [connList, pymk] = await Promise.all([KallusAPI.listConnections(meId()), KallusAPI.peopleYouMayKnow(meId(), 18)]); Object.assign(S, { connList, pymk }); S.conns = Object.fromEntries(connList.map((c) => [c.user.id, c.status])); }
+  else if (r === 'help') await refreshGS();
   else if (r === 'everyone') { await loadBeta(); S.everyone = isEmployer() ? [] : await KallusAPI.everyoneOnKallus(meId(), 300).catch(() => S.everyone || []); }
   else if (r === 'search') { if (!S.sTowns) S.sTowns = await KallusAPI.peopleTowns(meId()).catch(() => []); await runSearch(); }
   else if (r === 'place') S.place = await KallusAPI.placeSummary(meId(), p0, S.params[1] || '');
@@ -3128,7 +3163,7 @@ async function loadRoute() {
   else if (r === 'jobs') await loadJobs();
   else if (r === 'job') { S.jobDetail = await KallusAPI.getJob(p0); if (!isEmployer()) { S.apps = await KallusAPI.listApplications({ workerId: meId() }); if (!S.pp) await loadPP(); } }
   else if (r === 'company') S.myJobs = await KallusAPI.listJobs({ employerId: S.me.employerId });
-  else if (r === 'me') { S.myConn = await KallusAPI.connectionState(meId(), meId()).catch(() => null); if (!isEmployer()) S.myVis = await KallusAPI.getVisibility(meId()).catch(() => S.myVis || null); if (!isEmployer()) S.seeker = await KallusAPI.getSeeker(meId()); else if (LIVE && S.me?.employerId) S.companyCode = await KallusAPI.getCompanyCode(S.me.employerId); }
+  else if (r === 'me') { await refreshGS(); S.myConn = await KallusAPI.connectionState(meId(), meId()).catch(() => null); if (!isEmployer()) S.myVis = await KallusAPI.getVisibility(meId()).catch(() => S.myVis || null); if (!isEmployer()) S.seeker = await KallusAPI.getSeeker(meId()); else if (LIVE && S.me?.employerId) S.companyCode = await KallusAPI.getCompanyCode(S.me.employerId); }
   else if (r === 'messages') {
     if (!p0 || p0 === 'requests') S.dmInbox = await KallusAPI.dmInbox(meId());
     else if (p0 === 'crews') S.cgInbox = await KallusAPI.crewChatInbox(meId());
@@ -3253,7 +3288,8 @@ async function afterConn(id) {
   if (S.route === 'connections') { const [connList, pymk] = await Promise.all([KallusAPI.listConnections(meId()), KallusAPI.peopleYouMayKnow(meId(), 18)]).catch(() => [S.connList, S.pymk]); Object.assign(S, { connList, pymk }); S.conns = Object.fromEntries((connList || []).map((c) => [c.user.id, c.status])); }
   if (['me', 'passport'].includes(S.route)) S.myConn = await KallusAPI.connectionState(meId(), meId()).catch(() => S.myConn);
   S.notifs = await KallusAPI.listNotifications(meId()).catch(() => S.notifs);
-  if (['notifs', 'near-you'].includes(S.sheet?.key)) rerenderSheet(); else render();
+  await refreshGS();
+  if (['notifs', 'near-you', 'get-started'].includes(S.sheet?.key)) rerenderSheet(); else render();
 }
 function markRead(ids) {
   if (!ids.length) return; const now = new Date().toISOString();
@@ -3660,7 +3696,7 @@ const FORMS = {
         (x) => (x.postFailed ? 'Added to your Passport. The Proof post didn’t go through.' : 'Posted to Proof and added to your Passport'));
       if (p) S.pp = null;
     } else p = await run(() => KallusAPI.createPost(meId(), d));
-    if (p) { S.compose.photo = null; S.compose.crewId = null; S.feedTab = 'everyone'; S.feedCat = 'all'; go('#/proof'); }
+    if (p) { S.compose.aiHint = false; S.compose.photo = null; S.compose.crewId = null; S.feedTab = 'everyone'; S.feedCat = 'all'; go('#/proof'); }
   },
   report: async (fd, form) => { const r = await run(() => KallusAPI.reportPost(form.dataset.id, meId(), { reason: fd.get('reason'), note: fd.get('note') }), 'Thanks. We’ll review it, and it’s hidden from your feed.'); if (r !== undefined) { S.sheet = null; if (S.route === 'post') go('#/proof'); else refresh(); } },
   'log-hours': async (fd) => {
@@ -3845,6 +3881,7 @@ async function aiFill(force = false) {
   if (seq !== aiSeq) return;   // a newer photo took over
   S.compose.aiBusy = false;
   if (photoKey(S.compose.photo) !== key) { updateComposePreview(); return; }
+  if (r && !r.limited && S.gs) S.gs.ai = true;
   if (!r || r.limited || !r.caption) { updateComposePreview(); if (force) toast(r?.limited ? 'You’ve used today’s AI fills. Try again tomorrow.' : 'AI couldn’t read that photo this time. Fill it in yourself.', true); return; }
   aiApply(r, force);
 }
@@ -4219,6 +4256,7 @@ async function loadAdmin() {
   const { data, error } = await KallusAPI.adapter.sb.rpc('admin_stats', { p_range: S.admRange || '30d' });
   if (error) { S.adm = { error: error.message || 'Could not load stats' }; return; }
   S.adm = data; S.admAt = Date.now();
+  S.admFb = await KallusAPI.adminFeedback(50).catch(() => S.admFb || null);
   S.admAi = await KallusAPI.adapter.sb.rpc('admin_ai_quality').then(({ data: q, error: qe }) => (qe ? null : q)).catch(() => null);
 }
 const admN = (n) => { n = Number(n || 0); return n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}k` : String(n); };
@@ -4282,7 +4320,8 @@ function admAiCard() {
     </div>
     <div class="xs muted aiq-h" style="margin-top:12px">Top trades · 30 days (uses, kept as is)</div>
     ${admList(trades, { label: (k) => `${esc(TRADES[k] || (k === 'other' ? 'Other / not set' : k))} <span class="xs muted">· ${Number(pctOf[k] || 0)}% as is</span>`, empty: 'No trades yet' })}
-    <p class="xs muted adm-foot">Kept as is = the member posted or saved the AI text unchanged. Rewrites from scratch count as discarded. Test accounts excluded.</p></section>`;
+    ${admFeedback()}
+  <p class="xs muted adm-foot">Kept as is = the member posted or saved the AI text unchanged. Rewrites from scratch count as discarded. Test accounts excluded.</p></section>`;
 }
 function viewAdmin() {
   const a = S.adm, range = S.admRange || '30d';
@@ -4310,6 +4349,7 @@ function viewAdmin() {
     <div class="xs muted" style="margin-top:6px">${tr.signed_in_pct == null ? 'No visits logged yet' : `${tr.signed_in_pct}% of page views from signed-in members`} · ${rl}</div></section>
   <div class="sec-h"><h3>Activity</h3><span class="xs muted">total · this week vs last</span></div>
   <div class="adm-grid">
+    ${admTile('Feedback', admN((S.admFb || {}).total), S.admFb ? admDelta(S.admFb.d7, S.admFb.p7) : '')}
     ${admTile('Photos', admN(T('photos').total), admDelta(T('photos').d7, T('photos').p7))}
     ${admTile('Clips', admN(T('clips').total), admDelta(T('clips').d7, T('clips').p7))}
     ${admTile('Likes', admN(T('likes').total), admDelta(T('likes').d7, T('likes').p7))}
@@ -4405,3 +4445,127 @@ function viewEveryone() {
   return `<div class="ev"><p class="sm muted ev-sub">${L.length ? `${L.length} ${L.length === 1 ? 'member' : 'members'}${S.beta ? ' · everyone on Kallus can see each other while we’re small' : ''}` : ''}</p>
     ${L.length ? `<div class="card nyl ev-list">${L.map(row).join('')}</div>` : '<div class="empty">No other members yet.</div>'}</div>`;
 }
+
+// onboarding help (v39) ----------------------------------------------------------------------------------------------------
+// Server side: migration 020 (member_onboarding, get_started(), onboarding_mark(), feedback + admin_feedback(), ai_tick sets the AI flag).
+const GS_STEPS = [['profile', 'Add your trade, town and status'], ['post', 'Post your first photo or clip'], ['ai', 'Try AI fill on a job photo'], ['connect', 'Connect with 3 people']];
+async function refreshGS() {
+  if (!LIVE || !meId()) { S.gs = null; return; }
+  let g; try { g = await KallusAPI.getStarted(); } catch { return; }
+  S.gs = g; maybeA2HS();
+  if (g?.eligible && g.done >= 4 && !g.completed && !S.gsBusy) {   // all four done: say so once, then hide for good
+    S.gsBusy = true; const show = !g.dismissed; if (show) S.gsCelebrate = true;
+    try { S.gs = await KallusAPI.onboardingMark('complete'); } catch {} finally { S.gsBusy = false; }
+    if (show) setTimeout(() => { S.gsCelebrate = false; if (S.route === 'crew' && !S.sheet) render(); }, 4500);
+  }
+}
+const gsProgress = () => { const g = S.gs || { done: 0 }; return `<div class="gs-bar" role="progressbar" aria-valuemin="0" aria-valuemax="4" aria-valuenow="${g.done}" aria-label="${g.done} of 4 done"><i style="width:${g.done * 25}%"></i></div>`; };
+function gsList() {
+  const g = S.gs; if (!g) return '';
+  return `<ol class="gs-list">${GS_STEPS.map(([k, l]) => { const on = !!g[k], extra = k === 'connect' && !on ? ` <span class="xs muted">· ${Math.min(g.connections || 0, 3)} of 3</span>` : '';
+    return `<li><button type="button" class="gs-s${on ? ' on' : ''}" data-action="gs-step" data-step="${k}"><span class="gs-ck" aria-hidden="true">${on ? icon('i-check') : ''}</span><span class="gs-t">${l}${extra}</span><span class="gs-go" aria-hidden="true">›</span></button></li>`; }).join('')}</ol>`;
+}
+function getStartedCard() {
+  const g = S.gs; if (!g || !g.eligible) return '';
+  if (!S.gsCelebrate && (g.dismissed || g.completed)) return '';
+  const all = g.done >= 4;
+  return `<section class="gs${all ? ' all' : ''}" aria-labelledby="h-gs"><div class="gs-h"><h3 id="h-gs">${all ? 'You’re set 🎉' : 'Get started'}</h3><span class="gs-n">${all ? 'All done' : `${g.done} of 4`}</span><button class="gs-x" type="button" data-action="gs-hide" aria-label="Hide Get started">${icon('i-x')}</button></div>${gsProgress()}${all ? '<p class="xs muted gs-done">You’ve covered the basics. Welcome to Kallus.</p>' : gsList()}</section>`;
+}
+function getStartedRow() {
+  const g = S.gs; if (!g || !g.eligible || g.completed) return '';
+  return `<button class="card section me-jobs me-row" type="button" data-action="open-sheet" data-sheet="get-started"><span class="cicon sm">${icon('i-check')}</span><span class="grow"><b class="sm">Get started</b><span class="xs muted">${g.done >= 4 ? 'All done' : `${g.done} of 4 done`}</span></span><span aria-hidden="true">›</span></button>`;
+}
+// "What's on Kallus": three swipeable cards, once, right after onboarding
+const INTRO = [['i-crew', 'Proof', 'Post photos and 15-second clips of your work. Like, comment and join crews.'], ['i-passport', 'Passport', 'Your finished jobs and licenses in one profile you own.'], ['i-search', 'Connect', 'Find and message tradespeople anywhere.']];
+function introSheet() {
+  return `<div class="grab" aria-hidden="true"></div><div class="intro"><div class="intro-top"><b class="sm">What’s on Kallus</b><button class="btn small ghost" type="button" data-action="close-sheet">Skip</button></div>
+    <div class="intro-track" role="group" aria-roledescription="carousel" aria-label="What’s on Kallus" tabindex="0">${INTRO.map(([ic, t, p], i) => `<section class="intro-s" aria-label="${i + 1} of ${INTRO.length}"><span class="intro-ic">${icon(ic)}</span><h2>${t}</h2><p>${p}</p></section>`).join('')}</div>
+    <div class="intro-dots" aria-hidden="true">${INTRO.map((_, i) => `<i${i === 0 ? ' class="on"' : ''}></i>`).join('')}</div>
+    <button class="btn gold block" type="button" data-action="intro-next" id="intro-next">Next</button></div>`;
+}
+document.addEventListener('scroll', (e) => {
+  const t = e.target; if (!t || !t.classList || !t.classList.contains('intro-track')) return;
+  const i = Math.round(t.scrollLeft / Math.max(1, t.clientWidth));
+  document.querySelectorAll('#sheet .intro-dots i').forEach((d, j) => d.classList.toggle('on', j === i));
+  const b = document.getElementById('intro-next'); if (b) b.textContent = i >= INTRO.length - 1 ? 'Get started' : 'Next';
+}, true);
+// Add to Home Screen tip: iOS Safari only, not standalone, once
+const isStandalone = () => navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+function isIosSafari() {
+  const ua = navigator.userAgent || '', ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return ios && /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|GSA\/|DuckDuckGo|FBAN|FBAV|Instagram|Line\//.test(ua);
+}
+function a2hsIll() {
+  const share = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M7 10H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg>';
+  const plus = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M12 8v8M8 12h8"/></svg>';
+  return `<div class="a2hs-ill" aria-hidden="true"><span class="a2hs-ic">${share}</span><span class="a2hs-ar">›</span><span class="a2hs-row"><span class="a2hs-ic sm">${plus}</span>Add to Home Screen</span></div>`;
+}
+function a2hsSheet() {
+  return `${sheetHead('Add Kallus to your Home Screen')}<div class="a2hs">${a2hsIll()}
+    <p class="sm">Tap <b>Share</b>, then <b>Add to Home Screen</b> so Kallus works like a normal app.</p><button class="btn gold block" type="button" data-action="close-sheet">Got it</button></div>`;
+}
+function maybeA2HS() {
+  if (S.a2hsTimer || !LIVE || !meId() || !S.gs || S.gs.a2hs_seen || !isIosSafari() || isStandalone()) return;
+  try { if (localStorage.getItem('kallus.a2hs')) return; } catch {}
+  S.a2hsTimer = setTimeout(() => {
+    S.a2hsTimer = null; if (S.sheet || S.route !== 'crew' || S.nearAfter || S.a2hsShown) return;
+    S.a2hsShown = true; try { localStorage.setItem('kallus.a2hs', '1'); } catch {}
+    if (S.gs) S.gs.a2hs_seen = true; Promise.resolve(KallusAPI.onboardingMark('a2hs')).catch(() => {});
+    setState((x) => { x.sheet = { key: 'a2hs' }; });
+  }, 2500);
+}
+// Report a problem
+let swVer = '';
+try { fetch('sw.js', { cache: 'no-store' }).then((r) => r.text()).then((t) => { const m = /kallus-live-v(\d+)/.exec(t); if (m) swVer = 'v' + m[1]; }).catch(() => {}); } catch {}
+function appVersion() { const h = ((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=([a-z0-9]+)/); return [swVer, h && h[1]].filter(Boolean).join(' · ') || 'unknown'; }
+const deviceInfo = () => `${navigator.userAgent} | ${innerWidth}x${innerHeight}@${window.devicePixelRatio || 1}${isStandalone() ? ' | standalone' : ''}`.slice(0, 390);
+window.addEventListener('hashchange', (e) => { try { const h = new URL(e.oldURL).hash; if (h && h !== location.hash) S.prevHash = h; } catch {} });
+const reportRoute = () => (location.hash + (S.prevHash && S.prevHash !== location.hash ? ` (from ${S.prevHash})` : '')).slice(0, 190) || '#/crew';
+document.addEventListener('change', (e) => { if (e.target && e.target.id === 'rp-f') { const f = e.target.files && e.target.files[0]; const n = document.getElementById('rp-fn'); if (n) n.textContent = f ? f.name : 'Optional'; } });
+FORMS.feedback = async (fd) => {
+  const body = String(fd.get('body') || '').trim(); if (!body) { toast('Write a few words first', true); return; }
+  const f = fd.get('shot'); let photo = null;
+  if (f && f.size) {
+    if (!/^image\//.test(f.type)) { toast('Pick an image file', true); return; }
+    if (f.size > 15 * 1024 * 1024) { toast('That photo is too large. Pick one under 15 MB.', true); return; }
+    photo = await run(() => readPhoto(f, 1280)); if (!photo) return;
+    if (dataUrlToBlob(photo).size > 3 * 1024 * 1024) { toast('That photo is still too large. Try a smaller one.', true); return; }
+  }
+  const ok = await run(() => KallusAPI.submitFeedback(meId(), { body, route: reportRoute(), version: appVersion(), ua: deviceInfo(), photo }), 'Thanks. We got your report.');
+  if (ok !== undefined) closeSheet();
+};
+const fep = FORMS['edit-profile']; if (fep) FORMS['edit-profile'] = async (...a) => { const r = await fep(...a); refreshGS().then(() => { if (S.route === 'crew' || S.route === 'me') render(); }); return r; };
+Object.assign(ACTIONS, {
+  'gs-hide': () => { if (S.gs) S.gs.dismissed = true; S.gsCelebrate = false; render(); Promise.resolve(KallusAPI.onboardingMark('dismiss')).catch(() => {}); },
+  'gs-step': (d) => {
+    const k = d.step; if (k === 'profile') { setState((x) => { x.sheet = { key: 'edit-profile', focus: 'status' }; }); return; }
+    S.sheet = null; if (k === 'ai') S.compose.aiHint = true;
+    go(k === 'connect' ? '#/everyone' : '#/compose');
+  },
+  'intro-next': () => {
+    const t = document.querySelector('#sheet .intro-track'); if (!t) return;
+    const i = Math.round(t.scrollLeft / Math.max(1, t.clientWidth));
+    if (i >= INTRO.length - 1) closeSheet(); else t.scrollTo({ left: (i + 1) * t.clientWidth, behavior: 'smooth' });
+  },
+});
+// Admin: Feedback section (newest first) + tile
+const shortUA = (ua = '') => { const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '', br = /Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : ''; return [os, br].filter(Boolean).join(' · ') || 'Unknown device'; };
+function admFeedback() {
+  const f = S.admFb; if (!f) return '';
+  const rows = f.rows || [];
+  return `<div class="sec-h" id="adm-feedback"><h3>Feedback</h3><span class="xs muted">${admN(f.total)} total · newest first</span></div>
+  <section class="card adm-card adm-fk">${rows.length ? `<ul>${rows.map((r) => `<li><div class="grow"><div class="adm-fk-h"><b class="sm">${esc(r.name || 'Member')}</b>${r.handle ? ` <span class="xs muted">@${esc(r.handle)}</span>` : ''}<span class="xs muted adm-fk-when">${ago(r.created_at)} ago</span></div><p class="sm adm-fk-t">${esc(r.body)}</p><div class="xs muted adm-fk-m" title="${esc(r.user_agent || '')}">${esc(r.app_version || '–')} · ${esc(r.route || '')} · ${esc(shortUA(r.user_agent))}</div></div>${r.url ? `<a class="adm-fk-th" href="${esc(r.url)}" target="_blank" rel="noopener"><img src="${esc(r.url)}" alt="Screenshot from ${esc(r.name || 'member')}" loading="lazy"></a>` : ''}</li>`).join('')}</ul>` : '<div class="xs muted adm-empty">No feedback yet</div>'}</section>`;
+}
+
+// How Kallus works: stays available after the checklist is finished or hidden
+const helpRow = () => !meId() ? '' : `<button class="card section me-jobs me-row" type="button" data-action="go-help"><span class="cicon sm"><b aria-hidden="true">?</b></span><span class="grow"><b class="sm">How Kallus works</b><span class="xs muted">What’s here and how to get started</span></span><span aria-hidden="true">›</span></button>`;
+function viewHelp() {
+  const g = S.gs || {};
+  const what = `<section class="card section hp-s"><h3>What’s on Kallus</h3><ul class="hp-what">${INTRO.map(([ic, t, p]) => `<li><span class="hp-ic">${icon(ic)}</span><span><b class="sm">${t}</b><span class="xs muted">${p}</span></span></li>`).join('')}</ul></section>`;
+  const steps = isEmployer() ? '' : `<section class="card section hp-s"><h3>How to use Kallus</h3><ol class="hp-list">${GS_STEPS.map(([k, l], i) => { const on = !!g[k];
+    return `<li><button type="button" class="hp-step${on ? ' on' : ''}" data-action="gs-step" data-step="${k}"><span class="hp-n" aria-hidden="true">${on ? icon('i-check') : i + 1}</span><span class="hp-t">${l}</span><span class="gs-go" aria-hidden="true">›</span></button></li>`; }).join('')}</ol></section>`;
+  const a2 = `<section class="card section hp-s"><h3>On iPhone</h3><p class="sm muted hp-p">Add Kallus to your Home Screen so it works like a normal app.</p>${a2hsIll()}<p class="sm hp-p">Tap <b>Share</b>, then <b>Add to Home Screen</b>.</p></section>`;
+  const rp = LIVE ? `<section class="card section hp-s"><h3>Something not working?</h3><p class="sm muted hp-p">Tell us what happened and we’ll look into it.</p><button class="btn gold block" type="button" data-action="open-sheet" data-sheet="feedback">Report a problem</button></section>` : '';
+  return `<div class="hp">${what}${steps}${a2}${rp}</div>`;
+}
+Object.assign(ACTIONS, { 'go-help': () => { S.sheet = null; go('#/help'); } });
