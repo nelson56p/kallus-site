@@ -1215,3 +1215,14 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .vis-card .vis-when{color:var(--gold-t);margin-top:4px}.vis-btns{display:flex;flex-direction:column;gap:6px;margin-top:8px}.vis-btns .btn{width:100%}
 .loc-opt.on{background:var(--gold-bg)}
 .away-none,.away-jobs{margin:4px 2px 10px}
+
+/* v67: town suggestions + range choices */
+.place-sug{display:flex;flex-direction:column;gap:4px;margin:-4px 0 2px;padding:6px;border:1px solid var(--line, #e6dcc6);border-radius:12px;background:#fffdf7}
+.place-sug[hidden]{display:none}
+.place-sug-b{display:block;width:100%;text-align:left;min-height:44px;padding:10px 12px;border:0;border-radius:9px;background:transparent;color:inherit;font:inherit;font-size:15px;cursor:pointer}
+.place-sug-b:hover,.place-sug-b:focus-visible,.place-sug-b:active{background:var(--gold-bg, #f6ecd4)}
+.loc-range{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:-2px 0 10px;padding:0 2px}
+.loc-range-l{margin-right:2px}
+.loc-rng{min-height:34px;padding:5px 12px;border-radius:999px;border:1px solid var(--line, #e0d5bd);background:#fffdf7;color:inherit;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.loc-rng.on{background:#b8902f;border-color:#b8902f;color:#fff}
+#sheet .loc-range{margin:10px 0 2px}

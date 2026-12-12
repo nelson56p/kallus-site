@@ -737,7 +737,7 @@ class MockAdapter {
       const crews = new Set([...fs.filter((f) => f.targetType === 'crew').map((f) => f.targetId), ...this.db.crewMembers.filter((m) => m.userId === viewerId).map((m) => m.crewId)]);
       const trades = new Set([...fs.filter((f) => f.targetType === 'trade').map((f) => f.targetId), me.trade].filter(Boolean));
       return this.db.posts.filter((p) => !p.hidden && !blk.has(p.authorId) && !this.db.reports.some((r) => r.postId === p.id && r.reporterId === viewerId))
-        .filter((p) => tab === 'everyone' || p.authorId === viewerId ? true : tab === 'following' ? users.has(p.authorId) || crews.has(p.crewId) : tab === 'connections' ? conn.has(p.authorId) : tab === 'trades' ? trades.has(p.trade) : nearEnough(me, p, CONFIG.nearbyMiles, CONFIG.nearbyMiles))
+        .filter((p) => tab === 'everyone' || p.authorId === viewerId ? true : tab === 'following' ? users.has(p.authorId) || crews.has(p.crewId) : tab === 'connections' ? conn.has(p.authorId) : tab === 'trades' ? trades.has(p.trade) : nearEnough(me, p, (window.__range && LIVE ? window.__range.rng() : CONFIG.nearbyMiles), (window.__range && LIVE ? window.__range.rng() : CONFIG.nearbyMiles)))
         .filter((p) => category === 'all' || p.category === category)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit).map((p) => this._post(p, viewerId));
     });
@@ -1397,7 +1397,7 @@ class SupabaseAdapter {
   async listFollows(userId) { return (await this._q(this.sb.from('follows').select('*').eq('follower_id', userId))).map((f) => ({ followerId: f.follower_id, targetType: f.target_type, targetId: f.target_user || f.target_crew || f.target_trade })); }
   async follow(userId, targetType, targetId) { await this._q(this.sb.from('follows').insert({ follower_id: userId, target_type: targetType, [targetType === 'user' ? 'target_user' : targetType === 'crew' ? 'target_crew' : 'target_trade']: targetId })); }
   async unfollow(userId, targetType, targetId) { await this._q(this.sb.from('follows').delete().eq('follower_id', userId).eq('target_type', targetType).eq(targetType === 'user' ? 'target_user' : targetType === 'crew' ? 'target_crew' : 'target_trade', targetId)); }
-  async listFeed(viewerId, { tab = 'everyone', category = 'all', limit = 50 } = {}) { const rows = await this._q(this.sb.rpc('crew_feed', { p_tab: tab, p_category: category, p_nearby_miles: CONFIG.nearbyMiles, p_limit: limit })); const [liked, reported] = await this._myPostFlags(rows.map((r) => r.id), viewerId); const out = rows.map((r) => Row.post(r, liked, reported)); await this._likers(out); return out; }
+  async listFeed(viewerId, { tab = 'everyone', category = 'all', limit = 50 } = {}) { const rows = await this._q(this.sb.rpc('crew_feed', { p_tab: tab, p_category: category, p_nearby_miles: (window.__range && LIVE ? window.__range.rng() : CONFIG.nearbyMiles), p_limit: limit })); const [liked, reported] = await this._myPostFlags(rows.map((r) => r.id), viewerId); const out = rows.map((r) => Row.post(r, liked, reported)); await this._likers(out); return out; }
   async _likers(posts) {   // "Liked by X" (migration 012): one name per post, connections first
     const ids = posts.filter((p) => p.likeCount > (p.liked ? 1 : 0)).map((p) => p.id); if (!ids.length) return;
     const rows = await this._q(this.sb.rpc('post_likers', { p_ids: ids.slice(0, 60) })).catch((e) => { console.warn('post_likers', e); return []; });
@@ -1812,7 +1812,7 @@ const byOrder = (a, b) => (a.sort_order ?? a.sortOrder ?? 1e6) - (b.sort_order ?
 /** Town / state / country inputs with typeahead. Type "Boise, ID" or pick a suggestion; anything else works too. */
 function placeFields(p, pre, { required = true } = {}) {
   const lbl = (id) => `${pre}-${id}`;
-  return `<div class="field"><label for="${lbl('c')}">Home town</label><input id="${lbl('c')}" name="city" class="input" list="place-list" data-place="${pre}" value="${esc(p.city || '')}" placeholder="Start typing your town" autocomplete="off" autocapitalize="words" maxlength="80" ${required ? 'required' : ''}></div>
+  return `<div class="field"><label for="${lbl('c')}">Home town</label><input id="${lbl('c')}" name="city" class="input" data-place="${pre}" value="${esc(p.city || '')}" placeholder="Start typing your town" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="done" maxlength="80" ${required ? 'required' : ''}></div>
     <div class="g2"><div class="field"><label for="${lbl('r')}">State / province</label><input id="${lbl('r')}" name="region" class="input" value="${esc(p.region || '')}" placeholder="MT" autocomplete="off" maxlength="40"></div>
       <div class="field"><label for="${lbl('k')}">Country (optional)</label><input id="${lbl('k')}" name="country" class="input" value="${esc(p.country && p.country !== 'US' ? p.country : '')}" placeholder="US" autocomplete="off" maxlength="56"></div></div>
     <datalist id="place-list">${placeMatches(p.city || '', S.placeKnown, 6).map((m) => `<option value="${esc(placeLabel(m))}"></option>`).join('')}</datalist>`;
@@ -2636,7 +2636,7 @@ function addWorkSheet() {
     ${LIVE ? '' : `<div><div class="lbl" style="margin-bottom:6px">Or use demo illustrations</div><div class="thumbs" role="group" aria-label="Demo illustrations">${Object.keys(SCENES).map((k) => `<button type="button" data-action="pick-work-scene" data-scene="${k}" aria-pressed="${workDraft.photos.some((p) => p.scene === k)}" aria-label="${esc(SCENES[k].label)}"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SCENES[k].svg}</svg></button>`).join('')}</div></div>`}
     <div class="field"><label for="wk-d" class="row between"><span>What did you build or fix?</span><span class="xs muted" id="wk-cnt">0/280</span></label><textarea id="wk-d" name="description" class="input" maxlength="280" required data-count="wk-cnt" placeholder="200A service upgrade. Old fuse box out, new panel in, passed inspection first try."></textarea></div>
     <div class="field"><label for="wk-t">Trade</label><select id="wk-t" name="trade" class="input">${tradeOptions(me.trade || '')}</select></div>
-    <div class="g2"><div class="field"><label for="wk-c">Town</label><input id="wk-c" name="town" class="input" list="place-list" data-place="wk" value="${esc(me.city || '')}" placeholder="Where was the job?" autocomplete="off" autocapitalize="words" maxlength="80"></div>
+    <div class="g2"><div class="field"><label for="wk-c">Town</label><input id="wk-c" name="town" class="input" data-place="wk" value="${esc(me.city || '')}" placeholder="Where was the job?" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="done" maxlength="80"></div>
       <div class="field"><label for="wk-r">State / province</label><input id="wk-r" name="region" class="input" value="${esc(me.region || '')}" placeholder="MT" autocomplete="off" maxlength="40"></div></div>
     <datalist id="place-list">${placeMatches(me.city || '', S.placeKnown, 6).map((m) => `<option value="${esc(placeLabel(m))}"></option>`).join('')}</datalist>
     <div class="g2"><div class="field"><label for="wk-dt">Finished</label><input id="wk-dt" name="workDate" type="date" class="input" value="${localIso()}" max="${localIso()}" required></div>
@@ -2782,7 +2782,7 @@ function viewJobsEmployer() {
 function postJobForm() {
   return `<form data-form="post-job" class="stack" style="margin-top:12px">
     <div class="field"><label for="pj-t">Job title</label><input id="pj-t" name="title" class="input" required maxlength="100" placeholder="e.g. Journeyman Electrician"></div>
-    <div class="g2"><div class="field"><label for="pj-tr">Trade</label><select id="pj-tr" name="trade" class="input">${tradeOptions('')}</select></div><div class="field"><label for="pj-c">Job town</label><input id="pj-c" name="city" class="input" list="place-list" data-place="pj" value="${esc(S.me?.city || '')}" placeholder="Start typing a town" autocomplete="off" autocapitalize="words" maxlength="80" required></div></div>
+    <div class="g2"><div class="field"><label for="pj-tr">Trade</label><select id="pj-tr" name="trade" class="input">${tradeOptions('')}</select></div><div class="field"><label for="pj-c">Job town</label><input id="pj-c" name="city" class="input" data-place="pj" value="${esc(S.me?.city || '')}" placeholder="Start typing a town" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="done" maxlength="80" required></div></div>
     <div class="g2"><div class="field"><label for="pj-r2">State / province</label><input id="pj-r2" name="region" class="input" value="${esc(S.me?.region || '')}" placeholder="MT" autocomplete="off" maxlength="40"></div><div class="field"><label for="pj-k">Country (optional)</label><input id="pj-k" name="country" class="input" value="${esc(S.me?.country && S.me.country !== 'US' ? S.me.country : '')}" placeholder="US" autocomplete="off" maxlength="56"></div></div>
     <datalist id="place-list">${placeMatches(S.me?.city || '', S.placeKnown, 6).map((m) => `<option value="${esc(placeLabel(m))}"></option>`).join('')}</datalist>
     <div class="g2"><div class="field"><label for="pj-min">Pay from ($/hr)</label><input id="pj-min" name="payMin" type="number" inputmode="decimal" min="1" class="input" required value="30"></div><div class="field"><label for="pj-max">Pay to ($/hr)</label><input id="pj-max" name="payMax" type="number" inputmode="decimal" min="1" class="input" required value="38"></div></div>
@@ -2947,7 +2947,7 @@ function viewOnboard() {
       <div class="card handle-card">${handleField(me, 'ob-h', '<div class="xs muted" style="margin:-2px 0 6px">How people find and mention you. Pick one or make your own.</div>')}</div>
       <div class="ob-worker" ${kind === 'worker' ? '' : 'hidden'}><div class="field"><label for="ob-t">Trade</label><select id="ob-t" name="trade" class="input">${tradeOptions(me.trade, 'Pick your trade')}</select></div></div>
       <div class="g2"><div class="field"><label for="ob-ti">Title</label><input id="ob-ti" name="title" class="input" maxlength="80" value="${esc(me.title || '')}" placeholder="${kind === 'worker' ? 'Journeyman Electrician' : 'Hiring Manager'}"></div>
-        <div class="field"><label for="ob-c">Home town</label><input id="ob-c" name="city" class="input" list="place-list" data-place="ob" value="${esc(me.city || '')}" placeholder="Start typing your town" autocomplete="off" autocapitalize="words" maxlength="80" required></div></div>
+        <div class="field"><label for="ob-c">Home town</label><input id="ob-c" name="city" class="input" data-place="ob" value="${esc(me.city || '')}" placeholder="Start typing your town" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="done" maxlength="80" required></div></div>
       <div class="g2"><div class="field"><label for="ob-r">State / province</label><input id="ob-r" name="region" class="input" value="${esc(me.region || '')}" placeholder="MT" autocomplete="off" maxlength="40"></div>
         <div class="field"><label for="ob-k">Country (optional)</label><input id="ob-k" name="country" class="input" value="${esc(me.country && me.country !== 'US' ? me.country : '')}" placeholder="US" autocomplete="off" maxlength="56"></div></div>
       <datalist id="place-list">${placeMatches(me.city || '', S.placeKnown, 6).map((m) => `<option value="${esc(placeLabel(m))}"></option>`).join('')}</datalist>
@@ -5721,11 +5721,11 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
   const people = (rows) => (rows || []).map((r) => ({ user: Row.lite(r.profile), sameTrade: r.same_trade, sharedCrews: r.shared_crews })).filter((x) => x.user && x.user.id);
   const loadTrip = async () => { if (!LIVE || !meId()) return; try { S.trip = await sbr('my_trip'); } catch (e) { console.warn('trip', e); } };
   const loadVisitors = async (force) => { if (!LIVE || !meId() || (!force && S.visAt && Date.now() - S.visAt < 120000)) return; S.visAt = Date.now();
-    try { S.visitors = (await sbr('travelers_near_me', { p_limit: 12 })).map((r) => ({ user: Row.lite(r.profile), trip: r.trip })).filter((x) => x.user); } catch (e) { S.visitors = []; } };
+    try { S.visitors = (await sbr('travelers_near_me', { p_limit: 12, p_miles: (window.__range ? window.__range.rng() : 60) })).map((r) => ({ user: Row.lite(r.profile), trip: r.trip })).filter((x) => x.user); } catch (e) { S.visitors = []; } };
   { const lb = loadBase; loadBase = async () => { await lb(); if (LIVE && meId() && S.tripFor !== meId()) { S.tripFor = meId(); await loadTrip(); } }; }
   const loadAway = async () => { const L = curLoc(); if (!L) { S.away = null; return; } const key = JSON.stringify(L.place) + (S.feedCat || 'all');
     if (S.away && S.away.key === key && S.away.posts) return; S.away = { key, posts: null, people: null };
-    const [posts, ppl] = await Promise.all([KallusAPI.adapter.browseFeed(meId(), L.place, S.feedCat), sbr('browse_people', { ...pargs(L.place), p_limit: 20 }).catch(() => [])]);
+    const [posts, ppl] = await Promise.all([KallusAPI.adapter.browseFeed(meId(), L.place, S.feedCat), sbr('browse_people', { ...pargs(L.place), p_limit: 20, p_miles: (window.__range ? window.__range.rng() : 60) }).catch(() => [])]);
     if (S.away && S.away.key === key) { S.away.posts = posts; S.away.people = people(ppl); } };
   { const lr = loadRoute; loadRoute = async () => { await lr(); if (!LIVE || !meId()) return; const r = S.route;
     try {
@@ -5773,9 +5773,9 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
     const val = (k, d) => esc(F[k] ?? d ?? '');
     return sheetHead(S.trip ? 'Edit your trip' : 'Plan a trip') + '<form data-form="trip-save" class="stack" novalidate>'
       + '<p class="sm muted" style="margin:0">Where are you headed for work? Anywhere works, like Queenstown, NZ.</p>'
-      + '<div class="field"><label for="tr-c">Town or city</label><input id="tr-c" name="city" class="input" list="place-list" data-place="tr" value="' + val('city', t.city) + '" placeholder="Start typing, like Queenstown" autocomplete="off" autocapitalize="words" maxlength="80" required></div>'
+      + '<div class="field"><label for="tr-c">Town or city</label><input id="tr-c" name="city" class="input" data-place="tr" value="' + val('city', t.city) + '" placeholder="Start typing, like Queenstown" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="done" maxlength="80" required></div>'
       + '<div class="g2"><div class="field"><label for="tr-r">State / region</label><input id="tr-r" name="region" class="input" value="' + val('region', t.region) + '" placeholder="Otago" maxlength="40"></div><div class="field"><label for="tr-k">Country</label><input id="tr-k" name="country" class="input" value="' + val('country', t.country) + '" placeholder="US" maxlength="56"></div></div>'
-      + '<datalist id="place-list"></datalist>'
+      + ''
       + '<div class="g2"><div class="field"><label for="tr-a">Arriving</label><input id="tr-a" name="arrive" type="date" class="input" value="' + val('arrive', t.arrive) + '" min="' + today() + '" required></div><div class="field"><label for="tr-l">Available until</label><input id="tr-l" name="leave" type="date" class="input" value="' + val('leave', t.leave) + '" min="' + today() + '" required></div></div>'
       + '<label class="check-row"><input type="checkbox" name="available" id="tr-av" ' + ((F.available ?? t.available) ? 'checked' : '') + '> Available for work while I’m there</label>'
       + '<div class="field"><label for="tr-n">Note (optional)</label><input id="tr-n" name="note" class="input" value="' + val('note', t.note) + '" maxlength="140" placeholder="Looking for framing work, 3 months"></div>'
@@ -5788,8 +5788,8 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
       + opt('loc-home', '🏠 Home', esc(placeTxt(home) || 'Your home town'), !L)
       + (tripLive() ? opt('loc-trip', '✈️ ' + esc(placeTxt(S.trip)), 'Your trip · people there can see you’re coming', L?.mode === 'trip') : '')
       + rec.map((p, i) => opt('loc-recent', '🧭 ' + esc(placeTxt(p)), 'Recent', L?.mode === 'city' && L.place.city === p.city && L.place.region === p.region, ' data-i="' + i + '"')).join('')
-      + '</div><form data-form="loc-browse" class="stack" style="margin-top:12px" novalidate><div class="field"><label for="lc-c">Browse another city</label><input id="lc-c" name="city" class="input" list="place-list" data-place="lc" placeholder="Town, like Boise or Auckland" autocomplete="off" autocapitalize="words" maxlength="80"></div>'
-      + '<div class="g2"><div class="field"><label for="lc-r">State / region</label><input id="lc-r" name="region" class="input" maxlength="40"></div><div class="field"><label for="lc-k">Country</label><input id="lc-k" name="country" class="input" maxlength="56" placeholder="US"></div></div><datalist id="place-list"></datalist>'
+      + '</div><form data-form="loc-browse" class="stack" style="margin-top:12px" novalidate><div class="field"><label for="lc-c">Browse another city</label><input id="lc-c" name="city" class="input" data-place="lc" placeholder="Town, like Boise or Auckland" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="go" maxlength="80"></div>'
+      + '<div class="g2"><div class="field"><label for="lc-r">State / region</label><input id="lc-r" name="region" class="input" maxlength="40"></div><div class="field"><label for="lc-k">Country</label><input id="lc-k" name="country" class="input" maxlength="56" placeholder="US"></div></div>'
       + '<p class="xs err" id="lc-err" role="alert" hidden></p><button class="btn gold block" type="submit">Show this city</button><p class="xs muted" style="margin:0">Browsing is private. It isn’t shown on your Passport and nobody sees which cities you look at.</p></form>'; };
   { const rs = renderSheet; renderSheet = (sh) => { const k = sh?.key; if (k === 'trip-edit') return tripForm(); if (k === 'loc-pick') return locSheet(); if (k === 'trip-end') return sheetHead('End your trip?') + '<div class="stack"><p class="sm" style="margin:0">The Visiting badge comes off your Passport and people there won’t see you’re coming.</p><button class="btn danger block" type="button" data-action="trip-end-do">End trip</button><button class="btn ghost block" type="button" data-action="close-sheet">Keep it</button></div>'; return rs(sh); }; }
 
@@ -5829,4 +5829,80 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
       '<div class="hp-m" aria-hidden="true"><div class="loc-bar away"><span class="loc-ic">✈️</span><span class="grow sm">Your trip: <b>Queenstown, NZ</b></span><span class="btn small gold">Back to Home</span></div><div class="trip-badge"><span class="trip-ic">✈️</span><span class="trip-t"><b>Visiting Queenstown, NZ · Jan 5 – Mar 20</b> <span class="pill ok tiny">Available for work</span></span></div></div>']); }
   document.addEventListener('input', (e) => { const f = e.target.closest?.('form[data-form="trip-save"], form[data-form="loc-browse"]'); const er = f && f.querySelector('#tr-err, #lc-err'); if (er) er.hidden = true; });
   window.__travel = { curLoc, locGet };   // test hook (read-only)
+}
+
+// v67: town picker + adjustable range.
+// Picker: the native <datalist> bubble (on iOS it floats over the next field and leaves the sheet open) is replaced by our own
+// tappable list right under the town field. Picking fills town, state/region and country and drops the keyboard; in "Browse another
+// city" it also applies that city and closes the sheet (as do Return/Go and a QuickType fill of a full "Town, ST"). Other town fields
+// (trip, profile, onboarding, jobs) fill and blur but never submit.
+// Range: 25 / 60 / 150 / 300 mi (shown as 40 / 100 / 250 / 500 km when the home country is metric), remembered per account in this
+// browser, applied to Nearby, the trip area, Browse a city, the visitors row and jobs around the chosen area. DB: migration 040.
+{
+  const RANGES = [25, 60, 150, 300], KM = { 25: 40, 60: 100, 150: 250, 300: 500 };
+  const METRIC = new Set(['NZ', 'AU', 'CA', 'GB', 'IE', 'ZA', 'IN', 'MX', 'JP', 'CN', 'KR', 'SG', 'MY', 'PH', 'ID', 'TH', 'VN', 'HK', 'TW', 'AE', 'SA', 'IL', 'TR', 'RU', 'BR', 'AR', 'CL', 'CO', 'PE', 'FJ', 'PG',
+    'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IS', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'NO', 'PL', 'PT', 'RO', 'RS', 'SK', 'SI', 'ES', 'SE', 'CH', 'UA']);
+  const metric = () => METRIC.has(String(S.me?.country || '').toUpperCase());
+  const rngKey = () => 'kallus.range.' + meId();
+  const rng = () => { try { const v = Number(localStorage.getItem(rngKey())); if (RANGES.includes(v)) return v; } catch {} return 60; };
+  const rngTxt = (mi) => (metric() ? KM[mi] + ' km' : mi + ' mi');
+  const rangeRow = () => (!LIVE || !meId() ? '' : '<div class="loc-range" role="group" aria-label="Distance"><span class="xs muted loc-range-l">Within</span>'
+    + RANGES.map((mi) => '<button type="button" class="loc-rng' + (mi === rng() ? ' on' : '') + '" data-action="loc-range" data-mi="' + mi + '" aria-pressed="' + (mi === rng()) + '">' + rngTxt(mi) + '</button>').join('') + '</div>');
+  window.__range = { rng, rngTxt };
+
+  // ---- range in data loads (listFeed reads CONFIG.nearbyMiles; route it through the chosen range) ----
+  try { Object.defineProperty(CONFIG, 'nearbyMiles', { configurable: true, enumerable: true, get() { return LIVE && meId() ? rng() : 60; }, set() {} }); } catch {}
+  SupabaseAdapter.prototype.browseFeed = async function (viewerId, place, category) { const rows = await this._q(this.sb.rpc('browse_feed', { p_city: place.city, p_region: place.region || '', p_country: place.country || '', p_lat: place.lat ?? null, p_lng: place.lng ?? null, p_category: category || 'all', p_limit: 50, p_miles: rng() })); const [liked, reported] = await this._myPostFlags(rows.map((r) => r.id), viewerId); const out = rows.map((r) => Row.post(r, liked, reported)); await this._likers(out); return out; };
+  // caches include the range, so changing it reloads
+  { const lr = loadRoute; loadRoute = async () => { if (S.away && S.away.rng !== rng()) S.away = null; if (S.visRng !== rng()) { S.visRng = rng(); S.visAt = 0; } const k = rng(); await lr(); if (S.away) S.away.rng = k; }; }
+  { const lj = loadJobs; loadJobs = async () => { await lj(); const L = window.__travel?.curLoc?.(); if (!L || isEmployer()) return; const f = S.jobF;
+    S.jobs = await KallusAPI.listJobs({ trade: f.trade, q: f.q, near: L.place, radius: Number(f.radius) || rng(), minPay: f.minPay }); }; }
+
+  // ---- range in the UI ----
+  const withRange = (h) => { if (!LIVE || !meId()) return h; const i = h.indexOf('<div class="loc-bar'); if (i < 0) return h;
+    const j = h.indexOf('</button></div>', i); if (j < 0) return h; const end = j + '</button></div>'.length; return h.slice(0, end) + rangeRow() + h.slice(end); };
+  const kmOf = (n) => Math.round(Number(n) * 1.609344 / 5) * 5;
+  for (const k of ['crew', 'jobs']) { const v = VIEWS[k]; VIEWS[k] = () => withRange(v()).replace(/ · within 60 mi/g, ' · within ' + rngTxt(rng()))
+    .replace(/(Within|Jobs within) (\d+) mi\b/g, (m, w, n) => w + ' ' + (metric() ? kmOf(n) + ' km' : n + ' mi')); }
+  { const rs = renderSheet; renderSheet = (sh) => { const h = rs(sh); if (sh?.key !== 'loc-pick') return h; const i = h.indexOf('<form data-form="loc-browse"'); return i < 0 ? h : h.slice(0, i) + rangeRow() + h.slice(i); }; }
+  Object.assign(ACTIONS, { 'loc-range': (d) => { const mi = Number(d.mi); if (!RANGES.includes(mi)) return; try { localStorage.setItem(rngKey(), String(mi)); } catch {}
+    S.away = null; S.visAt = 0; if (S.sheet?.key === 'loc-pick') sheetKey = undefined; refresh({ base: false }); } });
+
+  // ---- our own town suggestion list ----
+  const sugBox = (inp) => { const f = inp.closest('.field') || inp.parentElement; let b = f.parentElement.querySelector(':scope > .place-sug[data-for="' + inp.id + '"]');
+    if (!b) { b = document.createElement('div'); b.className = 'place-sug'; b.dataset.for = inp.id; b.setAttribute('role', 'listbox'); b.hidden = true; f.after(b); } return b; };
+  const hideSug = (inp) => { const b = inp && (inp.closest('.field') || inp.parentElement)?.parentElement?.querySelector(':scope > .place-sug[data-for="' + inp.id + '"]'); if (b) { b.hidden = true; b.innerHTML = ''; } };
+  const paintSug = (inp) => { if (!inp.isConnected || document.activeElement !== inp) return; const q = inp.value.trim(); const b = sugBox(inp);
+    const list = q.length < 1 || q.includes(',') ? [] : placeMatches(q, S.placeKnown, 6);
+    if (!list.length) { b.hidden = true; b.innerHTML = ''; return; }
+    b.innerHTML = list.map((m, i) => '<button type="button" class="place-sug-b" role="option" data-place-pick="' + esc(inp.id) + '" data-i="' + i + '"><span aria-hidden="true">📍</span> ' + esc(placeLabel(m)) + '</button>').join('');
+    b._list = list; b.hidden = false; };
+  let sugT = null;
+  const fill = (inp, m) => { const pre = inp.dataset.place; inp.value = m.city; const q = (id) => document.getElementById(pre + '-' + id);
+    const reg = q('r') || q('r2'), cty = q('k'); if (reg && m.region != null) reg.value = m.region; if (cty) cty.value = m.country && m.country !== 'US' ? m.country : ''; };
+  const applyBrowse = (inp) => { const f = inp.closest('form[data-form="loc-browse"]'); if (!f || !inp.closest('#sheet[open]')) return false; if (typeof f.requestSubmit === 'function') f.requestSubmit(); else f.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); return true; };
+  const commit = (inp, m) => { fill(inp, m); hideSug(inp); inp.blur(); if (inp.dataset.place === 'lc') applyBrowse(inp); };
+  const fullPlace = (inp) => { if (!inp.value.includes(',')) return null; const r = resolvePlace({ city: inp.value }, S.placeKnown); return r.error ? null : r; };
+  // tap on a suggestion (pointerdown keeps focus so the tap isn't swallowed by the blur)
+  // runs before the older bubble listener that splits "Boise, ID" into town + state
+  document.addEventListener('input', (e) => { const inp = e.target; if (inp.dataset?.place) inp.__fullPlace = fullPlace(inp); }, true);
+  document.addEventListener('pointerdown', (e) => { if (e.target.closest?.('[data-place-pick]')) e.preventDefault(); }, true);
+  document.addEventListener('mousedown', (e) => { if (e.target.closest?.('[data-place-pick]')) e.preventDefault(); }, true);
+  document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-place-pick]'); if (!b) return; e.preventDefault();
+    const inp = document.getElementById(b.dataset.placePick), m = b.parentElement._list?.[Number(b.dataset.i)]; if (inp && m) commit(inp, m); }, true);
+  document.addEventListener('input', (e) => { const inp = e.target; if (!inp.dataset?.place) return;
+    const fp = inp.__fullPlace || fullPlace(inp); inp.__fullPlace = null;
+    if (fp) { hideSug(inp); if (inp.dataset.place === 'lc' && (e.inputType === 'insertReplacementText' || e.inputType == null || /Paste|AutoFill/.test(e.inputType || ''))) { inp.blur(); setTimeout(() => applyBrowse(inp), 0); } return; }
+    paintSug(inp);
+    if (LIVE && inp.value.trim().length >= 2) { clearTimeout(sugT); sugT = setTimeout(async () => { try { const rows = await KallusAPI.suggestPlaces(inp.value.split(',')[0].trim()); S.placeKnown = [...rows, ...S.placeKnown].slice(0, 80); paintSug(inp); } catch {} }, 220); }
+  });
+  document.addEventListener('focusin', (e) => { if (e.target.dataset?.place && e.target.value.trim()) paintSug(e.target); });
+  document.addEventListener('focusout', (e) => { const inp = e.target; if (!inp.dataset?.place) return; setTimeout(() => { if (document.activeElement !== inp && !document.activeElement?.closest?.('.place-sug')) hideSug(inp); }, 150);
+    if (inp.dataset.place === 'lc' && fullPlace(inp) && inp.closest('#sheet[open]')) setTimeout(() => { if (inp.isConnected && inp.closest('#sheet[open]')) applyBrowse(inp); }, 0); });
+  // Return / Go: in Browse take the top suggestion when needed, then apply; elsewhere fill from the top exact/first suggestion and blur
+  document.addEventListener('keydown', (e) => { const inp = e.target; if (e.key !== 'Enter' || !inp.dataset?.place) return;
+    const b = (inp.closest('.field') || inp.parentElement).parentElement.querySelector(':scope > .place-sug[data-for="' + inp.id + '"]');
+    const pick = () => { if (b && !b.hidden && b._list?.length && !inp.value.includes(',')) { const t = inp.value.trim().toLowerCase(); fill(inp, b._list.find((x) => x.city.toLowerCase() === t) || b._list[0]); } };
+    if (inp.dataset.place !== 'lc') { pick(); hideSug(inp); inp.blur(); return; }
+    e.preventDefault(); pick(); hideSug(inp); inp.blur(); applyBrowse(inp); }, true);
 }
