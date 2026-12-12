@@ -5907,3 +5907,25 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
     if (inp.dataset.place !== 'lc') { pick(); hideSug(inp); inp.blur(); return; }
     e.preventDefault(); pick(); hideSug(inp); inp.blur(); applyBrowse(inp); }, true);
 }
+
+// v69: How Kallus works, review pass. One sensible order (post, Passport, show it off, get confirmed, invite, travel), plain wording,
+// no duplicates, and the two things that were missing: Invite (join with one tap) and Browse a city with its range choices.
+{
+  const by = Object.fromEntries(HP_WALK.map((x) => [x[0], x]));
+  const set = (k, h, p) => { const e = by[k]; if (!e) return; if (h) e[1] = h; if (p) e[2] = p; };
+  set('Proof', null, 'Snap a photo of a job and post it. Other tradespeople cheer it on and talk with you. Think Instagram, built for the trades.');
+  set('Multi-photo', null, 'Add up to 10 photos to one post. People swipe through them, and the first photo is the cover.');
+  set('AI help', 'AI writes your caption.', 'Add a job photo and AI drafts the caption. Edit it or keep it.');
+  set('Highlights', 'Pin your best work.', 'Open one of your posts, tap ⋯ and choose <b>Highlight on Passport</b>. Pin up to 6 at the top of your Passport, move them around, or sort them into groups like “Kitchens”.');
+  set('Tools', null, 'On your Passport tap <b>Add a tool</b> and take a photo. AI fills in the brand, model and type, and you can fix it before you save. Show or hide each tool, or turn the section off.');
+  set('Stickers', null, 'On your Passport tap <b>Print QR stickers</b>, pick hard hat, toolbox or truck window, then print or save the picture. Anyone who scans it lands on your Passport, and if they sign up it counts as your invite.');
+  set('Travel Mode', 'Your reputation travels with you.', 'Going somewhere for work, even another country? On your Passport tap <b>Plan a trip</b>, pick the town and your dates and switch on <b>Available for work</b>. Your Passport says “Visiting Queenstown”, and locals and companies there see you’re coming and can message you. You can hide the exact dates.');
+  const inv = ['Invite', 'Bring your crew.', 'Tap <b>Invite with a link or QR</b> on the People page and send your link. When someone signs up from it, they see your name and join your crew with one tap. You get a note when they join.',
+    '<div class="hp-m" aria-hidden="true">' + hpWho() + '<p class="sm" style="margin:0">Join Marcus’s crew to see his work on Proof and message each other.</p><span class="btn gold block">Join Marcus’s crew</span></div>'];
+  const br = ['Browse a city', 'Look around any town.', 'Tap <b>Browse a city</b> on Proof or Jobs and type a town to see its posts, people and jobs. No trip needed, and only you can see that you looked. Choose how far to look: <b>25, 60, 150 or 300 miles</b> (kilometers in metric countries). Tap <b>Back to Home</b> to come back.',
+    '<div class="hp-m" aria-hidden="true"><div class="loc-bar away"><span class="loc-ic">🧭</span><span class="grow sm">Browsing <b>Queenstown, NZ</b><span class="xs muted"> · only you see this</span></span><span class="btn small gold">Back to Home</span></div><div class="row wrap" style="gap:8px"><span class="loc-rng">25 mi</span><span class="loc-rng on">60 mi</span><span class="loc-rng">150 mi</span><span class="loc-rng">300 mi</span></div></div>'];
+  by.Invite = inv; by['Browse a city'] = br;
+  const order = ['Proof', 'Multi-photo', 'AI help', 'Passport', 'Highlights', 'Tools', 'Worked with', 'Tradesperson', 'Invite', 'Stickers', 'Travel Mode', 'Browse a city'];
+  HP_WALK.splice(0, HP_WALK.length, ...order.map((k) => by[k]).filter(Boolean));
+}
+
