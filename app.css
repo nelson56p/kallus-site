@@ -1226,3 +1226,7 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .loc-rng{min-height:34px;padding:5px 12px;border-radius:999px;border:1px solid var(--line, #e0d5bd);background:#fffdf7;color:inherit;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .loc-rng.on{background:#b8902f;border-color:#b8902f;color:#fff}
 #sheet .loc-range{margin:10px 0 2px}
+
+/* v68: the one-liner */
+.au-line{text-wrap:balance;margin:-4px 8px 16px;text-align:center;font-family:var(--serif);font-style:italic;font-size:15.5px;line-height:1.35;color:var(--ink)}
+.hp-one{text-wrap:balance;margin:10px 0 0;font-family:var(--serif);font-style:italic;font-size:16px;line-height:1.35;color:var(--ink)}
