@@ -2926,7 +2926,7 @@ function renderSheet(sh) {
       <div class="nyl">${list.length ? list.map((x) => `<div class="prow-item">${av(x.user, 'sm')}<div class="grow" style="min-width:0"><div class="sm">${nameB(x.user)}</div><div class="xs muted ell">${esc([TRADES[x.user.trade] || x.user.title, nmPlace(x.user)].filter(Boolean).join(' · '))}</div><div class="xs sres-why">${esc(nmWhy(x))}</div></div>${connectBtn(x.user, 'xs')}</div>`).join('') : '<div class="empty">You’re connected with everyone here. Nice start.</div>'}</div>
       <button class="btn gold block" type="button" data-action="close-sheet" style="margin-top:12px">${list.length ? 'Done' : 'Go to Proof'}</button>`;
   }
-  if (k === 'conn-menu') return `${sheetHead(sh.name || 'Connection')}<div>
+  if (k === 'conn-menu') return `${sheetHead(esc(sh.name || 'Connection'))}<div>
       <a class="opt" href="#/u/${esc(sh.id)}" data-action="close-sheet-nav">${icon('i-user')} View profile</a>
       <button class="opt bad" type="button" data-action="conn-remove" data-id="${esc(sh.id)}" data-name="${esc(sh.name || '')}">${icon('i-x')} Remove connection</button>
       <p class="xs muted" style="margin:8px 4px 0">They won’t be told. You’ll both stop following each other.</p></div>`;
@@ -2969,7 +2969,7 @@ function renderSheet(sh) {
   }
   if (k === 'user-menu') {
     const st = connState(sh.id);
-    return `${sheetHead(sh.name || 'Options')}<div>
+    return `${sheetHead(esc(sh.name || 'Options'))}<div>
       <button class="opt" type="button" data-action="copy" data-text="${esc(S.user?.id === sh.id && S.user.handle ? `${CONFIG.publicBase}/@${S.user.handle}` : `${CONFIG.publicBase}/u/${sh.id}`)}">${icon('i-link')} Copy profile link</button>
       ${st === 'connected' ? `<button class="opt" type="button" data-action="conn-remove" data-id="${esc(sh.id)}" data-name="${esc(sh.name || '')}">${icon('i-x')} Remove connection</button>` : ''}
       ${st === 'outgoing' ? `<button class="opt" type="button" data-action="conn-cancel" data-id="${esc(sh.id)}" data-name="${esc(sh.name || '')}">${icon('i-x')} Cancel request</button>` : ''}
@@ -2977,13 +2977,13 @@ function renderSheet(sh) {
       <button class="opt bad" type="button" data-action="block-user" data-id="${esc(sh.id)}" data-name="${esc(sh.name || '')}">${icon('i-shield')} Block ${esc(sh.name || '')}</button>
       <p class="xs muted" style="margin:8px 4px 0">Blocking removes your connection. They can’t connect with you or comment on your posts, and you won’t see each other’s posts. They aren’t told.</p></div>`;
   }
-  if (k === 'report-user') return `${sheetHead(`Report ${sh.name || 'profile'}`)}<form data-form="report-user" data-id="${esc(sh.id)}" class="stack">
+  if (k === 'report-user') return `${sheetHead(`Report ${esc(sh.name || 'profile')}`)}<form data-form="report-user" data-id="${esc(sh.id)}" class="stack">
       <p class="sm muted" style="margin:0">Reports are private. A moderator reviews every report.</p>
       <fieldset style="border:0;padding:0;margin:0"><legend class="sr-only">Reason</legend>${Object.entries(REPORT_REASONS).map(([v, l], i) => `<label class="check-row"><input type="radio" name="reason" value="${v}" ${i === 0 ? 'checked' : ''}> ${esc(l)}</label>`).join('')}</fieldset>
       <div class="field"><label for="ru-n">Anything else? (optional)</label><textarea id="ru-n" name="note" class="input" maxlength="500"></textarea></div>
       <label class="check-row"><input type="checkbox" name="block" checked> Also block ${esc(sh.name || 'them')}</label>
       <button class="btn danger block" type="submit">Submit report</button></form>`;
-  if (k === 'block-confirm') return `${sheetHead(`Block ${sh.name || 'this person'}?`)}<div class="stack">
+  if (k === 'block-confirm') return `${sheetHead(`Block ${esc(sh.name || 'this person')}?`)}<div class="stack">
       <p class="sm" style="margin:0">They won’t be able to connect with you or comment on your posts, and you won’t see each other’s posts or comments. Any connection between you is removed. They aren’t told.</p>
       <button class="btn danger block" type="button" data-action="block-do" data-id="${esc(sh.id)}" data-name="${esc(sh.name || '')}">Block</button>
       <button class="btn ghost block" type="button" data-action="close-sheet">Cancel</button></div>`;
