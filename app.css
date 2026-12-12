@@ -954,3 +954,5 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .hp-ai{display:flex;gap:10px;align-items:flex-start}.hp-ai .hp-ph{width:84px;height:84px;flex:none}.hp-capbox{margin-top:8px;padding:8px 10px;background:var(--card);border:1px solid var(--line);border-radius:10px;color:var(--ink)}
 .hp-end{margin:22px 0 4px;padding:6px 4px;text-align:center}.hp-end p{margin:0;font-family:var(--serif);font-size:22px;line-height:1.35;color:var(--ink)}.hp-end p.g{color:var(--gold-t);font-weight:700}
 .hp-cta{padding:16px}
+.dm-att-busy{display:flex;align-items:center;gap:8px;margin:0 0 8px 46px}
+.dm-att-busy .spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line2);border-top-color:var(--ink);animation:spin .8s linear infinite;flex:none}

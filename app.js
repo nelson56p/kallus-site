@@ -349,9 +349,13 @@ function dataUrlToBlob(dataUrl) {
 /** Downscale an uploaded photo to ≤1080px JPEG data URL (keeps the mock DB small; Supabase path uploads the file to Storage instead). */
 function readPhoto(file, max = 1080) {
   return new Promise((res, rej) => {
-    const img = new Image(); const url = URL.createObjectURL(file);
-    img.onload = () => { const s = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.78)); };
-    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Could not read that image')); };
+    let done = false, url = ''; const fin = (fn, v) => { if (done) return; done = true; clearTimeout(tm); if (url) URL.revokeObjectURL(url); fn(v); };
+    const tm = setTimeout(() => fin(rej, new Error('That photo took too long to load. Try again or pick a different one.')), 30000);
+    const heic = /hei[cf]/i.test((file.type || '') + ' ' + (file.name || ''));
+    const bad = () => fin(rej, new Error(heic ? 'That photo format (HEIC) can’t be opened here. Pick a JPEG or PNG, or take a new photo.' : 'Could not read that image. Try a different photo.'));
+    const img = new Image(); url = URL.createObjectURL(file);
+    img.onload = () => { try { const s = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * s)); c.height = Math.max(1, Math.round(img.height * s)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); const out = c.toDataURL('image/jpeg', 0.78); if (!out.startsWith('data:image/jpeg')) return bad(); fin(res, out); } catch { bad(); } };
+    img.onerror = bad;
     img.src = url;
   });
 }
@@ -1884,7 +1888,7 @@ function viewCrewThread() {
   const foot = t.chatMuted ? '<div class="dm-note sm muted">The crew owner muted you in this chat. You can still read it.</div>'
     : `${S.dm.warned ? '<div class="dm-warn xs">Heads up: this message has wording that may break Kallus community rules. Tap send again to send it anyway.</div>' : ''}
     <form data-form="dm-send" class="dm-composer" id="dm-composer">
-      ${S.dm.photo ? `<div class="dm-att"><img src="${safeImg(S.dm.photo)}" alt="Photo to send"><button class="dm-att-x" type="button" data-action="dm-clear-photo" aria-label="Remove photo">${icon('i-x')}</button></div>` : ''}
+      ${dmAttach()}
       <div class="dm-bar"><label class="iconbtn dm-cam" aria-label="Add a photo">${icon('i-camera')}<input type="file" accept="image/*" class="sr-only" data-action="dm-pick-photo"></label>
       <label for="dm-in" class="sr-only">Message</label><textarea id="dm-in" name="body" rows="1" maxlength="2000" placeholder="Message ${esc(c.name || 'the crew')}" autocomplete="off" enterkeyhint="send">${esc(S.dm.draft)}</textarea>
       <button class="iconbtn send dm-send" type="submit" aria-label="Send">${icon('i-send')}</button></div></form>`;
@@ -1909,7 +1913,7 @@ function viewThread() {
   else if (t.otherStatus === 'declined') foot = `<div class="dm-note sm muted">${first} isn’t accepting messages from you.</div>`;
   else foot = `${S.dm.warned ? '<div class="dm-warn xs">Heads up: this message has wording that may break Kallus community rules. Tap send again to send it anyway.</div>' : ''}
     <form data-form="dm-send" class="dm-composer" id="dm-composer">
-      ${S.dm.photo ? `<div class="dm-att"><img src="${safeImg(S.dm.photo)}" alt="Photo to send"><button class="dm-att-x" type="button" data-action="dm-clear-photo" aria-label="Remove photo">${icon('i-x')}</button></div>` : ''}
+      ${dmAttach()}
       <div class="dm-bar"><label class="iconbtn dm-cam" aria-label="Add a photo">${icon('i-camera')}<input type="file" accept="image/*" class="sr-only" data-action="dm-pick-photo"></label>
       <label for="dm-in" class="sr-only">Message</label><textarea id="dm-in" name="body" rows="1" maxlength="2000" placeholder="${t.otherStatus === 'request' ? 'Add to your request…' : 'Message'}" autocomplete="off" enterkeyhint="send">${esc(S.dm.draft)}</textarea>
       <button class="iconbtn send dm-send" type="submit" aria-label="Send">${icon('i-send')}</button></div></form>`;
@@ -3138,6 +3142,12 @@ function render() {
     else if (dlg.open) dlg.close();
   }
 }
+/** Composer attachment area: photo preview, a visible "Adding photo…" while it loads, and a lasting inline error (a 3-second toast is easy to miss). */
+function dmAttach() {
+  return (S.dm.busy ? '<div class="dm-att-busy sm muted" role="status"><span class="spin" aria-hidden="true"></span> Adding photo… wait a second before sending</div>' : '')
+    + (S.dm.err ? `<div class="dm-warn xs" role="alert">${esc(S.dm.err)}</div>` : '')
+    + (S.dm.photo ? `<div class="dm-att"><img src="${safeImg(S.dm.photo)}" alt="Photo to send"><button class="dm-att-x" type="button" data-action="dm-clear-photo" aria-label="Remove photo">${icon('i-x')}</button></div>` : '');
+}
 function toast(msg, err = false) {
   const w = document.getElementById('toasts'), t = document.createElement('div');
   t.className = `toast${err ? ' err' : ''}`; t.textContent = msg; w.appendChild(t); setTimeout(() => t.remove(), 3200);
@@ -3459,7 +3469,7 @@ async function route() {
   if (r === 'passport' && isEmployer()) r = 'company';
   if (r === 'compose' && S.route !== 'crews') S.compose.crewId = null;
   S.route = r; S.params = parts.slice(1); trackHit(r);
-  if (r === 'messages' && S.dmThread?.id !== parts[1]) { const pre = S.dmPrefill?.convId === parts[1] ? S.dmPrefill.text : ''; if (pre) S.dmPrefill = null; S.dmThread = null; S.dmGone = null; S.dm = { ...S.dm, draft: pre, photo: null, warned: null, typingUntil: 0 }; }
+  if (r === 'messages' && S.dmThread?.id !== parts[1]) { const pre = S.dmPrefill?.convId === parts[1] ? S.dmPrefill.text : ''; if (pre) S.dmPrefill = null; S.dmThread = null; S.dmGone = null; S.dm = { ...S.dm, draft: pre, photo: null, warned: null, typingUntil: 0, busy: false, err: null, pick: (S.dm.pick || 0) + 1 }; }
   if (r === 'post') { S.post = null; S.comments = null; S.replyTo = null; } if (r === 'u') S.userConn = null; if (r === 'place') S.place = null; if (r === 'u') { S.user = null; S.userPosts = null; S.userWork = null; S.userCreds = null; S.userConns = null; S.userVis = null; } if (r === 'confirm') { S.confirm = null; S.confirmDispute = false; } if (r === 'share') S.shared = null; if (r === 'job') S.jobDetail = null; if (r === 'crews' && ![S.crewPage?.id, S.crewPage?.slug].includes(parts[1])) { S.crewPage = null; S.crewPosts = null; } if (r === 'crews') S.crewDraft = null;
   if (S.sheet) S.sheet = null;
   render(); window.scrollTo(0, 0);
@@ -3678,7 +3688,15 @@ document.addEventListener('click', (e) => {
 document.getElementById('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); }); // backdrop tap
 document.getElementById('sheet').addEventListener('cancel', (e) => { e.preventDefault(); closeSheet(); });
 document.addEventListener('change', async (e) => {
-  if (e.target.dataset?.action === 'dm-pick-photo' && e.target.files?.[0]) { const src = await run(() => readPhoto(e.target.files[0], 1280)); e.target.value = ''; if (src) { S.dm.photo = src; S.dm.scrollBottom = true; render(); } return; }
+  if (e.target.dataset?.action === 'dm-pick-photo' && e.target.files?.[0]) {
+    const file = e.target.files[0], tok = (S.dm.pick = (S.dm.pick || 0) + 1); S.dm.busy = true; S.dm.err = null; render();
+    let src = null, msg = '';
+    try { src = await readPhoto(file, 1280); } catch (err) { msg = err.message || 'Could not read that image'; }
+    try { e.target.value = ''; } catch {}
+    if (S.dm.pick !== tok) return; // moved to another chat meanwhile
+    S.dm.busy = false; if (src) { S.dm.photo = src; S.dm.scrollBottom = true; } else { S.dm.err = msg; toast(msg, true); }
+    render(); return;
+  }
   if (e.target.dataset?.place) { splitPlaceInput(e.target); return; }
   const el = e.target, a = el.dataset?.action; if (!a) return;
   if (a === 'pick-photo' && el.files[0] && isClipFile(el.files[0])) { const f = el.files[0]; el.value = ''; pickClip(f); }
@@ -3753,12 +3771,12 @@ document.addEventListener('keydown', (e) => {
 });
 const FORMS = {
   'dm-send': async () => {
-    const t = S.dmThread; if (!t) return; const body = S.dm.draft.trim(), photo = S.dm.photo; if (!body && !photo) return;
+    const t = S.dmThread; if (!t) return; if (S.dm.busy) { toast('Your photo is still loading. Send once it shows up here.', true); return; } const body = S.dm.draft.trim(), photo = S.dm.photo; if (!body && !photo) return;
     if (body && crewTextBlocked(body) && S.dm.warned !== body) { S.dm.warned = body; render(); return; }
     const tmp = { id: `tmp_${Date.now()}`, senderId: meId(), body: body || null, photo: photo ? { type: 'upload', src: photo, alt: 'Photo' } : null, createdAt: new Date().toISOString(), pending: true };
-    t.messages = [...(t.messages || []), tmp]; S.dm = { ...S.dm, draft: '', photo: null, warned: null, scrollBottom: true }; render(); document.getElementById('dm-in')?.focus();
+    t.messages = [...(t.messages || []), tmp]; S.dm = { ...S.dm, draft: '', photo: null, warned: null, err: null, scrollBottom: true }; render(); document.getElementById('dm-in')?.focus();
     const ok = await run(() => KallusAPI.dmSend(meId(), t.id, { body, photo }));
-    if (!ok) { if (S.dmThread === t) { t.messages = t.messages.filter((m) => m !== tmp); if (!S.dm.draft) S.dm.draft = body; if (!S.dm.photo) S.dm.photo = photo; render(); } return; }
+    if (!ok) { if (S.dmThread === t) { t.messages = t.messages.filter((m) => m !== tmp); if (!S.dm.draft) S.dm.draft = body; if (!S.dm.photo) S.dm.photo = photo; S.dm.err = photo ? 'Not sent. Your photo and message are still here. Tap send to try again.' : 'Not sent. Your message is still here. Tap send to try again.'; render(); } return; }
     await refreshThread({ markRead: false });
   },
   'set-password': async (fd) => { const a = String(fd.get('password') || ''), b = String(fd.get('password2') || ''); if (a.length < 8) return toast('Use at least 8 characters.', true); if (a !== b) return toast('The two passwords don’t match.', true); const r = await run(() => KallusAPI.setPassword(a), 'Password updated'); if (r !== undefined) { localStorage.removeItem('kallus-set-pw'); setState((s) => { s.sheet = null; }); } },
