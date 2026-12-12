@@ -5047,3 +5047,28 @@ Object.assign(ACTIONS, {
   return h;
 }; VIEWS.auth = viewAuth; }
 { const vh = viewHelp; viewHelp = () => vh() + '<section class="card section hp-s hp-legal"><h3>Rules, privacy and support</h3><p class="sm muted hp-p">Kallus has zero tolerance for objectionable content and abusive people. Report anything that breaks the rules from its ⋯ menu and we’ll act on it within 24 hours.</p>' + legalLinks('legal-links') + '</section>'; VIEWS.help = viewHelp; }
+
+// v60: "Kallus is on the App Store" notice. Only in the iPhone/iPad home-screen web app (standalone), where Apple's Smart App Banner never shows.
+// Never inside the native Capacitor app, never in a normal Safari tab (the Smart App Banner covers that), never on desktop/Android.
+{
+  const ASN_KEY = 'kallus.appstore-notice.v1';
+  const ASN_URL = 'https://apps.apple.com/us/app/kallus/id6762303525';
+  const asnNative = () => { try { const C = window.Capacitor; return !!(C && ((typeof C.isNativePlatform === 'function' && C.isNativePlatform()) || (typeof C.getPlatform === 'function' && C.getPlatform() !== 'web') || C.isNative === true)); } catch { return true; } };
+  const asnIos = () => { const ua = navigator.userAgent || ''; return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); };
+  const asnStandalone = () => { try { return navigator.standalone === true || !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches); } catch { return false; } };
+  const asnDismissed = () => { try { return localStorage.getItem(ASN_KEY) === '1'; } catch { return false; } };
+  function asnShouldShow() { return asnIos() && asnStandalone() && !asnNative() && !asnDismissed(); }
+  function asnShow() {
+    if (document.getElementById('asn') || !asnShouldShow()) return;
+    const el = document.createElement('aside');
+    el.id = 'asn'; el.className = 'asn'; el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Kallus is on the App Store');
+    el.innerHTML = '<img class="asn-ic" src="/apple-touch-icon.png" alt="" width="36" height="36">'
+      + '<div class="asn-t"><b>Kallus is now on the App&nbsp;Store</b></div>'
+      + '<a class="asn-get" href="' + ASN_URL + '" target="_blank" rel="noopener noreferrer" aria-label="Get the Kallus app on the App Store">Get the app</a>'
+      + '<button class="asn-x" type="button" aria-label="Dismiss App Store notice"><svg aria-hidden="true"><use href="#i-x"/></svg></button>';
+    el.querySelector('.asn-x').addEventListener('click', () => { try { localStorage.setItem(ASN_KEY, '1'); } catch {} el.remove(); });
+    const top = document.getElementById('top');
+    if (top) top.insertAdjacentElement('afterend', el); else document.body.prepend(el);
+  }
+  try { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', asnShow); else asnShow(); } catch {}
+}
