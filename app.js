@@ -4764,3 +4764,175 @@ function viewHelp() {
   return `<div class="hp">${bar}${lead}${walk}${end}${cta}${steps}${a2}${rp}</div>`;
 }
 Object.assign(ACTIONS, { 'go-help': () => { S.sheet = null; go('#/help'); }, 'help-join': () => { S.authTab = 'signup'; S.authMsg = null; go('#/auth'); }, 'help-signin': () => { S.authTab = 'signin'; S.authMsg = null; go('#/auth'); } });
+
+
+// ---- App Store safety (appstore-safety): moderation queue, comment/crew reports, blocked list, suspension notice,
+// in-app account deletion, legal links, text filter v2 (mirrors public.kallus_text_level, migration 028). -----------------
+const LEGAL = { privacy: '/privacy', terms: '/terms', support: '/support', email: 'support@kallus.app' };
+const legalLinks = (cls = 'legal-links') => '<nav class="' + cls + '" aria-label="Legal"><a href="' + LEGAL.terms + '">Terms</a><span aria-hidden="true">·</span><a href="' + LEGAL.privacy + '">Privacy</a><span aria-hidden="true">·</span><a href="' + LEGAL.support + '">Support</a></nav>';
+/** 0 clean, 1 profanity (blocked at save, flagged in chat), 2 slurs/hate (blocked everywhere). Same rules as the database. */
+function textLevel(t) {
+  if (!t || !String(t).trim()) return 0;
+  const parts = String(t).toLowerCase().split(/[\s,;:?()"/\\[\]{}<>]+/); const toks = []; let run = '';
+  const LEET = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', $: 's', '!': 'i', '|': 'l', '*': 'u' };
+  for (let tok of parts) {
+    tok = tok.replace(/[.!?]+$/, '');
+    if (/[a-z]/.test(tok)) tok = tok.replace(/[0134578@$!|*]/g, (c) => LEET[c]);
+    tok = tok.replace(/[^a-z]/g, ''); if (!tok) continue;
+    if (tok.length === 1) { run += tok; continue; }
+    if (run.length >= 3) toks.push(run); run = ''; toks.push(tok);
+  }
+  if (run.length >= 3) toks.push(run);
+  const joined = toks.join('');
+  if (joined.includes('heilhitler') || joined.includes('siegheil')) return 2;
+  const sevSub = ['nigger', 'nigga', 'faggot', 'fagot', 'wetback'], sevWord = /^(kikes?|chinks?|spics?|gooks?|kkk|nazis?|hitler)$/;
+  const profSub = ['fuck', 'motherf', 'cocksuck', 'asshole', 'dickhead', 'jizz', 'bitch', 'whore', 'porn', 'cunt'], profCol = ['fuck', 'motherf', 'cocksuck', 'dickhead', 'bitch', 'whore', 'porn', 'cunt'];
+  const profWord = /^((bull|horse|dip|ape)?shits?|shitty|shithead|shitheads|sluts?|pussy|pussies|twats?|wank|wanker|wankers|nsfw|xxx|sex|anal|ass|tits|fags?|homos?|dykes?|fck|fuk|fukin|retards?|retarded|rape|raped|rapist)$/;
+  let lvl = 0;
+  for (const tok of toks) {
+    if (sevWord.test(tok) || sevSub.some((s) => tok.includes(s))) return 2;
+    if (!lvl && (profWord.test(tok) || profSub.some((s) => tok.includes(s)) || profCol.some((s) => tok.replace(/(.)\1+/g, '$1').includes(s)))) lvl = 1;
+  }
+  return lvl;
+}
+crewTextBlocked = (t) => textLevel(t) >= 1;   // comments, crews, usernames, chat warnings: same rules as the server now
+const BAD_WORDING = 'That wording isn’t allowed on Kallus. Try something else.';
+{ const cp = FORMS['create-post']; FORMS['create-post'] = async (fd, form) => { if (textLevel(fd.get('body')) || textLevel(String(fd.get('tags') || '')) || textLevel(String(fd.get('ppDesc') || ''))) { toast(BAD_WORDING, true); return; } return cp(fd, form); }; }
+
+const sbx = () => KallusAPI.adapter?.sb;
+async function sbCall(fn) { const { data, error } = await fn(sbx()); if (error) throw new Error(error.code === '23505' ? 'You already reported this' : error.message); return data; }
+async function accountFn(body) {
+  const tok = (await KallusAPI.getSession())?.access_token; if (!tok) throw new Error('Sign in first');
+  const r = await fetch(CONFIG.supabaseUrl + '/functions/v1/kallus-account', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json', apikey: CONFIG.supabaseAnonKey }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'Something went wrong'); e.admin = !!j.admin; throw e; } return j;
+}
+
+// member status (suspension) + admin badge, loaded once per session
+async function loadModStatus() {
+  if (!LIVE || !meId() || S.modLoading) return; S.modLoading = true;
+  try {
+    S.modStatus = await sbCall((sb) => sb.rpc('my_moderation_status')).catch(() => null);
+    if (S.isAdmin) S.admOpen = await sbCall((sb) => sb.rpc('admin_open_reports')).catch(() => null);
+  } finally { S.modLoaded = meId(); S.modLoading = false; render(); }
+}
+const ensureMod = () => { if (LIVE && meId() && S.modLoaded !== meId() && !S.modLoading) setTimeout(loadModStatus, 0); };
+const suspendedBanner = () => (S.modStatus?.suspended ? '<section class="card section susp-banner" role="alert"><b>Your account is suspended</b><p class="sm" style="margin:4px 0 0">You can still look around, but you can’t post, comment or message right now. Questions? Email <a href="mailto:' + LEGAL.email + '">' + LEGAL.email + '</a>.</p></section>' : '');
+
+// Admin: reports queue ----------------------------------------------------------------------------------------------------
+const REP_KIND = { post: 'Post', user: 'Person', comment: 'Comment', crew: 'Crew' };
+async function loadReports() {
+  if (!LIVE || !S.isAdmin) return;
+  try { const d = await sbCall((sb) => sb.rpc('admin_reports', { p_status: S.admRepTab || 'open', p_limit: 100 })); S.admRep = d; S.admOpen = d.open; }
+  catch (e) { S.admRep = { error: e.message }; }
+}
+{ const la = loadAdmin; loadAdmin = async () => { await Promise.all([la(), loadReports()]); }; }
+const repWho = (u) => (u ? avBox(u.name, u.color, pubUrl(u.avatar), 'sm') + '<span class="grow" style="min-width:0"><b class="sm">' + esc(u.name || 'Member') + '</b>' + (u.handle ? ' <span class="xs muted">@' + esc(u.handle) + '</span>' : '') + (u.suspended ? ' <span class="pill bad tiny">Suspended</span>' : '') + '</span>' : '<span class="xs muted">Deleted account</span>');
+function repCard(r) {
+  const t = r.target || {}, a = t.author || null, open = r.status === 'open';
+  const btn = (act, label, extra = '', cls = 'ghost') => '<button class="btn small ' + cls + '" type="button" data-action="' + act + '" data-kind="' + r.kind + '" data-id="' + esc(r.id) + '" data-target="' + esc(t.id || '') + '"' + extra + '>' + label + '</button>';
+  let preview = '';
+  if (r.kind === 'post') preview = (t.photo ? '<img class="rep-img" src="' + esc(pubUrl(t.photo)) + '" alt="Reported photo" loading="lazy">' : t.video ? '<div class="rep-img rep-vid xs muted">Video clip</div>' : '') + '<div class="sm rep-body">' + (t.body ? esc(t.body) : '<span class="muted">No caption</span>') + '</div>' + (t.hidden ? '<span class="pill tiny">Hidden</span>' : '');
+  else if (r.kind === 'comment') preview = '<div class="sm rep-body">“' + esc(t.body || '') + '”</div>';
+  else if (r.kind === 'crew') preview = '<div class="sm rep-body"><b>' + esc(t.title || '') + '</b>' + (t.body ? ' · ' + esc(t.body) : '') + '</div>';
+  else preview = '<div class="sm rep-body">' + esc([t.title, t.body].filter(Boolean).join(' · ') || 'Profile') + '</div>';
+  const acts = [];
+  if (r.kind === 'post') { acts.push(btn('adm-post-hide', t.hidden ? 'Restore' : 'Hide', ' data-hidden="' + (t.hidden ? '0' : '1') + '"')); acts.push(btn('adm-post-remove', 'Remove post', '', 'danger')); }
+  if (r.kind === 'comment') acts.push(btn('adm-comment-remove', 'Remove comment', '', 'danger'));
+  if (r.kind === 'crew' && !t.system) acts.push(btn('adm-crew-remove', 'Remove crew', '', 'danger'));
+  if (a && !a.admin) acts.push('<button class="btn small ' + (a.suspended ? 'ghost' : 'danger') + '" type="button" data-action="adm-suspend" data-user="' + esc(a.id) + '" data-name="' + esc(a.name || '') + '" data-on="' + (a.suspended ? '0' : '1') + '">' + (a.suspended ? 'Unsuspend' : 'Suspend ' + esc((a.name || 'member').split(' ')[0])) + '</button>');
+  if (open) acts.push(btn('adm-dismiss', 'Dismiss', ' data-status="dismissed"'));
+  else acts.push(btn('adm-dismiss', 'Reopen', ' data-status="open"'));
+  return '<article class="card rep-card' + (open ? ' open' : '') + '" data-rep="' + esc(r.id) + '"><div class="row between rep-top"><span class="pill ' + (open ? 'bad' : '') + ' tiny">' + REP_KIND[r.kind] + '</span><span class="xs muted">' + esc(REPORT_REASONS[r.reason] || r.reason) + ' · ' + ago(r.created_at) + (r.reports_on_target > 1 ? ' · ' + r.reports_on_target + ' reports' : '') + '</span></div>'
+    + '<div class="row rep-who" style="gap:8px">' + repWho(a) + '</div>' + preview
+    + (r.note ? '<p class="xs rep-note">Reporter’s note: ' + esc(r.note) + '</p>' : '')
+    + '<div class="xs muted rep-by">Reported by ' + esc(r.reporter?.name || 'a member') + (open ? '' : ' · ' + (r.status === 'actioned' ? 'Action taken' : 'Dismissed')) + '</div>'
+    + '<div class="row wrap rep-acts">' + acts.join('') + '</div></article>';
+}
+function reportsSection() {
+  const d = S.admRep, tab = S.admRepTab || 'open', n = Number(S.admOpen || 0);
+  const seg = '<div class="seg adm-seg" role="group" aria-label="Report status">' + [['open', 'Open'], ['dismissed', 'Dismissed'], ['actioned', 'Action taken']].map(([k, l]) => '<button type="button" data-action="adm-rep-tab" data-tab="' + k + '" aria-pressed="' + (tab === k) + '">' + l + (k === 'open' && n ? ' <span class="cnt">' + n + '</span>' : '') + '</button>').join('') + '</div>';
+  const body = !d ? skel(2) : d.error ? empty(esc(d.error)) : d.rows.length ? '<div class="stack">' + d.rows.map(repCard).join('') + '</div>' : empty(tab === 'open' ? 'No open reports. Nice and quiet.' : 'Nothing here yet.');
+  return '<section class="adm-reports" id="adm-reports"><div class="row between"><h2 style="margin:0">Reports' + (n ? ' <span class="pill bad">' + n + ' open</span>' : '') + '</h2></div><p class="xs muted" style="margin:2px 0 10px">Act on every report within 24 hours. Hide or remove the content, suspend the person, or dismiss it.</p>' + seg + body + '</section>';
+}
+{ const va = VIEWS.admin; VIEWS.admin = () => (S.isAdmin ? reportsSection() : '') + va(); }
+async function admDo(fn, ok) { const r = await run(fn, ok); if (r !== undefined) { await loadReports(); render(); } return r; }
+Object.assign(ACTIONS, {
+  'adm-rep-tab': async (d) => { S.admRepTab = d.tab; S.admRep = null; render(); await loadReports(); render(); },
+  'adm-dismiss': (d) => admDo(() => sbCall((sb) => sb.rpc('admin_resolve_report', { p_kind: d.kind, p_id: d.id, p_status: d.status })), d.status === 'open' ? 'Report reopened' : 'Report dismissed'),
+  'adm-post-hide': (d) => admDo(() => sbCall((sb) => sb.rpc('admin_set_post_hidden', { p_post: d.target, p_hidden: d.hidden === '1' })), d.hidden === '1' ? 'Post hidden' : 'Post restored'),
+  'adm-post-remove': (d) => { if (!confirm('Remove this post for everyone? This can’t be undone.')) return; return admDo(() => accountFn({ action: 'admin_remove_post', post_id: d.target }), 'Post removed'); },
+  'adm-comment-remove': (d) => { if (!confirm('Remove this comment for everyone?')) return; return admDo(async () => { await sbCall((sb) => sb.rpc('admin_remove_comment', { p_comment: d.target })); }, 'Comment removed'); },
+  'adm-crew-remove': (d) => { if (!confirm('Remove this crew for everyone?')) return; return admDo(async () => { await sbCall((sb) => sb.rpc('admin_remove_crew', { p_crew: d.target })); }, 'Crew removed'); },
+  'adm-suspend': (d) => { const on = d.on === '1'; if (on && !confirm('Suspend ' + (d.name || 'this member') + '? They won’t be able to post, comment or message until you unsuspend them.')) return; return admDo(async () => { await sbCall((sb) => sb.rpc('admin_set_suspended', { p_user: d.user, p_on: on, p_reason: null })); }, on ? 'Suspended' : 'Unsuspended'); },
+});
+
+// Reporting comments and crews ---------------------------------------------------------------------------------------------
+{ const ci = commentItem; commentItem = (c, ownerId, reply = false) => { const h = ci(c, ownerId, reply); if (!LIVE || !meId() || c.authorId === meId()) return h; return h.replace('</div></div>\n    <button class="cheart"', '<button class="clink" type="button" data-action="open-sheet-x" data-sheet="report-comment" data-id="' + esc(c.id) + '" data-name="' + esc(c.author?.displayName || '') + '">Report</button></div></div>\n    <button class="cheart"'); }; }
+{ const vc = viewCrewPage; viewCrewPage = () => { const h = vc(), c = S.crewPage; if (!LIVE || !c || !meId() || c.created_by === meId() || c.isSystem || c.is_system) return h; return h.replace(/(data-sheet="crew-invite"[^>]*>Invite<\/button>)/, '$1<button class="btn small ghost" type="button" data-action="open-sheet-x" data-sheet="report-crew" data-id="' + esc(c.id) + '" data-name="' + esc(c.name || '') + '">Report</button>'); }; VIEWS.crews = viewCrewPage; }
+const reportForm = (form, id, title, line) => sheetHead(title) + '<form data-form="' + form + '" data-id="' + esc(id) + '" class="stack"><p class="sm muted" style="margin:0">' + line + '</p><fieldset style="border:0;padding:0;margin:0"><legend class="sr-only">Reason</legend>' + Object.entries(REPORT_REASONS).map(([v, l], i) => '<label class="check-row"><input type="radio" name="reason" value="' + v + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(l) + '</label>').join('') + '</fieldset><div class="field"><label for="rx-n">Anything else? (optional)</label><textarea id="rx-n" name="note" class="input" maxlength="500"></textarea></div><button class="btn danger block" type="submit">Submit report</button></form>';
+
+// Blocked accounts --------------------------------------------------------------------------------------------------------
+async function loadMyBlocks() { S.myBlocks = await sbCall((sb) => sb.rpc('my_blocks')).catch(() => []); rerenderSheet(); }
+
+// Account deletion --------------------------------------------------------------------------------------------------------
+function deleteSheet() {
+  return sheetHead('Delete my account') + '<form data-form="delete-account" class="stack del-acct" autocomplete="off">'
+    + '<div class="del-warn"><b>This can’t be undone.</b><p class="sm" style="margin:6px 0 0">We’ll permanently delete your profile, Passport, posts, photos and clips, comments, messages, connections and crews you started. People you messaged will no longer see your messages.</p></div>'
+    + (S.isAdmin ? '<div class="del-warn admin"><b>This is the Kallus admin account.</b><p class="sm" style="margin:6px 0 0">If you delete it, nobody will be able to review reports or see the Admin stats until a new admin is added.</p><label class="check-row" style="margin-top:8px"><input type="checkbox" name="adminAck"> I understand. Delete the admin account anyway.</label></div>' : '')
+    + '<div class="field"><label for="da-pw">Your password</label><input id="da-pw" name="password" type="password" class="input" autocomplete="current-password" required></div>'
+    + '<div class="field"><label for="da-c">Type <b>DELETE</b> to confirm</label><input id="da-c" name="confirm" class="input" autocapitalize="characters" spellcheck="false" required placeholder="DELETE"></div>'
+    + '<button class="btn danger block" type="submit">Delete my account forever</button><button class="btn ghost block" type="button" data-action="close-sheet">Keep my account</button></form>';
+}
+{ const rs = renderSheet; renderSheet = (sh) => {
+  const k = sh?.key;
+  if (k === 'report-comment') return reportForm('report-comment', sh.id, 'Report comment', 'Reports are private. We review every report within 24 hours.');
+  if (k === 'report-crew') return reportForm('report-crew', sh.id, 'Report ' + esc(sh.name || 'crew'), 'Reports are private. We review every report within 24 hours.');
+  if (k === 'delete-account') return deleteSheet();
+  if (k === 'blocked') { const l = S.myBlocks; return sheetHead('Blocked accounts') + '<div class="stack blk-list">' + (!l ? skel(2) : l.length ? l.map((u) => '<div class="row blk-row" style="gap:10px">' + avBox(u.display_name, u.color, pubUrl(u.avatar_url), 'sm') + '<span class="grow" style="min-width:0"><b class="sm">' + esc(u.display_name) + '</b><span class="xs muted" style="display:block">@' + esc(u.handle || '') + '</span></span><button class="btn small ghost" type="button" data-action="unblock-x" data-id="' + esc(u.id) + '" data-name="' + esc(u.display_name) + '">Unblock</button></div>').join('') : '<p class="sm muted" style="margin:0">You haven’t blocked anyone.</p>') + '<p class="xs muted" style="margin:6px 0 0">Blocked people can’t message you, connect, or comment on your posts. They aren’t told.</p></div>'; }
+  return rs(sh);
+}; }
+Object.assign(FORMS, {
+  'report-comment': async (fd, form) => { const r = await run(() => sbCall((sb) => sb.from('comment_reports').insert({ comment_id: form.dataset.id, reason: fd.get('reason'), note: String(fd.get('note') || '').trim() || null })), 'Thanks. A moderator will review it.'); if (r !== undefined) { S.sheet = null; render(); } },
+  'report-crew': async (fd, form) => { const r = await run(() => sbCall((sb) => sb.from('crew_reports').insert({ crew_id: form.dataset.id, reason: fd.get('reason'), note: String(fd.get('note') || '').trim() || null })), 'Thanks. A moderator will review it.'); if (r !== undefined) { S.sheet = null; render(); } },
+  'delete-account': async (fd, form) => {
+    if (String(fd.get('confirm') || '').trim().toUpperCase() !== 'DELETE') { toast('Type DELETE to confirm', true); return; }
+    if (S.isAdmin && !fd.get('adminAck')) { toast('Tick the box to confirm deleting the admin account', true); return; }
+    const b = form.querySelector('button[type=submit]'); if (b) { b.disabled = true; b.textContent = 'Deleting…'; }
+    try { await accountFn({ action: 'delete_account', password: String(fd.get('password') || ''), confirm: 'DELETE', admin_ack: !!fd.get('adminAck') }); }
+    catch (e) { toast(e.message, true); if (b) { b.disabled = false; b.textContent = 'Delete my account forever'; } return; }
+    try { sessionStorage.setItem('kallus.goodbye', '1'); } catch {}
+    S.sheet = null; S.goodbye = true;
+    try { await KallusAPI.signOut(); } catch {}
+    try { localStorage.removeItem('kallus-set-pw'); } catch {}
+    go('#/auth'); render();
+  },
+});
+Object.assign(ACTIONS, {
+  'open-blocked': () => { S.myBlocks = null; setState((s) => { s.sheet = { key: 'blocked' }; }); loadMyBlocks(); },
+  'unblock-x': async (d) => { const r = await run(() => KallusAPI.blockUser(meId(), d.id, false), ('Unblocked ' + (d.name || '')).trim()); if (r === undefined) return; S.blocks = (S.blocks || []).filter((x) => x !== d.id); await loadMyBlocks(); },
+  'open-delete-account': () => { sheetKey = null; setState((s) => { s.sheet = { key: 'delete-account' }; }); },
+  'goodbye-ok': () => { try { sessionStorage.removeItem('kallus.goodbye'); } catch {} S.goodbye = false; render(); },
+});
+
+// Me: suspension notice, admin badge, blocked list, legal links, delete account
+{ const vm = viewMe; viewMe = () => {
+  let h = vm(); if (!LIVE || !S.me) return h;
+  ensureMod();
+  const n = Number(S.admOpen || 0);
+  if (n) h = h.replace('<b class="sm">Admin</b><span class="xs muted">Stats and traffic · only you see this</span>', '<b class="sm">Admin <span class="pill bad tiny adm-badge">' + n + ' report' + (n === 1 ? '' : 's') + '</span></b><span class="xs muted">Reports, stats and traffic · only you see this</span>');
+  h = h.replace('<button class="btn small" type="button" data-action="sign-out">Sign out</button></section>',
+    '<div class="row wrap" style="gap:8px"><button class="btn small" type="button" data-action="sign-out">Sign out</button><button class="btn small ghost" type="button" data-action="open-blocked">Blocked accounts</button></div>'
+    + legalLinks('legal-links me-legal')
+    + '<button class="btn small danger-link" type="button" data-action="open-delete-account">Delete my account</button></section>');
+  return suspendedBanner() + h;
+}; VIEWS.me = viewMe; }
+{ const vcp = VIEWS.compose; VIEWS.compose = () => { ensureMod(); return suspendedBanner() + vcp(); }; }
+// Sign-in screen: goodbye card, agreement line, legal footer
+{ const va = viewAuth; viewAuth = () => {
+  let gb = S.goodbye; try { gb = gb || sessionStorage.getItem('kallus.goodbye') === '1'; } catch {}
+  let h = va().replace('<p class="xs muted" style="margin:0">We’ll email you a link to confirm your address.</p>', '<p class="xs muted agree" style="margin:0">By joining you agree to the <a href="' + LEGAL.terms + '">Terms</a> and <a href="' + LEGAL.privacy + '">Privacy Policy</a>. We’ll email you a link to confirm your address.</p>');
+  h = h.replace(/<\/div>\s*$/, legalLinks('legal-links au-legal') + '</div>');
+  if (gb) h = '<section class="card section goodbye" role="status"><h2 style="margin:0 0 6px">Your account is deleted</h2><p class="sm" style="margin:0 0 12px">Your profile, Passport, posts, photos and messages are gone. Thanks for being part of Kallus. You’re welcome back any time.</p><button class="btn small" type="button" data-action="goodbye-ok">OK</button></section>' + h;
+  return h;
+}; VIEWS.auth = viewAuth; }
+{ const vh = viewHelp; viewHelp = () => vh() + '<section class="card section hp-s hp-legal"><h3>Rules, privacy and support</h3><p class="sm muted hp-p">Kallus has zero tolerance for objectionable content and abusive people. Report anything that breaks the rules from its ⋯ menu and we’ll act on it within 24 hours.</p>' + legalLinks('legal-links') + '</section>'; VIEWS.help = viewHelp; }
