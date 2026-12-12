@@ -5072,3 +5072,145 @@ Object.assign(ACTIONS, {
   }
   try { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', asnShow); else asnShow(); } catch {}
 }
+
+
+// v61: Passport Highlights. Pin up to 6 of your own posts to the top of your Passport, optionally in named groups.
+// DB: migration 034 (passport_highlights, highlight_groups; RLS: owner writes only, reads only where the post itself is readable).
+{
+  const HL_MAX = 6;
+  const hlErr = (e) => { const m = e?.message || String(e); if (/duplicate key|passport_highlights_user_id_post_id/i.test(m)) return new Error('Already in your Highlights'); if (/up to 6/i.test(m)) return new Error('You can highlight up to 6 posts. Remove one first.'); return new Error(m.replace(/^.*?ERROR:\s*/, '')); };
+  const hlWrap = async (f) => { try { return await f(); } catch (e) { throw hlErr(e); } };
+  Object.assign(SupabaseAdapter.prototype, {
+    async hlList(userId, viewerId) {
+      const [rows, groups] = await Promise.all([
+        this._q(this.sb.from('passport_highlights').select('id, post_id, group_id, position, created_at').eq('user_id', userId).order('position').order('created_at')),
+        this._q(this.sb.from('highlight_groups').select('id, name, position, created_at').eq('user_id', userId).order('position').order('created_at'))]);
+      const ids = rows.map((r) => r.post_id); let posts = [];
+      if (ids.length) posts = (await this._q(this.sb.from('v_post_cards').select('*').in('id', ids))).map((r) => Row.post(r));
+      const pm = new Map(posts.map((p) => [p.id, p]));
+      return { uid: userId, groups: groups.map((g) => ({ id: g.id, name: g.name, position: g.position })), items: rows.filter((r) => pm.has(r.post_id)).map((r) => ({ id: r.id, postId: r.post_id, groupId: r.group_id, position: r.position, post: pm.get(r.post_id) })) };
+    },
+    async hlMyIds(userId) { return (await this._q(this.sb.from('passport_highlights').select('post_id').eq('user_id', userId))).map((r) => r.post_id); },
+    async hlAdd(userId, postId) { return hlWrap(async () => { const top = await this._q(this.sb.from('passport_highlights').select('position').eq('user_id', userId).order('position', { ascending: false }).limit(1)); return this._q(this.sb.from('passport_highlights').insert({ user_id: userId, post_id: postId, position: (top[0]?.position || 0) + 1 }).select('id').single()); }); },
+    async hlRemove(userId, postId) { return hlWrap(() => this._q(this.sb.from('passport_highlights').delete().eq('user_id', userId).eq('post_id', postId))); },
+    async hlOrder(userId, ids) { return hlWrap(() => this._q(this.sb.rpc('set_highlight_order', { p_ids: ids }))); },
+    async hlSetGroup(userId, id, groupId) { return hlWrap(() => this._q(this.sb.from('passport_highlights').update({ group_id: groupId || null }).eq('id', id).eq('user_id', userId))); },
+    async hlGroupAdd(userId, name) { return hlWrap(async () => { const top = await this._q(this.sb.from('highlight_groups').select('position').eq('user_id', userId).order('position', { ascending: false }).limit(1)); return this._q(this.sb.from('highlight_groups').insert({ user_id: userId, name, position: (top[0]?.position || 0) + 1 }).select('id').single()); }); },
+    async hlGroupRename(userId, id, name) { return hlWrap(() => this._q(this.sb.from('highlight_groups').update({ name }).eq('id', id).eq('user_id', userId))); },
+    async hlGroupDelete(userId, id) { return hlWrap(() => this._q(this.sb.from('highlight_groups').delete().eq('id', id).eq('user_id', userId))); },
+    async hlShared(tok) { const r = await this._q(this.sb.rpc('get_shared_highlights', { p_token: tok })); if (!r) return null; return { uid: 'share:' + tok, groups: r.groups || [], items: (r.items || []).map((x) => ({ id: x.id, postId: x.postId, groupId: x.groupId, position: x.position, post: { id: x.postId, body: x.body, photos: (x.photos || []).map(pubPhoto), video: x.video ? {} : null } })) }; },
+  });
+  // Demo (browser-only) version
+  Object.assign(MockAdapter.prototype, {
+    _hl() { const d = this.db; d.highlights ||= []; d.hlGroups ||= []; return d; },
+    hlList(userId, viewerId) { return this._io(() => { const d = this._hl(); const blk = this._blk ? this._blk(viewerId) : new Set(); if (userId !== viewerId && blk.has(userId)) return { uid: userId, groups: [], items: [] };
+      const items = d.highlights.filter((h) => h.userId === userId).sort((a, b) => a.position - b.position).map((h) => { const p = d.posts.find((x) => x.id === h.postId && (!x.hidden || userId === viewerId)); return p ? { ...h, post: this._post(p, viewerId) } : null; }).filter(Boolean);
+      return { uid: userId, groups: d.hlGroups.filter((g) => g.userId === userId).sort((a, b) => a.position - b.position), items }; }); },
+    hlMyIds(userId) { return this._io(() => this._hl().highlights.filter((h) => h.userId === userId).map((h) => h.postId)); },
+    hlAdd(userId, postId) { return this._io(() => { const d = this._hl(); const p = d.posts.find((x) => x.id === postId); if (!p || p.authorId !== userId) throw new Error('You can only highlight your own posts'); const mine = d.highlights.filter((h) => h.userId === userId); if (mine.some((h) => h.postId === postId)) throw new Error('Already in your Highlights'); if (mine.length >= HL_MAX) throw new Error('You can highlight up to 6 posts. Remove one first.'); const h = { id: uid('hl'), userId, postId, groupId: null, position: mine.reduce((m, x) => Math.max(m, x.position), 0) + 1 }; d.highlights.push(h); return h; }); },
+    hlRemove(userId, postId) { return this._io(() => { const d = this._hl(); d.highlights = d.highlights.filter((h) => !(h.userId === userId && h.postId === postId)); }); },
+    hlOrder(userId, ids) { return this._io(() => { const d = this._hl(); ids.forEach((id, i) => { const h = d.highlights.find((x) => x.id === id && x.userId === userId); if (h) h.position = i + 1; }); }); },
+    hlSetGroup(userId, id, groupId) { return this._io(() => { const h = this._hl().highlights.find((x) => x.id === id && x.userId === userId); if (h) h.groupId = groupId || null; }); },
+    hlGroupAdd(userId, name) { return this._io(() => { const d = this._hl(); const n = d.hlGroups.filter((g) => g.userId === userId); if (n.length >= 12) throw new Error('Up to 12 highlight groups'); const g = { id: uid('hg'), userId, name: name.trim().slice(0, 40), position: n.length + 1 }; d.hlGroups.push(g); return g; }); },
+    hlGroupRename(userId, id, name) { return this._io(() => { const g = this._hl().hlGroups.find((x) => x.id === id && x.userId === userId); if (g) g.name = name.trim().slice(0, 40); }); },
+    hlGroupDelete(userId, id) { return this._io(() => { const d = this._hl(); d.hlGroups = d.hlGroups.filter((g) => !(g.id === id && g.userId === userId)); d.highlights.forEach((h) => { if (h.groupId === id) h.groupId = null; }); }); },
+    hlShared() { return this._io(() => null); },
+  });
+  const API = () => KallusAPI.adapter;
+  const hlMine = () => new Set(S.myHlIds || []);
+  const hlData = (uidKey) => (S.hl && S.hl.uid === uidKey ? S.hl : null);
+  const hlSnippet = (p) => esc(String(p?.body || '').replace(/\s+/g, ' ').slice(0, 60));
+  function hlCard(h, ctx) {
+    const p = h.post || {}, ph = (p.photos || [])[0], n = (p.photos || []).length;
+    const inner = (ph ? photoHtml(ph, false) : '<span class="hl-txt">' + hlSnippet(p) + '</span>') + (n > 1 ? '<span class="hl-n" aria-hidden="true">❐ ' + n + '</span>' : '') + (ph && p.body ? '<span class="hl-cap">' + hlSnippet(p) + '</span>' : '');
+    const label = 'Highlight: ' + (hlSnippet(p) || 'photo') + (n > 1 ? ', ' + n + ' photos' : '');
+    return ctx === 'share' ? '<button type="button" class="hl-card" data-action="hl-gallery" data-id="' + esc(h.postId) + '" aria-label="' + label + '"' + (ph ? '' : ' disabled') + '>' + inner + '</button>'
+      : '<a class="hl-card" href="#/post/' + esc(h.postId) + '" data-hl-card="' + esc(h.postId) + '" aria-label="' + label + '">' + inner + '</a>';
+  }
+  function hlRows(d, ctx) {
+    const gids = new Set(d.groups.map((g) => g.id));
+    const loose = d.items.filter((h) => !h.groupId || !gids.has(h.groupId));
+    let out = loose.length ? '<div class="hl-row" role="list">' + loose.map((h) => hlCard(h, ctx)).join('') + '</div>' : '';
+    for (const g of d.groups) { const its = d.items.filter((h) => h.groupId === g.id); if (its.length) out += '<div class="hl-g"><div class="hl-gn">' + esc(g.name) + '</div><div class="hl-row" role="list">' + its.map((h) => hlCard(h, ctx)).join('') + '</div></div>'; }
+    return out;
+  }
+  window.hlSection = function hlSection(ctx, ownerId) {
+    const own = !!meId() && ownerId === meId() && ctx !== 'share';
+    const d = hlData(ctx === 'share' ? 'share:' + (S.params?.[0] || '') : ownerId);
+    if (!d) return '';
+    if (!d.items.length) return own ? '<section class="card section hl-empty" id="hl-sec" aria-labelledby="hl-h"><div class="row" style="gap:12px;align-items:flex-start"><span class="hl-star" aria-hidden="true">★</span><div class="grow" style="min-width:0"><h3 id="hl-h" style="margin:0">Highlights</h3><p class="sm muted" style="margin:4px 0 10px">Set apart your best work. Pin up to ' + HL_MAX + ' of your posts to the top of your Passport. Or open any post, tap ⋯ and choose <b>Highlight on Passport</b>.</p><button class="btn small gold" type="button" data-action="hl-pick">' + icon('i-plus') + ' Choose posts to highlight</button></div></div></section>' : '';
+    return '<section class="hl-sec' + (ctx === 'share' ? ' hl-share' : '') + '" id="hl-sec" aria-labelledby="hl-h"><div class="sec-h hl-head"><h3 id="hl-h">★ Highlights' + (own ? ' <span class="xs muted" style="font-weight:500">' + d.items.length + '/' + HL_MAX + '</span>' : '') + '</h3>' + (own ? '<button class="btn small ghost" type="button" data-action="hl-manage">Edit</button>' : '') + '</div>' + hlRows(d, ctx) + '</section>';
+  };
+  const hlSafe = (f) => { try { return f(); } catch (e) { console.warn('hl', e); return ''; } };
+  { const v = VIEWS.passport; VIEWS.passport = () => { const h = v(); if (!S.pp || !S.me) return h; const s = hlSafe(() => hlSection('pp', meId())); return s ? h.replace('<div class="sec-h" style="margin-top:14px"><h3>Work</h3>', s + '<div class="sec-h" style="margin-top:14px"><h3>Work</h3>') : h; }; }
+  { const v = VIEWS.u; VIEWS.u = () => { const h = v(); if (!S.user || S.params?.[1] === 'connections') return h; const s = hlSafe(() => hlSection('user', S.user.id)); return s ? h.replace('<div class="igp-tab"', s + '<div class="igp-tab"') : h; }; }
+  { const v = VIEWS.share; VIEWS.share = () => { const h = v(); if (S.shared?.state !== 'ok') return h; const s = hlSafe(() => hlSection('share')); if (!s) return h; const i = h.indexOf('<div class="stats"'); const j = h.indexOf('<h3', h.indexOf('<article class="doc">')); const at = [i, j].filter((x) => x > 0).sort((a, b) => a - b)[0]; return at ? h.slice(0, at) + s + h.slice(at) : h; }; }
+  const hlPostBtn = (id) => { const on = hlMine().has(id); return '<button class="opt" type="button" data-action="hl-toggle" data-post="' + esc(id) + '" data-from="menu">' + (on ? '<span aria-hidden="true">☆</span> Remove from Highlights' : '<span aria-hidden="true">★</span> Highlight on Passport') + '</button>'; };
+  { const v = VIEWS.post; VIEWS.post = () => { const h = v(); const p = S.post; if (!p || !meId() || (p.authorId || p.author?.id) !== meId() || isEmployer()) return h; const on = hlMine().has(p.id);
+    const bar = '<div class="hl-bar' + (on ? ' on' : '') + '"><span class="sm">' + (on ? '★ On your Passport Highlights' : 'Proud of this one?') + '</span><button class="btn small ' + (on ? 'ghost' : 'gold') + '" type="button" data-action="hl-toggle" data-post="' + esc(p.id) + '">' + (on ? 'Remove from Highlights' : '★ Highlight on Passport') + '</button></div>';
+    const k = h.indexOf('</article>'); return k > 0 ? h.slice(0, k + 10) + bar + h.slice(k + 10) : h; }; }
+  { const rs = renderSheet; renderSheet = (sh) => {
+    if (sh.key === 'hl-manage') return hlManageSheet();
+    if (sh.key === 'hl-pick') return hlPickSheet();
+    let h = rs(sh);
+    if (sh.key === 'post-menu' && !isEmployer()) { const p = [...(S.feed || []), S.post, ...(S.userPosts || []), ...((S.hl?.items || []).map((x) => x.post))].find((x) => x && x.id === sh.id); const mine = p && (p.authorId === meId() || p.author?.id === meId()); if (mine) h = h.replace('<button class="opt bad" type="button" data-action="delete-post"', hlPostBtn(sh.id) + '<button class="opt bad" type="button" data-action="delete-post"'); }
+    return h; }; }
+  function hlManageSheet() {
+    const d = hlData(meId()); if (!d) return sheetHead('Highlights') + skel(1);
+    const opts = (gid) => '<option value="">No group</option>' + d.groups.map((g) => '<option value="' + esc(g.id) + '"' + (g.id === gid ? ' selected' : '') + '>' + esc(g.name) + '</option>').join('');
+    const items = d.items.map((h, i) => '<li class="hl-mi" draggable="true" data-hl-id="' + esc(h.id) + '"><span class="hl-grip" aria-hidden="true">⋮⋮</span><span class="hl-th">' + ((h.post.photos || [])[0] ? photoHtml(h.post.photos[0], false) : '') + '</span><div class="grow" style="min-width:0"><div class="sm hl-mt">' + (hlSnippet(h.post) || 'Photo post') + '</div>'
+      + (d.groups.length ? '<label class="sr-only" for="hl-g-' + esc(h.id) + '">Group</label><select id="hl-g-' + esc(h.id) + '" class="input hl-sel" data-hl-group="' + esc(h.id) + '">' + opts(h.groupId) + '</select>' : '') + '</div>'
+      + '<div class="hl-mv"><button class="iconbtn" type="button" data-action="hl-move" data-id="' + esc(h.id) + '" data-d="-1" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '>▲</button><button class="iconbtn" type="button" data-action="hl-move" data-id="' + esc(h.id) + '" data-d="1" aria-label="Move down"' + (i === d.items.length - 1 ? ' disabled' : '') + '>▼</button></div>'
+      + '<button class="iconbtn hl-x" type="button" data-action="hl-toggle" data-post="' + esc(h.postId) + '" data-from="manage" aria-label="Remove from Highlights">' + icon('i-x') + '</button></li>').join('');
+    const groups = d.groups.map((g) => '<form class="hl-gf row" data-form="hl-grename" data-id="' + esc(g.id) + '"><label class="sr-only" for="hl-gn-' + esc(g.id) + '">Group name</label><input id="hl-gn-' + esc(g.id) + '" name="name" class="input" value="' + esc(g.name) + '" maxlength="40" required><button class="btn small" type="submit">Rename</button><button class="btn small danger" type="button" data-action="hl-gdel" data-id="' + esc(g.id) + '" data-name="' + esc(g.name) + '">Delete</button></form>').join('');
+    return sheetHead('Edit Highlights') + '<div class="stack hl-manage">'
+      + (d.items.length ? '<p class="xs muted" style="margin:0">Use ▲ ▼ to change the order' + (matchMedia('(pointer:fine)').matches ? ', or drag a row' : '') + '. ' + d.items.length + ' of ' + HL_MAX + ' used.</p><ol class="hl-ml">' + items + '</ol>' : '<p class="sm muted" style="margin:0">No highlights yet.</p>')
+      + (d.items.length < HL_MAX ? '<button class="btn small gold" type="button" data-action="hl-pick">' + icon('i-plus') + ' Add posts</button>' : '<p class="xs muted" style="margin:0">That’s the max of ' + HL_MAX + '. Remove one to add another.</p>')
+      + '<div class="hl-gsec"><h4 style="margin:6px 0 2px">Groups <span class="xs muted" style="font-weight:500">· optional</span></h4><p class="xs muted" style="margin:0 0 8px">Sort highlights into rows like “Kitchens” or “Panel upgrades”. Skip this if you don’t need it.</p>' + groups
+      + '<form class="hl-gf row" data-form="hl-gadd"><label class="sr-only" for="hl-gnew">New group name</label><input id="hl-gnew" name="name" class="input" maxlength="40" placeholder="New group, e.g. Kitchens" required><button class="btn small" type="submit">' + icon('i-plus') + ' Add group</button></form></div>'
+      + '<button class="btn block" type="button" data-action="close-sheet">Done</button></div>';
+  }
+  function hlPickSheet() {
+    const list = S.hlPick, mine = hlMine();
+    const body = !list ? skel(1) : !list.length ? '<p class="sm muted">You haven’t posted yet. Share a job photo on Proof first, then highlight it here.</p><a class="btn small gold" href="#/compose" data-action="close-sheet-nav">New post</a>'
+      : '<p class="xs muted" style="margin:0 0 8px">Tap a post to add or remove it. ' + mine.size + ' of ' + HL_MAX + ' picked.</p><div class="hl-pg">' + list.map((p) => { const on = mine.has(p.id); return '<button type="button" class="hl-pc' + (on ? ' on' : '') + '" data-action="hl-toggle" data-post="' + esc(p.id) + '" data-from="pick" aria-pressed="' + on + '" aria-label="' + (on ? 'Remove from Highlights: ' : 'Highlight: ') + (hlSnippet(p) || 'photo') + '">' + (p.photos?.[0] ? photoHtml(p.photos[0], false) : '<span class="hl-txt">' + hlSnippet(p) + '</span>') + (on ? '<span class="hl-ck" aria-hidden="true">✓</span>' : '') + '</button>'; }).join('') + '</div>';
+    return sheetHead('Pick your best work') + '<div class="stack">' + body + '<button class="btn block" type="button" data-action="' + (S.hlPickBack ? 'hl-manage' : 'close-sheet') + '">Done</button></div>';
+  }
+  async function hlReload() { const id = meId(); if (!id) return; const [d, ids] = await Promise.all([API().hlList(id, id).catch(() => null), API().hlMyIds(id).catch(() => S.myHlIds || [])]); if (d) S.hl = d; S.myHlIds = ids; }
+  { const lb = loadBase; loadBase = async () => { await lb(); if (meId() && !isEmployer()) S.myHlIds = await API().hlMyIds(meId()).catch(() => S.myHlIds || []); }; }
+  { const lr = loadRoute; loadRoute = async () => { await lr(); const r = S.route;
+    try { if (r === 'passport' && meId()) S.hl = await API().hlList(meId(), meId());
+      else if (r === 'u' && S.user && S.user.kind === 'worker' && meId()) S.hl = await API().hlList(S.user.id, meId());
+      else if (r === 'share' && S.shared?.state === 'ok') S.hl = await API().hlShared(S.params[0]); } catch (e) { console.warn('highlights', e); } }; }
+  const hlAfter = async (from) => { await hlReload(); if (from === 'pick') { S.sheet = { key: 'hl-pick' }; rerenderSheet(); } else if (from === 'manage') { S.sheet = { key: 'hl-manage' }; rerenderSheet(); } else { if (from === 'menu') S.sheet = null; render(); } };
+  const hlFlash = (msg) => toast(msg);
+  Object.assign(ACTIONS, {
+    'hl-toggle': async (d) => { const id = d.post; if (!id || !meId()) return; const on = hlMine().has(id);
+      if (!on && hlMine().size >= HL_MAX) { toast('You can highlight up to ' + HL_MAX + ' posts. Remove one first (Passport › Highlights › Edit).', true); return; }
+      const ok = await run(() => (on ? API().hlRemove(meId(), id) : API().hlAdd(meId(), id)), on ? 'Removed from Highlights' : '★ Added to your Passport Highlights');
+      if (ok === undefined) { await hlReload(); render(); return; } await hlAfter(d.from); },
+    'hl-manage': async () => { S.hlPickBack = false; S.sheet = { key: 'hl-manage' }; if (!hlData(meId())) { render(); await hlReload(); } rerenderSheet(); },
+    'hl-pick': async () => { S.hlPickBack = S.sheet?.key === 'hl-manage'; S.hlPick = null; S.sheet = { key: 'hl-pick' }; rerenderSheet(); S.hlPick = await KallusAPI.listUserPosts(meId(), meId()).catch(() => []); if (S.sheet?.key === 'hl-pick') rerenderSheet(); },
+    'hl-move': async (d) => { const D = hlData(meId()); if (!D) return; const ids = D.items.map((h) => h.id); const i = ids.indexOf(d.id), j = i + Number(d.d); if (i < 0 || j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; await hlSaveOrder(ids); },
+    'hl-gdel': async (d) => { if (!confirm('Delete the group “' + (d.name || '') + '”? Its highlights stay, just without a group.')) return; if (await run(() => API().hlGroupDelete(meId(), d.id), 'Group deleted') !== undefined) await hlAfter('manage'); },
+    'hl-gallery': (d) => { const it = (S.hl?.items || []).find((x) => x.postId === d.id); if (it?.post?.photos?.length) openGallery(it.post.photos, 0); },
+  });
+  async function hlSaveOrder(ids) { const D = hlData(meId()); const m = new Map(D.items.map((h) => [h.id, h])); D.items = ids.map((id) => m.get(id)).filter(Boolean); S.sheet = { key: 'hl-manage' }; rerenderSheet(); if (await run(() => API().hlOrder(meId(), ids)) === undefined) await hlReload(); else await hlReload(); if (S.sheet?.key === 'hl-manage') rerenderSheet(); else render(); }
+  { const dp = ACTIONS['delete-post']; ACTIONS['delete-post'] = async (d) => { await dp(d); S.myHlIds = (S.myHlIds || []).filter((x) => x !== d.id); if (S.hl && S.hl.uid === meId()) S.hl.items = S.hl.items.filter((h) => h.postId !== d.id); }; }
+  document.addEventListener('submit', async (e) => {
+    const f = e.target.closest?.('form[data-form^="hl-g"]'); if (!f) return; e.preventDefault(); e.stopImmediatePropagation();
+    const name = String(new FormData(f).get('name') || '').trim(); if (!name) return;
+    const ok = f.dataset.form === 'hl-gadd' ? await run(() => API().hlGroupAdd(meId(), name), 'Group added') : await run(() => API().hlGroupRename(meId(), f.dataset.id, name), 'Group renamed');
+    if (ok !== undefined) await hlAfter('manage');
+  }, true);
+  document.addEventListener('change', async (e) => {
+    const el = e.target; if (!el?.dataset?.hlGroup) return;
+    if (await run(() => API().hlSetGroup(meId(), el.dataset.hlGroup, el.value || null), el.value ? 'Moved to group' : 'Removed from group') !== undefined) await hlAfter('manage');
+  });
+  // desktop drag to reorder (touch uses the ▲ ▼ buttons)
+  let hlDrag = null;
+  document.addEventListener('dragstart', (e) => { const li = e.target.closest?.('.hl-mi'); if (!li) return; hlDrag = li.dataset.hlId; li.classList.add('dragging'); try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', hlDrag); } catch {} });
+  document.addEventListener('dragover', (e) => { const li = e.target.closest?.('.hl-mi'); if (!li || !hlDrag) return; e.preventDefault(); const ol = li.parentElement, cur = ol.querySelector('.dragging'); if (!cur || cur === li) return; const r = li.getBoundingClientRect(); ol.insertBefore(cur, e.clientY > r.top + r.height / 2 ? li.nextSibling : li); });
+  document.addEventListener('dragend', (e) => { const li = e.target.closest?.('.hl-mi'); if (!li || !hlDrag) return; li.classList.remove('dragging'); hlDrag = null; const ids = [...li.parentElement.querySelectorAll('.hl-mi')].map((x) => x.dataset.hlId); const D = hlData(meId()); if (D && ids.join() !== D.items.map((h) => h.id).join()) hlSaveOrder(ids); });
+  document.addEventListener('drop', (e) => { if (e.target.closest?.('.hl-mi')) e.preventDefault(); });
+}
