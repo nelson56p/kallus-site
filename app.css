@@ -993,3 +993,12 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .pill.tiny{font-size:10px;padding:1px 6px}
 .blk-row{padding:6px 0;border-bottom:1px solid var(--line,#e0dcd3)}
 
+
+/* Sign-up / terms consent checkbox */
+.agree-box{margin:2px 0}
+.agree-row{display:flex;align-items:flex-start;gap:12px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:14px;line-height:1.45;cursor:pointer}
+.agree-row input{flex:none;width:22px;height:22px;margin:0;accent-color:#a8843f}
+.agree-row a{color:var(--gold-t,#7a5f28);font-weight:600}
+.agree-row:has(input[aria-invalid="true"]){border-color:#b3261e;background:#fff4f2}
+.agree-err{margin:6px 2px 0;font-size:13px;color:#b3261e;font-weight:600}
+.agree-err[hidden]{display:none}

@@ -1298,7 +1298,7 @@ class SupabaseAdapter {
   async getSession() { const { data } = await this.sb.auth.getSession(); return data.session; }
   onAuth(cb) { this.sb.auth.onAuthStateChange((evt, session) => cb(evt, session)); }
   _redirect() { return location.origin + location.pathname; }
-  async signUp({ email, password, displayName, kind }) { const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: { display_name: displayName, kind } } }); if (error) throw error; return { needsConfirm: !data.session }; }
+  async signUp({ email, password, displayName, kind, agreed }) { if (agreed !== true) throw new Error('Please confirm you’re 16 or older and agree to the Terms and Privacy Policy.'); const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: { display_name: displayName, kind, age_confirmed: true, terms_version: TERMS_VERSION } } }); if (error) throw error; return { needsConfirm: !data.session }; }
   async signIn({ email, password }) { const { error } = await this.sb.auth.signInWithPassword({ email, password }); if (error) throw error; }
   async sendMagicLink(email) { const { error } = await this.sb.auth.signInWithOtp({ email, options: { emailRedirectTo: this._redirect(), shouldCreateUser: false } }); if (error) throw error; }
   // password reset (v50): email links to kallus.app/auth/confirm?type=recovery, which signs in and asks for a new password
@@ -1740,6 +1740,7 @@ const Domain = {
 
 // 8. store ------------------------------------------------------------------------
 const LIVE = CONFIG.adapter === 'supabase';
+const TERMS_VERSION = '2026-12-12';   // bump (and update /terms + /privacy dates) when the Terms or Privacy Policy change in a way people must re-accept
 const ACCOUNTS = { worker: 'u_cody', employer: 'u_tess' };   // demo mode only
 const S = {
   role: (() => { try { return localStorage.getItem('kallus.mvp1.role') === 'employer' ? 'employer' : 'worker'; } catch { return 'worker'; } })(), route: 'crew', params: [], loading: true, error: null,
@@ -1944,7 +1945,7 @@ function viewReachThread(id) {
 }
 
 // 10. chrome --------------------------------------------------------------------------
-const BARE = ['confirm', 'share', 'auth', 'onboard'];
+const BARE = ['confirm', 'share', 'auth', 'onboard', 'consent'];
 const SUB = { help: 'How Kallus works', everyone: 'Everyone on Kallus', admin: 'Admin', messages: 'Messages', post: 'Post', u: 'Profile', job: 'Job', compose: 'New post', crews: 'Crew', connections: 'Connections', search: 'Search', place: 'Place' };
 function tabs() {
   // cleanup (v28): workers get Search in the bar; Jobs lives in Me and the side nav
@@ -2817,12 +2818,16 @@ const handleChanged = (d) => normHandle(d.handle) !== normHandle(S.me?.handle) |
 async function saveHandle(d) { if (!d.handle || !handleChanged(d)) return true; return run(() => KallusAPI.setHandle(meId(), normHandle(d.handle))); }
 const HANDLE_PROMPTED = 'kallus.handlePrompted.';
 function maybePromptHandle() {   // existing users: ask once
-  const me = S.me; if (!me || me.handleChosen !== false || !me.onboardedAt || S.sheet || ['onboard', 'auth', 'confirm', 'share'].includes(S.route)) return;
+  const me = S.me; if (!me || me.handleChosen !== false || !me.onboardedAt || S.sheet || ['onboard', 'auth', 'confirm', 'share', 'consent'].includes(S.route)) return;
   try { if (localStorage.getItem(HANDLE_PROMPTED + me.id)) return; localStorage.setItem(HANDLE_PROMPTED + me.id, '1'); } catch {}
   S.sheet = { key: 'pick-handle' }; render(); loadHandleSugg(me.displayName);
 }
 
 // 16b. Auth & onboarding (live) ----------------------------------------------------------
+// Consent checkbox (sign-up form and the one-time screen for existing users). Unchecked by default; the error is shown inline, never as a toast.
+const agreeRow = (id) => '<label class="agree-row" for="' + id + '"><input id="' + id + '" name="agree" type="checkbox" aria-describedby="' + id + '-err"><span>I’m 16 or older and I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></span></label><p id="' + id + '-err" class="agree-err" role="alert" hidden>Please tick this box to continue. Kallus is for people 16 and older.</p>';
+function agreeCheck(form) { const cb = form.querySelector('input[name="agree"]'), er = form.querySelector('.agree-err'); if (cb?.checked) { if (er) er.hidden = true; cb.removeAttribute('aria-invalid'); return true; } if (er) er.hidden = false; if (cb) { cb.setAttribute('aria-invalid', 'true'); cb.focus(); } return false; }
+document.addEventListener('change', (e) => { if (e.target?.name === 'agree' && e.target.checked) { const er = e.target.closest('form')?.querySelector('.agree-err'); if (er) er.hidden = true; e.target.removeAttribute('aria-invalid'); } });
 function viewAuth() {
   const tab = S.authTab, msg = S.authMsg;
   return `<div style="max-width:420px;margin:0 auto;padding-top:24px">
@@ -2846,6 +2851,7 @@ function viewAuth() {
       <div class="field"><label for="su-name">Full name (real names only)</label><input id="su-name" name="displayName" class="input" autocomplete="name" required minlength="2" maxlength="80"></div>
       <div class="field"><label for="su-email">Email</label><input id="su-email" name="email" type="email" class="input" autocomplete="email" required></div>
       <div class="field"><label for="su-pw">Password (8+ characters)</label><input id="su-pw" name="password" type="password" class="input" autocomplete="new-password" required minlength="8"></div>
+      <div class="agree-box">${agreeRow('su-agree')}</div>
       <button class="btn gold block" type="submit">Create account</button>
       <p class="xs muted" style="margin:0">We’ll email you a link to confirm your address.</p></form>`}
     <div style="text-align:center;margin-top:22px;border-top:1px solid var(--line);padding-top:16px"><button class="btn small" type="button" data-action="try-demo">Try the demo</button><div class="xs muted" style="margin-top:6px">Demo uses invented people and data and stays in this browser.</div></div>
@@ -3430,7 +3436,7 @@ async function runSearch() {
 }
 document.addEventListener('input', (e) => { if (e.target.id !== 'sq') return; S.search.q = e.target.value; clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 260); });
 async function refresh({ base = true } = {}) {
-  try { if (base) await loadBase(); if (S.route !== 'auth' && S.route !== 'onboard') await loadRoute(); S.error = null; } catch (e) { console.warn(e); toast(e.message, true); }
+  try { if (base) await loadBase(); if (S.route !== 'auth' && S.route !== 'onboard' && S.route !== 'consent') await loadRoute(); S.error = null; } catch (e) { console.warn(e); toast(e.message, true); }
   render();
 }
 
@@ -3457,8 +3463,11 @@ async function route() {
     if (!S.session) { if (!pub.includes(r)) { if (r !== 'auth' && parts.length && parts[0] !== 'crew' && parts[0] !== 'proof' && parts[0] !== 'vibe') rememberNext(location.hash); r = 'auth'; loadInvite(); } }
     else {
       if (!S.me) { try { await loadBase(); } catch (e) { console.warn(e); } }
+      if (S.me && S.consentOk === undefined) S.consentOk = await hasConsent();   // true / false; undefined (check failed) lets this visit through and re-checks next time
       const incomplete = S.me && (!S.me.onboardedAt || (S.me.kind === 'employer' && !S.me.employerId));
-      if (incomplete && !pub.includes(r)) r = 'onboard';
+      if (S.me && S.consentOk === false && !pub.includes(r)) r = 'consent';   // one-time screen: existing users (and any sign-up without a record) confirm 16+ and the Terms first
+      else if (r === 'consent') r = incomplete ? 'onboard' : 'crew';
+      else if (incomplete && !pub.includes(r)) r = 'onboard';
       else if (!incomplete && (r === 'auth' || r === 'onboard')) { const nx = takeNext(); if (nx) { location.replace(nx); return; } r = 'crew'; }
     }
   }
@@ -3789,8 +3798,9 @@ const FORMS = {
   },
   'set-password': async (fd) => { const a = String(fd.get('password') || ''), b = String(fd.get('password2') || ''); if (a.length < 8) return toast('Use at least 8 characters.', true); if (a !== b) return toast('The two passwords don’t match.', true); const r = await run(() => KallusAPI.setPassword(a), 'Password updated'); if (r !== undefined) { localStorage.removeItem('kallus-set-pw'); setState((s) => { s.sheet = null; }); } },
   'sign-in': async (fd) => { try { await KallusAPI.signIn({ email: fd.get('email').trim(), password: fd.get('password') }); S.authMsg = null; } catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); } },
-  'sign-up': async (fd) => {
-    try { const r = await KallusAPI.signUp({ email: fd.get('email').trim(), password: fd.get('password'), displayName: fd.get('displayName').trim(), kind: COMPANY_SIGNUP_ENABLED && fd.get('kind') === 'employer' ? 'employer' : 'worker' });
+  'sign-up': async (fd, form) => {
+    if (!agreeCheck(form)) return;   // consent gate: no account without the box ticked
+    try { const r = await KallusAPI.signUp({ agreed: true, email: fd.get('email').trim(), password: fd.get('password'), displayName: fd.get('displayName').trim(), kind: COMPANY_SIGNUP_ENABLED && fd.get('kind') === 'employer' ? 'employer' : 'worker' });
       setState((s) => { s.authTab = 'signin'; s.authMsg = { text: r.needsConfirm ? `Almost there! We sent a confirmation link to ${fd.get('email').trim()}. Open it on this device to finish.` : 'Account created.' }; }); }
     catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); }
   },
@@ -3926,7 +3936,7 @@ function setupPWA() {
       if (evt === 'PASSWORD_RECOVERY') { localStorage.setItem('kallus-set-pw', '1'); setTimeout(() => { if (S.session) { S.sheet = { key: 'set-password' }; render(); } }, 1200); }
       const was = S.session?.user?.id, now = session?.user?.id; S.session = session;
       if (was === now) return;
-      Object.assign(S, { me: null, feed: null, pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {}, lastLink: null, companyCode: null, sheet: null, isAdmin: false, adminFor: null, adm: null });
+      Object.assign(S, { me: null, feed: null, pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {}, lastLink: null, companyCode: null, sheet: null, isAdmin: false, adminFor: null, adm: null, consentOk: undefined });
       setTimeout(() => { if (!now) { S.authTab = 'signin'; go('#/auth'); } else go(['auth', 'onboard'].includes(S.route) ? takeNext() || '#/proof' : location.hash || '#/proof'); }, 0);
     });
   }
@@ -4768,6 +4778,28 @@ Object.assign(ACTIONS, { 'go-help': () => { S.sheet = null; go('#/help'); }, 'he
 
 // ---- App Store safety (appstore-safety): moderation queue, comment/crew reports, blocked list, suspension notice,
 // in-app account deletion, legal links, text filter v2 (mirrors public.kallus_text_level, migration 028). -----------------
+async function hasConsent() {
+  try { const rows = await sbCall((sb) => sb.from('user_consents').select('terms_version').eq('terms_version', TERMS_VERSION).limit(1)); return (rows || []).length > 0; }
+  catch (e) { console.warn('consent check', e); return undefined; }
+}
+function viewConsent() {
+  return '<div style="max-width:420px;margin:0 auto;padding-top:24px"><div class="au-head"><svg width="40" height="40" aria-hidden="true"><use href="#i-logo"/></svg><div class="wordmark" style="font-size:24px;margin-top:4px">KALLUS</div></div>'
+    + '<form data-form="accept-terms" class="card section stack consent-card" novalidate><h2 style="margin:0">One quick thing</h2>'
+    + '<p class="sm" style="margin:0">Kallus is for people 16 and older. We’ve also updated our Terms and Privacy Policy. Please confirm to keep going. It takes a second.</p>'
+    + '<div class="agree-box">' + agreeRow('ct-agree') + '</div>'
+    + '<button class="btn gold block" type="submit">Continue</button>'
+    + '<button class="btn ghost block" type="button" data-action="sign-out">Sign out</button></form>'
+    + '<nav class="legal-links au-legal" aria-label="Legal"><a href="/terms" target="_blank" rel="noopener">Terms</a><span aria-hidden="true">·</span><a href="/privacy" target="_blank" rel="noopener">Privacy</a><span aria-hidden="true">·</span><a href="/support" target="_blank" rel="noopener">Support</a></nav></div>';
+}
+VIEWS.consent = viewConsent;
+Object.assign(FORMS, {
+  'accept-terms': async (fd, form) => {
+    if (!agreeCheck(form)) return;
+    const ok = await run(() => sbCall((sb) => sb.rpc('accept_terms', { p_version: TERMS_VERSION })));
+    if (ok === undefined) return;
+    S.consentOk = true; route();
+  },
+});
 const LEGAL = { privacy: '/privacy', terms: '/terms', support: '/support', email: 'support@kallus.app' };
 const legalLinks = (cls = 'legal-links') => '<nav class="' + cls + '" aria-label="Legal"><a href="' + LEGAL.terms + '">Terms</a><span aria-hidden="true">·</span><a href="' + LEGAL.privacy + '">Privacy</a><span aria-hidden="true">·</span><a href="' + LEGAL.support + '">Support</a></nav>';
 /** 0 clean, 1 profanity (blocked at save, flagged in chat), 2 slurs/hate (blocked everywhere). Same rules as the database. */
@@ -4930,7 +4962,7 @@ Object.assign(ACTIONS, {
 // Sign-in screen: goodbye card, agreement line, legal footer
 { const va = viewAuth; viewAuth = () => {
   let gb = S.goodbye; try { gb = gb || sessionStorage.getItem('kallus.goodbye') === '1'; } catch {}
-  let h = va().replace('<p class="xs muted" style="margin:0">We’ll email you a link to confirm your address.</p>', '<p class="xs muted agree" style="margin:0">By joining you agree to the <a href="' + LEGAL.terms + '">Terms</a> and <a href="' + LEGAL.privacy + '">Privacy Policy</a>. We’ll email you a link to confirm your address.</p>');
+  let h = va();
   h = h.replace(/<\/div>\s*$/, legalLinks('legal-links au-legal') + '</div>');
   if (gb) h = '<section class="card section goodbye" role="status"><h2 style="margin:0 0 6px">Your account is deleted</h2><p class="sm" style="margin:0 0 12px">Your profile, Passport, posts, photos and messages are gone. Thanks for being part of Kallus. You’re welcome back any time.</p><button class="btn small" type="button" data-action="goodbye-ok">OK</button></section>' + h;
   return h;
