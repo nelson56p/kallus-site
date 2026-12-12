@@ -1201,3 +1201,17 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
       linear-gradient(#777,#777) left 0 bottom .16in/.12in .5pt no-repeat,linear-gradient(#777,#777) left .16in bottom 0/.5pt .12in no-repeat,
       linear-gradient(#777,#777) right 0 bottom .16in/.12in .5pt no-repeat,linear-gradient(#777,#777) right .16in bottom 0/.5pt .12in no-repeat}
 }
+
+/* v66: Travel Mode + browse a city */
+.loc-bar{display:flex;align-items:center;gap:8px;padding:8px 10px;margin:0 0 10px;border:1px solid var(--line);border-radius:14px;background:var(--card);flex-wrap:wrap}
+.loc-bar .loc-ic{display:inline-flex;color:var(--gold-t);font-size:16px}
+.loc-bar.away{border-color:var(--gold-d);background:var(--gold-bg)}
+.loc-bar .grow{min-width:140px}
+.trip-badge{display:flex;gap:8px;align-items:flex-start;margin:8px 0 0;padding:8px 10px;border-radius:12px;border:1px solid var(--gold-d);background:var(--gold-bg);color:var(--ink)}
+.trip-badge .trip-t{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;min-width:0}
+.trip-badge .trip-note{flex-basis:100%;color:var(--body)}
+.trip-badge.doc{margin:12px 0 0}
+.trip-card{margin-top:10px}.trip-card .trip-big{font-size:26px;line-height:1}
+.vis-card .vis-when{color:var(--gold-t);margin-top:4px}.vis-btns{display:flex;flex-direction:column;gap:6px;margin-top:8px}.vis-btns .btn{width:100%}
+.loc-opt.on{background:var(--gold-bg)}
+.away-none,.away-jobs{margin:4px 2px 10px}

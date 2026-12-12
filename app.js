@@ -5680,3 +5680,153 @@ Object.assign(ACTIONS, {
       '<div class="hp-m" aria-hidden="true"><div class="hp-stk"><b class="sm">Scan my Passport</b>' + q + '<span class="xs">kallus.app/@marcus</span></div></div>'];
     HP_WALK.splice(i >= 0 ? i + 1 : HP_WALK.length, 0, card); }
 }
+
+// v66: Travel Mode + browse any city. A worker sets one trip (town/region/country, arrive/leave, available for work, note, show dates);
+// "Visiting <city>" shows on their Passport, profile and shared links while live (60 days before arrival until the leave date), and people
+// based there see "Visiting your area" with Message/Connect. Anyone signed in can switch feed, people and jobs between Home, their trip and
+// any other town (private browse: kept in this browser only). DB: migrations 038 (travel_trips, set_trip/clear_trip/my_trip/get_trip/
+// get_shared_trip/travel_feed/travel_people/travelers_near_me) and 039 (browse_feed/browse_people with an explicit place).
+const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<country>' once a visa packet feature exists; nothing renders while null
+{
+  const sbr = (fn, args) => KallusAPI.adapter.sb.rpc(fn, args || {}).then(({ data, error }) => { if (error) throw new Error(String(error.message || error).replace(/^.*?ERROR:\s*/, '')); return data; });
+  const COUNTRY = { NZ: 'New Zealand', AU: 'Australia', CA: 'Canada', GB: 'United Kingdom', IE: 'Ireland', MX: 'Mexico', US: 'United States' };
+  const day = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '');
+  const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const placeTxt = (p) => (p ? p.city + (p.country && p.country !== 'US' ? ', ' + p.country : p.region ? ', ' + p.region : '') : '');
+  const homeOf = () => { const m = S.me || {}; return { city: m.city || '', region: m.region || '', country: m.country || '', lat: m.lat ?? null, lng: m.lng ?? null }; };
+  const tripLive = () => !!(S.trip && S.trip.live);
+  const tripDates = (t) => (t.arrive && t.leave ? day(t.arrive) + ' – ' + day(t.leave) : '');
+  const tripLine = (t) => (t.status === 'soon' ? 'Heading to ' : 'Visiting ') + placeTxt(t) + (t.status === 'soon' && t.arrive ? ' · arrives ' + day(t.arrive) : tripDates(t) ? ' · ' + tripDates(t) : '');
+  const badge = (t, cls) => (!t ? '' : '<div class="trip-badge ' + (cls || '') + '" role="note"><span class="trip-ic" aria-hidden="true">✈️</span><span class="trip-t"><b>' + esc(tripLine(t)) + '</b>'
+    + (t.available ? ' <span class="pill ok tiny">Available for work</span>' : '') + (t.note ? '<span class="xs trip-note">' + esc(t.note) + '</span>' : '') + '</span></div>');
+  const arrivingLine = (t) => (t.arrive ? (t.status === 'soon' ? 'Arriving ' + day(t.arrive) : 'Here now') + (t.leave ? ' · available until ' + day(t.leave) : '') : (t.status === 'soon' ? 'Arriving soon' : 'Here now'));
+
+  // ---- location: home | trip | city (private browse, this browser only) ----
+  const locKey = () => 'kallus.loc.' + meId(), recKey = () => 'kallus.locRecent.' + meId();
+  const locGet = () => { try { const v = JSON.parse(localStorage.getItem(locKey()) || 'null'); if (v && (v.mode === 'trip' || (v.mode === 'city' && v.place && v.place.city))) return v; } catch {} return { mode: 'home' }; };
+  const locSet = (v) => { try { if (!v || v.mode === 'home') localStorage.removeItem(locKey()); else localStorage.setItem(locKey(), JSON.stringify(v)); } catch {} };
+  const recents = () => { try { return (JSON.parse(localStorage.getItem(recKey()) || '[]') || []).filter((p) => p && p.city).slice(0, 5); } catch { return []; } };
+  const addRecent = (p) => { try { const l = [p, ...recents().filter((x) => !(x.city === p.city && x.region === p.region && x.country === p.country))].slice(0, 5); localStorage.setItem(recKey(), JSON.stringify(l)); } catch {} };
+  /** The area the feed/people/jobs show right now: null = home. */
+  const curLoc = () => { if (!LIVE || !meId()) return null; const v = locGet(); if (v.mode === 'trip') return tripLive() ? { mode: 'trip', place: S.trip } : null; if (v.mode === 'city') return { mode: 'city', place: v.place }; return null; };
+  const pargs = (p) => ({ p_city: p.city, p_region: p.region || '', p_country: p.country || '', p_lat: p.lat ?? null, p_lng: p.lng ?? null });
+  const locBar = () => { if (!LIVE || !meId()) return ''; const L = curLoc();
+    if (!L) return '<div class="loc-bar" role="group" aria-label="Location"><span class="loc-ic" aria-hidden="true">' + icon('i-pin') + '</span><span class="grow sm">Showing <b>Home' + (S.me?.city ? ' · ' + esc(S.me.city) : '') + '</b></span>'
+      + (tripLive() ? '<button class="btn small ghost" type="button" data-action="loc-trip">✈️ ' + esc(S.trip.city) + '</button>' : '') + '<button class="btn small ghost" type="button" data-action="open-sheet-x" data-sheet="loc-pick">Browse a city</button></div>';
+    return '<div class="loc-bar away" role="group" aria-label="Location"><span class="loc-ic" aria-hidden="true">' + (L.mode === 'trip' ? '✈️' : '🧭') + '</span><span class="grow sm">' + (L.mode === 'trip' ? 'Your trip: ' : 'Browsing ') + '<b>' + esc(placeTxt(L.place)) + '</b><span class="xs muted"> · within 60 mi' + (L.mode === 'city' ? ' · only you see this' : '') + '</span></span>'
+      + '<button class="btn small" type="button" data-action="open-sheet-x" data-sheet="loc-pick">Change</button><button class="btn small gold" type="button" data-action="loc-home">Back to Home</button></div>'; };
+
+  // ---- data ----
+  SupabaseAdapter.prototype.browseFeed = async function (viewerId, place, category) { const rows = await this._q(this.sb.rpc('browse_feed', { ...pargs(place), p_category: category || 'all', p_limit: 50 })); const [liked, reported] = await this._myPostFlags(rows.map((r) => r.id), viewerId); const out = rows.map((r) => Row.post(r, liked, reported)); await this._likers(out); return out; };
+  const people = (rows) => (rows || []).map((r) => ({ user: Row.lite(r.profile), sameTrade: r.same_trade, sharedCrews: r.shared_crews })).filter((x) => x.user && x.user.id);
+  const loadTrip = async () => { if (!LIVE || !meId()) return; try { S.trip = await sbr('my_trip'); } catch (e) { console.warn('trip', e); } };
+  const loadVisitors = async (force) => { if (!LIVE || !meId() || (!force && S.visAt && Date.now() - S.visAt < 120000)) return; S.visAt = Date.now();
+    try { S.visitors = (await sbr('travelers_near_me', { p_limit: 12 })).map((r) => ({ user: Row.lite(r.profile), trip: r.trip })).filter((x) => x.user); } catch (e) { S.visitors = []; } };
+  { const lb = loadBase; loadBase = async () => { await lb(); if (LIVE && meId() && S.tripFor !== meId()) { S.tripFor = meId(); await loadTrip(); } }; }
+  const loadAway = async () => { const L = curLoc(); if (!L) { S.away = null; return; } const key = JSON.stringify(L.place) + (S.feedCat || 'all');
+    if (S.away && S.away.key === key && S.away.posts) return; S.away = { key, posts: null, people: null };
+    const [posts, ppl] = await Promise.all([KallusAPI.adapter.browseFeed(meId(), L.place, S.feedCat), sbr('browse_people', { ...pargs(L.place), p_limit: 20 }).catch(() => [])]);
+    if (S.away && S.away.key === key) { S.away.posts = posts; S.away.people = people(ppl); } };
+  { const lr = loadRoute; loadRoute = async () => { await lr(); if (!LIVE || !meId()) return; const r = S.route;
+    try {
+      if (r === 'crew') { await Promise.all([loadAway(), loadVisitors()]); }
+      else if (r === 'jobs') { await loadVisitors(); }
+      else if (r === 'u' && S.user) S.userTrip = await sbr('get_trip', { p_user: S.user.id }).catch(() => null);
+      else if (r === 'passport') await loadTrip();
+    } catch (e) { console.warn('travel', e); }
+    if (['crew', 'jobs', 'u', 'passport'].includes(r)) render(); }; }
+  { const lr = loadRoute; loadRoute = async () => { await lr(); if (S.route === 'share' && S.shared?.state === 'ok') { try { S.sharedTrip = await KallusAPI.adapter.sb.rpc('get_shared_trip', { p_token: S.params[0] }).then((x) => x.data || null); } catch { S.sharedTrip = null; } render(); } }; }
+  // jobs: listings near the chosen area (60 mi unless a distance is picked)
+  { const lj = loadJobs; loadJobs = async () => { await lj(); const L = curLoc(); if (!L || isEmployer()) return; const f = S.jobF;
+    S.jobs = await KallusAPI.listJobs({ trade: f.trade, q: f.q, near: L.place, radius: Number(f.radius) || 60, minPay: f.minPay }); }; }
+
+  // ---- views ----
+  const visitorCards = (list) => list.map((x) => { const u = x.user, t = x.trip || {};
+    return '<div class="pcard vis-card">' + '<a class="pcard-a" href="#/u/' + esc(u.id) + '">' + avBox(u.displayName, u.color, u.avatarUrl, 'lg') + '<div class="sm pcard-n">' + esc(u.displayName) + '</div><div class="xs muted pcard-t">' + esc(u.title || TRADES[u.trade] || '') + '</div>'
+      + '<div class="xs vis-when">✈️ ' + esc(arrivingLine(t)) + '</div>' + (t.available ? '<span class="pill ok tiny">Available for work</span>' : '') + '</a><div class="vis-btns">' + connectBtn(u, 'xs') + messageBtn(u) + '</div></div>'; }).join('');
+  const visitorsRow = () => { const v = S.visitors || []; if (!v.length) return '';
+    return '<section class="pymk vis-row" aria-labelledby="h-vis"><div class="sec-h" style="margin:0 2px 8px"><h3 id="h-vis">✈️ Visiting your area</h3><span class="xs muted">' + v.length + (v.length === 1 ? ' tradesperson' : ' tradespeople') + ' coming to ' + esc(S.me?.city || 'town') + '</span></div><div class="pymk-row">' + visitorCards(v) + '</div></section>'; };
+  const peopleRow = (L) => { const ppl = S.away?.people; if (!ppl) return ''; if (!ppl.length) return '<p class="xs muted away-none">No one on Kallus lists ' + esc(L.place.city) + ' as home yet.</p>';
+    return '<section class="pymk" aria-labelledby="h-away-p"><div class="sec-h" style="margin:0 2px 8px"><h3 id="h-away-p">People in ' + esc(L.place.city) + '</h3></div><div class="pymk-row">'
+      + ppl.map((x) => { const u = x.user; return '<div class="pcard"><a class="pcard-a" href="#/u/' + esc(u.id) + '">' + avBox(u.displayName, u.color, u.avatarUrl, 'lg') + '<div class="sm pcard-n">' + esc(u.displayName) + '</div><div class="xs muted pcard-t">' + esc(u.title || TRADES[u.trade] || '') + '</div><div class="xs pcard-r">' + (u.hiring ? 'Hiring' : x.sameTrade ? 'Also ' + esc(TRADES[u.trade] || 'in your trade') : 'In ' + esc(u.city || L.place.city)) + '</div></a>' + connectBtn(u, 'block') + '</div>'; }).join('') + '</div></section>'; };
+  { const v = VIEWS.crew; VIEWS.crew = () => { const h = v(); if (!LIVE || !meId()) return h; const L = curLoc(); const bar = locBar();
+    if (!L) { const vr = visitorsRow(); const i = h.indexOf('<div class="ig-tabs"'); return i >= 0 ? h.slice(0, i) + bar + vr + h.slice(i) : bar + vr + h; }
+    const a = S.away, posts = a?.posts;
+    const list = !posts ? skelCard() + skelCard() : posts.length ? posts.slice(0, 30).map((p) => postCard(p)).join('') : '<div class="empty">No posts from around ' + esc(L.place.city) + ' yet.' + (L.mode === 'trip' ? ' When you get there, post your first job and you’ll be the first.' : '') + '</div>';
+    return '<div class="away-wrap">' + bar + (L.mode === 'trip' ? badge(S.trip, 'mine') : '') + peopleRow(L) + '<div class="sec-h" style="margin:14px 2px 8px"><h3>Posts around ' + esc(L.place.city) + '</h3></div><div class="away-feed">' + list + '</div></div>'; }; VIEWS.crew = VIEWS.crew; }
+  { const v = VIEWS.jobs; VIEWS.jobs = () => { const h = v(); if (!LIVE || !meId()) return h; const vr = visitorsRow();
+    if (isEmployer()) return vr + h; const L = curLoc(); const note = L ? '<p class="xs muted away-jobs">Jobs within ' + (Number(S.jobF.radius) || 60) + ' mi of ' + esc(placeTxt(L.place)) + '</p>' : '';
+    return locBar() + note + (isHiring() ? vr : '') + h; }; }
+  // own Passport: Travel Mode card under the action row
+  const visaHook = (t) => { try { const home = (S.me?.country || 'US').toUpperCase(), dest = (t.country || 'US').toUpperCase(); if (dest === home || typeof TRAVEL_HOOKS.visaPacket !== 'function') return ''; const href = TRAVEL_HOOKS.visaPacket(t); return href ? '<a class="btn small ghost" href="' + esc(href) + '">Prepare visa packet for ' + esc(COUNTRY[dest] || dest) + '</a>' : ''; } catch { return ''; } };
+  const tripCard = () => { const t = S.trip;
+    if (!t) return '<section class="card trip-card" aria-labelledby="h-trip"><div class="row" style="gap:12px;align-items:flex-start"><span class="trip-big" aria-hidden="true">✈️</span><div class="grow"><h3 id="h-trip" style="margin:0">Travel Mode</h3><p class="xs muted" style="margin:4px 0 10px">Going somewhere for work? Add your trip and people and companies there see you’re coming. Your Passport goes with you.</p><button class="btn small gold" type="button" data-action="trip-edit">Plan a trip</button></div></div></section>';
+    return '<section class="card trip-card on" aria-labelledby="h-trip"><div class="sec-h" style="margin:0 0 8px"><h3 id="h-trip">✈️ Travel Mode</h3><span class="xs muted">' + (t.live ? 'Showing on your Passport' : 'Shows on your Passport 60 days before you arrive') + '</span></div>' + badge(t, 'mine')
+      + (!t.showDates ? '<p class="xs muted" style="margin:6px 0 0">Your exact dates are hidden from others.</p>' : '')
+      + '<div class="row wrap" style="gap:8px;margin-top:10px"><button class="btn small" type="button" data-action="trip-edit">Edit trip</button>' + (t.live ? '<button class="btn small ghost" type="button" data-action="loc-trip">See ' + esc(t.city) + '</button>' : '') + visaHook(t) + '<button class="btn small ghost bad" type="button" data-action="trip-end">End trip</button></div></section>'; };
+  { const v = VIEWS.passport; VIEWS.passport = () => { const h = v(); if (!LIVE || !S.me || isEmployer()) return h; const m = h.match(/data-action="pp-share"[^>]*>[\s\S]*?<\/button><\/div>(<div class="ppx-stk">[\s\S]*?<\/button><\/div>)?/); if (!m) return h; return h.replace(m[0], m[0] + tripCard()); }; }
+  { const v = VIEWS.u; VIEWS.u = () => { const h = v(); const t = S.userTrip; if (!t || !S.user || S.params?.[1] === 'connections' || !h.includes('<div class="igp-btns">')) return h; return h.replace('<div class="igp-btns">', badge(t) + '<div class="igp-btns">'); }; }
+  { const v = VIEWS.share; VIEWS.share = () => { const h = v(); const t = S.sharedTrip; if (!t || S.shared?.state !== 'ok') return h; const i = h.indexOf('<div class="stats"'); const j = i > 0 ? i : h.indexOf('</article>'); return j > 0 ? h.slice(0, j) + badge(t, 'doc') + h.slice(j) : h; }; }
+
+  // ---- sheets ----
+  const tripForm = () => { const t = S.trip || {}, F = S.tripForm || {};
+    const val = (k, d) => esc(F[k] ?? d ?? '');
+    return sheetHead(S.trip ? 'Edit your trip' : 'Plan a trip') + '<form data-form="trip-save" class="stack" novalidate>'
+      + '<p class="sm muted" style="margin:0">Where are you headed for work? Anywhere works, like Queenstown, NZ.</p>'
+      + '<div class="field"><label for="tr-c">Town or city</label><input id="tr-c" name="city" class="input" list="place-list" data-place="tr" value="' + val('city', t.city) + '" placeholder="Start typing, like Queenstown" autocomplete="off" autocapitalize="words" maxlength="80" required></div>'
+      + '<div class="g2"><div class="field"><label for="tr-r">State / region</label><input id="tr-r" name="region" class="input" value="' + val('region', t.region) + '" placeholder="Otago" maxlength="40"></div><div class="field"><label for="tr-k">Country</label><input id="tr-k" name="country" class="input" value="' + val('country', t.country) + '" placeholder="US" maxlength="56"></div></div>'
+      + '<datalist id="place-list"></datalist>'
+      + '<div class="g2"><div class="field"><label for="tr-a">Arriving</label><input id="tr-a" name="arrive" type="date" class="input" value="' + val('arrive', t.arrive) + '" min="' + today() + '" required></div><div class="field"><label for="tr-l">Available until</label><input id="tr-l" name="leave" type="date" class="input" value="' + val('leave', t.leave) + '" min="' + today() + '" required></div></div>'
+      + '<label class="check-row"><input type="checkbox" name="available" id="tr-av" ' + ((F.available ?? t.available) ? 'checked' : '') + '> Available for work while I’m there</label>'
+      + '<div class="field"><label for="tr-n">Note (optional)</label><input id="tr-n" name="note" class="input" value="' + val('note', t.note) + '" maxlength="140" placeholder="Looking for framing work, 3 months"></div>'
+      + '<label class="check-row"><input type="checkbox" name="showDates" id="tr-sd" ' + ((F.showDates ?? (t.showDates !== false)) ? 'checked' : '') + '> Show my exact dates (off: people just see you’re visiting)</label>'
+      + '<p class="xs muted" style="margin:0">Your trip shows on your Passport and to people in that area from 60 days before you arrive until you leave. It ends on its own.</p>'
+      + '<p class="xs err" id="tr-err" role="alert" hidden></p><button class="btn gold block" type="submit" id="tr-save">' + (S.trip ? 'Save trip' : 'Start Travel Mode') + '</button></form>'; };
+  const locSheet = () => { const L = curLoc(), rec = recents(), home = homeOf();
+    const opt = (act, label, sub, on, extra) => '<button class="opt loc-opt' + (on ? ' on' : '') + '" type="button" data-action="' + act + '"' + (extra || '') + '><span class="grow"><b>' + label + '</b>' + (sub ? '<span class="xs muted" style="display:block">' + sub + '</span>' : '') + '</span>' + (on ? '<span class="pill gold tiny">Showing</span>' : '') + '</button>';
+    return sheetHead('Where do you want to look?') + '<div>'
+      + opt('loc-home', '🏠 Home', esc(placeTxt(home) || 'Your home town'), !L)
+      + (tripLive() ? opt('loc-trip', '✈️ ' + esc(placeTxt(S.trip)), 'Your trip · people there can see you’re coming', L?.mode === 'trip') : '')
+      + rec.map((p, i) => opt('loc-recent', '🧭 ' + esc(placeTxt(p)), 'Recent', L?.mode === 'city' && L.place.city === p.city && L.place.region === p.region, ' data-i="' + i + '"')).join('')
+      + '</div><form data-form="loc-browse" class="stack" style="margin-top:12px" novalidate><div class="field"><label for="lc-c">Browse another city</label><input id="lc-c" name="city" class="input" list="place-list" data-place="lc" placeholder="Town, like Boise or Auckland" autocomplete="off" autocapitalize="words" maxlength="80"></div>'
+      + '<div class="g2"><div class="field"><label for="lc-r">State / region</label><input id="lc-r" name="region" class="input" maxlength="40"></div><div class="field"><label for="lc-k">Country</label><input id="lc-k" name="country" class="input" maxlength="56" placeholder="US"></div></div><datalist id="place-list"></datalist>'
+      + '<p class="xs err" id="lc-err" role="alert" hidden></p><button class="btn gold block" type="submit">Show this city</button><p class="xs muted" style="margin:0">Browsing is private. It isn’t shown on your Passport and nobody sees which cities you look at.</p></form>'; };
+  { const rs = renderSheet; renderSheet = (sh) => { const k = sh?.key; if (k === 'trip-edit') return tripForm(); if (k === 'loc-pick') return locSheet(); if (k === 'trip-end') return sheetHead('End your trip?') + '<div class="stack"><p class="sm" style="margin:0">The Visiting badge comes off your Passport and people there won’t see you’re coming.</p><button class="btn danger block" type="button" data-action="trip-end-do">End trip</button><button class="btn ghost block" type="button" data-action="close-sheet">Keep it</button></div>'; return rs(sh); }; }
+
+  const go2 = (v) => { locSet(v); S.away = null; S.feed = S.feed; sheetKey = undefined; S.sheet = null; if (S.route === 'crew' || S.route === 'jobs') refresh({ base: false }); else go('#/crew'); };
+  Object.assign(ACTIONS, {
+    'trip-edit': () => { S.tripForm = null; sheetKey = null; setState((s) => { s.sheet = { key: 'trip-edit' }; }); },
+    'trip-end': () => { sheetKey = null; setState((s) => { s.sheet = { key: 'trip-end' }; }); },
+    'trip-end-do': async () => { const ok = await run(() => sbr('clear_trip'), 'Trip ended. The badge is off your Passport.'); if (ok === undefined) return; S.trip = null; if (locGet().mode === 'trip') locSet({ mode: 'home' }); S.away = null; sheetKey = undefined; S.sheet = null; render(); },
+    'loc-home': () => go2({ mode: 'home' }),
+    'loc-trip': () => { if (!tripLive()) return toast('Your trip isn’t showing yet. It starts 60 days before you arrive.', true); go2({ mode: 'trip' }); },
+    'loc-recent': (d) => { const p = recents()[Number(d.i)]; if (p) go2({ mode: 'city', place: p }); },
+  });
+  document.addEventListener('submit', async (e) => {
+    const f = e.target.closest?.('form[data-form="trip-save"], form[data-form="loc-browse"]'); if (!f) return; e.preventDefault(); e.stopImmediatePropagation();
+    const fd = Object.fromEntries(new FormData(f));
+    if (f.dataset.form === 'loc-browse') { const err = f.querySelector('#lc-err'); const pl = resolvePlace({ city: fd.city, region: fd.region, country: fd.country }, S.placeKnown);
+      if (pl.error) { err.textContent = pl.error === 'Enter your town' ? 'Type a town first' : pl.error.replace('your state', 'the state'); err.hidden = false; return; }
+      const p = { city: pl.city, region: pl.region, country: pl.country || '', lat: pl.lat, lng: pl.lng }; const h = homeOf();
+      if (p.city.toLowerCase() === String(h.city).toLowerCase() && p.region === h.region && (p.country || '') === (h.country || '')) { go2({ mode: 'home' }); return; }
+      addRecent(p); go2({ mode: 'city', place: p }); return; }
+    const err = f.querySelector('#tr-err'), btn = f.querySelector('#tr-save'); const show = (m) => { err.textContent = m; err.hidden = false; };
+    S.tripForm = { city: fd.city, region: fd.region, country: fd.country, arrive: fd.arrive, leave: fd.leave, note: fd.note, available: !!fd.available, showDates: !!fd.showDates };
+    const pl = resolvePlace({ city: fd.city, region: fd.region, country: fd.country }, S.placeKnown);
+    if (pl.error) return show(pl.error === 'Enter your town' ? 'Add the town you’re going to' : pl.error.replace('your state', 'the state'));
+    if (!fd.arrive || !fd.leave) return show('Add your arrival date and the date you’re available until');
+    if (fd.leave < fd.arrive) return show('“Available until” is before your arrival date');
+    if (fd.leave < today()) return show('That trip is already over');
+    btn.disabled = true; btn.textContent = 'Saving…';
+    try { S.trip = await sbr('set_trip', { p_city: pl.city, p_region: pl.region, p_country: pl.country || '', p_lat: pl.lat, p_lng: pl.lng, p_arrive: fd.arrive, p_leave: fd.leave, p_available: !!fd.available, p_note: fd.note || '', p_show_dates: !!fd.showDates }); }
+    catch (x) { btn.disabled = false; btn.textContent = S.trip ? 'Save trip' : 'Start Travel Mode'; return show(x.message || 'Couldn’t save your trip'); }
+    S.tripForm = null; sheetKey = undefined; S.sheet = null; toast(S.trip.live ? '✈️ Travel Mode is on. Your Passport says Visiting ' + S.trip.city : '✈️ Trip saved. It shows 60 days before you arrive.'); render();
+  }, true);
+
+  // How Kallus works
+  { const i = HP_WALK.findIndex((x) => x[0] === 'Stickers');
+    HP_WALK.splice(i >= 0 ? i + 1 : HP_WALK.length, 0, ['Travel Mode', 'Your reputation travels with you.', 'Heading somewhere for work, even another country? On your Passport tap <b>Plan a trip</b>, pick the town and your dates and switch on <b>Available for work</b>. Your Passport says “Visiting Queenstown”, and people and companies there see you’re coming and can message you. Not planning a trip? Tap <b>Browse a city</b> on Proof or Jobs to look around any town privately, and <b>Back to Home</b> to return.',
+      '<div class="hp-m" aria-hidden="true"><div class="loc-bar away"><span class="loc-ic">✈️</span><span class="grow sm">Your trip: <b>Queenstown, NZ</b></span><span class="btn small gold">Back to Home</span></div><div class="trip-badge"><span class="trip-ic">✈️</span><span class="trip-t"><b>Visiting Queenstown, NZ · Jan 5 – Mar 20</b> <span class="pill ok tiny">Available for work</span></span></div></div>']); }
+  document.addEventListener('input', (e) => { const f = e.target.closest?.('form[data-form="trip-save"], form[data-form="loc-browse"]'); const er = f && f.querySelector('#tr-err, #lc-err'); if (er) er.hidden = true; });
+  window.__travel = { curLoc, locGet };   // test hook (read-only)
+}
