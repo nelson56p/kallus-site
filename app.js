@@ -91,6 +91,8 @@ const CREW_PALETTE = ['#7c8cff', '#3fa7d6', '#9be7ff', '#2ec4b6', '#34a56f', '#a
 const CREW_RESERVED = new Set('new edit create start delete admin api auth login logout signin signup settings kallus support help about crew crews me jobs job passport post posts p c u share confirm official staff moderator mod root system null undefined www app vibe proof company compose onboard invite join'.split(' '));
 const crewSlugify = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
 const crewHref = (c) => `#/crews/${encodeURIComponent(c?.slug || c?.id || '')}`;
+const HANDLE_OK = /^[A-Za-z0-9._]{3,20}$/;
+const profileLink = (id, handle) => (handle && HANDLE_OK.test(handle) ? `${CONFIG.publicBase}/@${handle}` : `${CONFIG.publicBase}/u/${encodeURIComponent(id || '')}`);   // kallus.app/@name when there is a handle (same page as /u/<id>), the id link only without one
 const crewInvite = (c) => `${CONFIG.publicBase}/crews/${encodeURIComponent(c?.slug || c?.id || '')}`;
 const isSystemCrew = (c) => (c?.is_system ?? !c?.created_by);
 // usernames (migration 011 §9): same rules the database enforces
@@ -1548,9 +1550,17 @@ class SupabaseAdapter {
       jobs: (j.jobs || []).map((x) => ({ id: x.id, title: x.title, trade: x.trade, city: x.city, region: x.region, payMin: Number(x.pay_min), payMax: Number(x.pay_max), payUnit: x.pay_unit, type: x.job_type, createdAt: x.created_at, employer: { name: x.employer } })) };
   }
   async toggleLike(postId, userId) { const { data } = await this.sb.from('post_likes').select('post_id').eq('post_id', postId).eq('user_id', userId).maybeSingle(); if (data) await this._q(this.sb.from('post_likes').delete().eq('post_id', postId).eq('user_id', userId)); else await this._q(this.sb.from('post_likes').insert({ post_id: postId, user_id: userId })); return this.getPost(postId, userId); }
-  async _uploadPhotos(bucket, userId, photos = [], sub = '') { const paths = []; for (const p of photos) { if (p.type !== 'upload' || !p.src?.startsWith('data:')) continue; const blob = dataUrlToBlob(p.src); const path = `${userId}/${sub}${crypto.randomUUID()}.jpg`; await this._q(this.sb.storage.from(bucket).upload(path, blob, { contentType: 'image/jpeg' })); paths.push(path); } return paths; }
+  async _uploadPhotos(bucket, userId, photos = [], sub = '') {   // up to 3 uploads at a time, order kept; if one fails, the ones already stored are removed
+    const list = photos.filter((p) => p.type === 'upload' && p.src?.startsWith('data:')), paths = list.map(() => `${userId}/${sub}${crypto.randomUUID()}.jpg`);
+    for (let i = 0; i < list.length; i += 3) {
+      const res = await Promise.allSettled(list.slice(i, i + 3).map((p, j) => this._q(this.sb.storage.from(bucket).upload(paths[i + j], dataUrlToBlob(p.src), { contentType: 'image/jpeg' }))));
+      const bad = res.find((r) => r.status === 'rejected');
+      if (bad) { await this.sb.storage.from(bucket).remove(paths.slice(0, i + 3)).catch(() => {}); throw bad.reason; }
+    }
+    return paths;
+  }
   async _uploadClip(userId, v) { const mt = clipType(v.blob?.type || v.mime); const path = `${userId}/clips/${crypto.randomUUID()}.${mt === 'video/webm' ? 'webm' : mt === 'video/quicktime' ? 'mov' : 'mp4'}`; await this._q(this.sb.storage.from('post-clips').upload(path, v.blob, { contentType: mt, cacheControl: '31536000' })); return path; }
-  async createPost(authorId, d) { const photoPaths = await this._uploadPhotos('post-photos', authorId, d.photos); const clip = d.video ? await this._uploadClip(authorId, d.video).catch(async (e) => { if (photoPaths.length) await this.sb.storage.from('post-photos').remove(photoPaths).catch(() => {}); throw e; }) : null;
+  async createPost(authorId, d) { const photoPaths = await this._uploadPhotos('post-photos', authorId, (d.photos || []).slice(0, 10)); const clip = d.video ? await this._uploadClip(authorId, d.video).catch(async (e) => { if (photoPaths.length) await this.sb.storage.from('post-photos').remove(photoPaths).catch(() => {}); throw e; }) : null;
     try { const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId, ...(clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : {}) }).select('id').single()); return this.getPost(r.id, authorId); }
     catch (e) { if (clip) { await this.sb.storage.from('post-clips').remove([clip]).catch(() => {}); if (photoPaths.length) await this.sb.storage.from('post-photos').remove(photoPaths).catch(() => {}); } throw e; } }
   async deletePost(postId) {
@@ -1565,12 +1575,13 @@ class SupabaseAdapter {
   async listWorkEntries(workerId) { return (await this._q(this.sb.from('work_entries').select(WORK_COLS).eq('worker_id', workerId).order('work_date', { ascending: false }).order('created_at', { ascending: false }).limit(120))).map(Row.work); }
   async addWorkEntry(workerId, d) {
     const v = Domain.workInput(d);
-    const paths = await this._uploadPhotos('post-photos', workerId, v.photos, 'work/');
+    const postPh = d.alsoPost ? (d.photos || []).filter(Boolean).slice(0, 10) : [];   // a post holds up to 10 photos; the Passport entry keeps the first 6
+    const allPaths = await this._uploadPhotos('post-photos', workerId, postPh.length > v.photos.length ? postPh : v.photos, 'work/'), paths = allPaths.slice(0, 6);
     if (!paths.length) throw new Error('Add at least one photo of the finished work');
-    const clip = d.video ? await this._uploadClip(workerId, d.video).catch(async (e) => { await this.sb.storage.from('post-photos').remove(paths).catch(() => {}); throw e; }) : null, cv = clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : {};
+    const clip = d.video ? await this._uploadClip(workerId, d.video).catch(async (e) => { await this.sb.storage.from('post-photos').remove(allPaths).catch(() => {}); throw e; }) : null, cv = clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : {};
     let postId = null, postFailed = false;
     if (d.alsoPost) {
-      try { postId = (await this._q(this.sb.from('posts').insert({ author_id: workerId, category: d.postCategory || 'work', body: d.postBody ?? v.description, tags: Domain.hashTags(v.tags), photo_paths: paths.slice(0, 6), crew_id: v.crewId, ...cv }).select('id').single())).id; }
+      try { postId = (await this._q(this.sb.from('posts').insert({ author_id: workerId, category: d.postCategory || 'work', body: d.postBody ?? v.description, tags: Domain.hashTags(v.tags), photo_paths: allPaths, crew_id: v.crewId, ...cv }).select('id').single())).id; }
       catch (e) { console.warn('work → Vibe post', e); postFailed = true; }
     }
     try {
@@ -1578,7 +1589,7 @@ class SupabaseAdapter {
       return { ...Row.work(r), postFailed };
     } catch (e) {
       if (postId) await this.sb.from('posts').delete().eq('id', postId);
-      await this.sb.storage.from('post-photos').remove(paths);
+      await this.sb.storage.from('post-photos').remove(allPaths);
       if (clip) await this.sb.storage.from('post-clips').remove([clip]).catch(() => {});
       throw e;
     }
@@ -1751,7 +1762,7 @@ const S = {
   jobTab: { worker: 'listings', employer: 'seekers' }, jobF: { trade: 'all', radius: 0, q: '', minPay: '' }, seekF: { trade: 'all', radius: 150, minHours: 0, verifiedOnly: false },
   dm: { draft: '', photo: null, warned: null, atBottom: true, scrollBottom: false, typingUntil: 0 }, dmInbox: null, cgInbox: null, dmThread: null, dmUnread: null,
   session: null, authTab: 'signin', authMsg: null, companyCode: null,
-  confirm: null, confirmDispute: false, shared: null, compose: { photo: null, crewId: null }, placeKnown: [], crewPage: null, crewPosts: null, sheet: null, lastLink: null, installEvt: null,
+  confirm: null, confirmDispute: false, shared: null, compose: { photo: null, photos: [], crewId: null }, placeKnown: [], crewPage: null, crewPosts: null, sheet: null, lastLink: null, installEvt: null,
 };
 const meId = () => (LIVE ? S.session?.user?.id || null : ACCOUNTS[S.role]);
 const isEmployer = () => (LIVE ? S.me?.kind === 'employer' : S.role === 'employer');
@@ -2252,10 +2263,73 @@ function viewPlace() {
 const PH_RATIO = new Map();   // photo src -> width/height (clamped like Instagram, 4:5 .. 1.91:1), so re-renders don't jump
 const phRatio = (ph) => (ph?.type === 'upload' ? PH_RATIO.get(ph.src) || 0.8 : 4 / 3);
 document.addEventListener('load', (e) => {
-  const img = e.target; if (img.tagName !== 'IMG' || !img.closest?.('.ig-ph')) return;
+  const img = e.target; if (img.tagName !== 'IMG' || !img.closest?.('.ig-ph') || img.closest('.ph-s:not(:first-child)')) return;
   const r = Math.min(1.91, Math.max(0.8, img.naturalWidth / img.naturalHeight || 0.8)); const src = img.getAttribute('src');
   if (Math.abs((PH_RATIO.get(src) || 0.8) - r) > 0.01 || !PH_RATIO.has(src)) { PH_RATIO.set(src, r); img.closest('.ig-ph').style.aspectRatio = String(r); }
 }, true);
+// multi-photo posts (v58): a post holds up to 10 photos (posts.photo_paths, first = cover). Swipe carousel with dots and a 1/N counter, swipe gallery on tap.
+const MAX_POST_PHOTOS = () => (LIVE ? 10 : 4);
+const CAR_POS = new Map();   // post id -> photo index shown, so a re-render keeps the swipe position
+const phMulti = (p) => !p.video && (p.photos || []).length > 1 && p.photos.every((x) => x?.type === 'upload' && x.src);
+const carLabel = (i, n) => 'Photo ' + (i + 1) + ' of ' + n + '. Swipe for more. Tap to view full, double-tap to like';
+function multiPhotoHtml(p) {
+  const ph = p.photos, n = ph.length, i0 = Math.min(n - 1, CAR_POS.get(p.id) || 0);
+  return `<a href="#/post/${esc(p.id)}" class="photo ig-ph ph-multi" data-post-photo="${esc(p.id)}" data-pos="${i0 === 0 ? 'first' : i0 === n - 1 ? 'last' : 'mid'}" style="aspect-ratio:${phRatio(ph[0])}" aria-label="${carLabel(i0, n)}">
+    <div class="ph-track" data-car="${esc(p.id)}" data-i="${i0}">${ph.map((x) => `<div class="ph-s">${photoHtml(x, false)}</div>`).join('')}</div>
+    <span class="count" data-car-count>${i0 + 1}/${n}</span>
+    <span class="ph-nav prev" data-car-nav="-1" aria-hidden="true">‹</span><span class="ph-nav next" data-car-nav="1" aria-hidden="true">›</span>
+    <span class="ph-dots" aria-hidden="true">${ph.map((_, k) => `<i${k === i0 ? ' class="on"' : ''}></i>`).join('')}</span></a>`;
+}
+function carSync(t) {
+  const n = t.children.length, i = Math.max(0, Math.min(n - 1, Math.round(t.scrollLeft / (t.clientWidth || 1))));
+  if (Number(t.dataset.i) === i) return;
+  t.dataset.i = String(i); if (t.dataset.car) CAR_POS.set(t.dataset.car, i);
+  const h = t.parentElement; if (!h) return;
+  const c = h.querySelector('[data-car-count]'); if (c) c.textContent = (i + 1) + '/' + n;
+  h.querySelectorAll('.ph-dots i').forEach((d, k) => d.classList.toggle('on', k === i));
+  h.dataset.pos = i === 0 ? 'first' : i === n - 1 ? 'last' : 'mid'; h.setAttribute('aria-label', carLabel(i, n));
+}
+const carStep = (t, d) => { const n = t.children.length, i = Math.max(0, Math.min(n - 1, (Number(t.dataset.i) || 0) + d)); t.scrollTo({ left: i * t.clientWidth, behavior: 'smooth' }); };
+document.addEventListener('scroll', (e) => { const t = e.target; if (t?.classList?.contains('ph-track')) carSync(t); }, true);
+new MutationObserver((ms) => { for (const m of ms) for (const nd of m.addedNodes) { if (nd.nodeType !== 1) continue; for (const t of (nd.matches?.('.ph-track') ? [nd] : nd.querySelectorAll?.('.ph-track') || [])) { const i = Number(t.dataset.i) || 0; if (i && t.clientWidth) t.scrollLeft = i * t.clientWidth; } } }).observe(document.body, { childList: true, subtree: true });
+/** Full-screen swipe gallery (the existing viewer, with swipe between photos). onClose(i) gets the photo it ended on. */
+function openGallery(ph, start, onClose) {
+  const box = document.createElement('div'); box.className = 'lightbox lb-gal'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Photos'); box.tabIndex = -1;
+  const tr = document.createElement('div'); tr.className = 'lb-track';
+  ph.forEach((x, k) => { const s = document.createElement('div'); s.className = 'lb-s'; const im = document.createElement('img'); im.src = safeImg(x.src); im.alt = 'Photo ' + (k + 1) + ' of ' + ph.length; s.append(im); tr.append(s); });
+  const num = document.createElement('span'); num.className = 'lb-n'; num.setAttribute('aria-live', 'polite');
+  const dots = document.createElement('span'); dots.className = 'lb-dots'; dots.setAttribute('aria-hidden', 'true'); dots.innerHTML = ph.map(() => '<i></i>').join('');
+  let i = Math.max(0, Math.min(ph.length - 1, start || 0));
+  const upd = () => { num.textContent = (i + 1) + '/' + ph.length; dots.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === i)); };
+  const step = (d) => tr.scrollTo({ left: Math.max(0, Math.min(ph.length - 1, i + d)) * tr.clientWidth, behavior: 'smooth' });
+  tr.addEventListener('scroll', () => { const k = Math.max(0, Math.min(ph.length - 1, Math.round(tr.scrollLeft / (tr.clientWidth || 1)))); if (k !== i) { i = k; upd(); } });
+  const nav = (cls, d, label, txt) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'lb-nav ' + cls; b.setAttribute('aria-label', label); b.textContent = txt; b.addEventListener('click', (e) => { e.stopPropagation(); step(d); }); return b; };
+  const x = document.createElement('button'); x.type = 'button'; x.className = 'lb-x'; x.setAttribute('aria-label', 'Close'); x.innerHTML = icon('i-x');
+  const close = () => { box.remove(); document.removeEventListener('keydown', key); if (onClose) onClose(i); };
+  const key = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1); };
+  box.append(tr, num, dots, nav('prev', -1, 'Previous photo', '‹'), nav('next', 1, 'Next photo', '›'), x);
+  box.addEventListener('click', close); document.addEventListener('keydown', key); document.body.append(box); tr.scrollLeft = i * tr.clientWidth; upd(); box.focus();
+}
+/** Compose: add / reorder / remove photos. S.compose.photos is the ordered list (photo = photos[0]); a clip or demo scene leaves it empty. */
+function composeSetPhotos(list) { S.compose.photos = list; S.compose.photo = list[0] || null; }
+async function addComposePhotos(files, append) {
+  const max = MAX_POST_PHOTOS(), imgs = files.filter((f) => !isClipFile(f));
+  if (imgs.length < files.length) toast('Clips can’t be mixed with photos. Post a clip on its own.', true);
+  if (!imgs.length) return;
+  const cur = append && S.compose.photo?.type === 'upload' ? (S.compose.photos?.length ? S.compose.photos : [S.compose.photo]) : [];
+  const room = max - cur.length; if (room <= 0) { toast('Up to ' + max + ' photos per post', true); return; }
+  if (imgs.length > room) toast('Up to ' + max + ' photos per post. Added the first ' + room + '.', true);
+  const added = []; for (const f of imgs.slice(0, room)) { const src = await run(() => readPhoto(f)); if (src) added.push({ type: 'upload', src, alt: 'Uploaded photo' }); }
+  if (!added.length) return;
+  composeSetPhotos([...cur, ...added]); updateComposePreview(); aiFill();
+}
+function cpStrip() {
+  const ph = S.compose.photos || [], n = ph.length, max = MAX_POST_PHOTOS();
+  if (!n || S.compose.photo?.type !== 'upload') return '';
+  const add = n < max ? `<label class="cp2-add${n === 1 ? ' solo' : ''}">${icon('i-plus')}<span>${n === 1 ? 'Add more photos' : 'Add'}</span><input type="file" accept="image/*" multiple class="sr-only" data-action="add-photos"></label>` : '';
+  if (n === 1) return `<div class="cp2-strip one">${add}${add ? `<span class="xs muted">1/${max}</span>` : ''}</div>`;
+  return `<div class="cp2-strip" role="list" aria-label="Your photos. The first one is the cover.">${ph.map((p, i) => `<div class="cp2-th" role="listitem"><span class="cp2-thn">${i + 1}</span>${photoHtml(p, false)}<button type="button" class="cp2-thx" data-action="cp-photo-rm" data-i="${i}" aria-label="Remove photo ${i + 1}">${icon('i-x')}</button><span class="cp2-mv"><button type="button" data-action="cp-photo-mv" data-i="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move photo ${i + 1} earlier">‹</button><button type="button" data-action="cp-photo-mv" data-i="${i}" data-d="1" ${i === n - 1 ? 'disabled' : ''} aria-label="Move photo ${i + 1} later">›</button></span></div>`).join('')}${add}</div><p class="xs muted cp2-cnt">${n}/${max} photos. The first one is the cover. Use ‹ › to reorder.</p>`;
+}
 function likesLine(p) {
   const n = p.likeCount || 0; if (!n) return '';
   if (p.likedBy) return `<div class="ig-likes">Liked by <b>${esc(p.likedBy)}</b>${n > 1 ? ` and <b>${n - 1} other${n - 1 === 1 ? '' : 's'}</b>` : ''}</div>`;
@@ -2275,7 +2349,7 @@ function postCard(p, full = false) {
   return `<article class="ig${full ? ' full' : ''}" aria-label="Post by ${esc(a.displayName)}">
     <header class="ig-h">${av(a, 'sm')}<div class="ig-meta"><div class="ig-nl"><a class="ig-n" href="#/u/${esc(a.id)}">${esc(a.displayName)}</a>${seal(a.badge?.verified)}</div><div class="ig-l2">${a.handle ? `@${esc(a.handle)}` : ''}${place.length ? ` · ${place.map((x) => (x.startsWith('<a') ? x : esc(x))).join(' · ')}` : ''}</div></div>
       <button class="iconbtn ig-more" type="button" data-action="post-menu" data-id="${esc(p.id)}" aria-label="More options">${icon('i-more')}</button></header>
-    ${photo && p.video ? clipHtml(p) : photo ? `<a href="#/post/${esc(p.id)}" class="photo ig-ph" data-post-photo="${esc(p.id)}" style="aspect-ratio:${phRatio(photo)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo, false)}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : `<div class="ig-text">${esc(p.body || '')}</div>`}
+    ${photo && p.video ? clipHtml(p) : photo && phMulti(p) ? multiPhotoHtml(p) : photo ? `<a href="#/post/${esc(p.id)}" class="photo ig-ph" data-post-photo="${esc(p.id)}" style="aspect-ratio:${phRatio(photo)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo, false)}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : `<div class="ig-text">${esc(p.body || '')}</div>`}
     <div class="ig-acts">
       <button class="ig-a" type="button" data-action="like" data-id="${esc(p.id)}" aria-pressed="${p.liked}" aria-label="${p.liked ? 'Unlike' : 'Like'}">${icon('i-heart')}</button>
       <button class="ig-a" type="button" data-action="${full ? 'focus-comment' : 'open-comments'}" data-id="${esc(p.id)}" aria-label="Comment">${icon('i-comment')}</button>
@@ -2403,18 +2477,18 @@ function viewCrewPage() {
 }
 const AI_PRIVACY = 'Kallus uses captions people keep to make AI suggestions better. Your info stays in Kallus.';
 function viewCompose() {
-  const ph = S.compose.photo, crop = S.compose.crop || 'orig', scenes = Object.keys(SCENES);
+  const ph = S.compose.photo, crop = S.compose.crop || 'orig', scenes = Object.keys(SCENES), multi = (S.compose.photos || []).length > 1;
   const thumbs = LIVE ? '' : `<div class="cp2-demo"><div class="xs muted">Or try a demo photo</div><div class="thumbs" role="group" aria-label="Demo illustrations">${scenes.map((k) => `<button type="button" data-action="pick-scene" data-scene="${k}" aria-pressed="${ph?.scene === k}" aria-label="${esc(SCENES[k].label)}"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SCENES[k].svg}</svg></button>`).join('')}</div></div>`;
   const aiRow = ph ? `<div class="cp2-ai"><button type="button" class="ai-chip" data-action="ai-fill" ${S.compose.aiBusy ? 'disabled aria-busy="true"' : ''}>✨ ${S.compose.aiBusy ? 'Reading photo…' : 'AI fill'}</button>${S.compose.ai ? `<span class="ai-hint" id="cp-ai-hint">Suggested by AI, edit anything <button type="button" data-action="ai-clear">Clear</button></span>` : ''}</div><p class="ai-note" id="cp-ai-note">${AI_PRIVACY}</p>` : '';
   return `<form data-form="create-post" class="stack compose2${S.compose.aiBusy ? ' ai-busy' : ''}">
     ${S.compose.aiHint && !isEmployer() ? '<div class="cp2-tip"><span aria-hidden="true">✨</span><span>Pick a job photo and <b>AI fill</b> writes the caption for you.</span></div>' : ''}
-    ${S.compose.clipJob ? clipJobHtml() : ph ? `<div class="cp2-prev crop-${crop}${ph.type === 'video' ? ' is-clip' : ''}" id="cp-preview">${ph.type === 'video' ? composeClipHtml(ph) : photoHtml(ph, false)}<button type="button" class="cp2-x" id="cp-clear" data-action="clear-photo" aria-label="Remove photo">${icon('i-x')}</button><label class="cp2-swap">Change<input type="file" accept="image/*,video/*" class="sr-only" data-action="pick-photo"></label></div>
+    ${S.compose.clipJob ? clipJobHtml() : ph ? `<div class="cp2-prev crop-${crop}${ph.type === 'video' ? ' is-clip' : ''}" id="cp-preview">${ph.type === 'video' ? composeClipHtml(ph) : photoHtml(ph, false)}${multi ? '' : `<button type="button" class="cp2-x" id="cp-clear" data-action="clear-photo" aria-label="Remove photo">${icon('i-x')}</button><label class="cp2-swap">Change<input type="file" accept="image/*,video/*" class="sr-only" data-action="pick-photo"></label>`}</div>${cpStrip()}
       ${ph.type === 'upload' ? `<div class="seg cp2-crop" role="group" aria-label="Crop">${[['orig', 'Original'], ['square', 'Square'], ['portrait', '4:5']].map(([k, l]) => `<button type="button" data-action="cp-crop" data-v="${k}" aria-pressed="${crop === k}">${l}</button>`).join('')}</div>` : ''}`
-    : `<label class="cp2-pick" id="cp-preview">${icon('i-camera')}<b>Choose a photo or clip</b><span class="xs muted">Up to 15 seconds of video, or just write below</span><input type="file" accept="image/*,video/*" class="sr-only" data-action="pick-photo"></label>${thumbs}`}
+    : `<label class="cp2-pick" id="cp-preview">${icon('i-camera')}<b>Choose photos or a clip</b><span class="xs muted">Up to ${MAX_POST_PHOTOS()} photos, or 15 seconds of video. Or just write below</span><input type="file" accept="image/*,video/*" multiple class="sr-only" data-action="pick-photo"></label>${thumbs}`}
     ${aiRow}
     <div class="field"><label for="cp-body" class="sr-only">Caption</label><textarea id="cp-body" name="body" class="input cp2-cap" maxlength="2000" placeholder="${ph ? 'Write a caption…' : 'What did you build, fix, catch or haul?'}"></textarea></div>
     <div class="cp2-cats" role="radiogroup" aria-label="Type of post">${Object.entries(CATEGORIES).map(([k, l], i) => `<label class="chip"><input type="radio" name="category" value="${k}" ${i === 0 ? 'checked' : ''} class="sr-only"> ${esc(l)}</label>`).join('')}</div>
-    ${isEmployer() ? '' : `<label class="card pp-toggle" for="cp-pp"><span class="grow"><b class="sm">Add to my Passport</b><span class="xs muted">Saves it as finished work. Needs a photo or clip.</span></span><span class="switch"><input type="checkbox" id="cp-pp" name="addToPassport" checked><span class="tr"></span></span></label>`}
+    ${isEmployer() ? '' : `<label class="card pp-toggle" for="cp-pp"><span class="grow"><b class="sm">Add to my Passport</b><span class="xs muted">Saves it as finished work. Needs a photo or clip.${(S.compose.photos || []).length > 6 ? ' Your Passport keeps the first 6 photos.' : ''}</span></span><span class="switch"><input type="checkbox" id="cp-pp" name="addToPassport" checked><span class="tr"></span></span></label>`}
     <details class="cp2-more"${S.compose.crewId ? ' open' : ''}><summary>More options</summary><div class="stack" style="margin-top:10px">
       <div class="field"><label for="cp-tags">Tags</label><input id="cp-tags" name="tags" class="input" placeholder="electrical, bozeman, elk" autocomplete="off"></div>
       ${isEmployer() ? '' : `<div class="field"><label for="cp-ppd">Passport line</label><input id="cp-ppd" name="ppDesc" class="input" maxlength="160" placeholder="Ran 200A service upgrade, panel swap, residential" autocomplete="off"><input type="hidden" id="cp-ppt" name="ppTrade"></div>`}
@@ -2970,7 +3044,7 @@ function renderSheet(sh) {
   if (k === 'user-menu') {
     const st = connState(sh.id);
     return `${sheetHead(esc(sh.name || 'Options'))}<div>
-      <button class="opt" type="button" data-action="copy" data-text="${esc(S.user?.id === sh.id && S.user.handle ? `${CONFIG.publicBase}/@${S.user.handle}` : `${CONFIG.publicBase}/u/${sh.id}`)}">${icon('i-link')} Copy profile link</button>
+      <button class="opt" type="button" data-action="copy" data-text="${esc(profileLink(sh.id, S.user?.id === sh.id ? S.user.handle : S.me?.id === sh.id ? S.me.handle : null))}">${icon('i-link')} Copy profile link</button>
       ${st === 'connected' ? `<button class="opt" type="button" data-action="conn-remove" data-id="${esc(sh.id)}" data-name="${esc(sh.name || '')}">${icon('i-x')} Remove connection</button>` : ''}
       ${st === 'outgoing' ? `<button class="opt" type="button" data-action="conn-cancel" data-id="${esc(sh.id)}" data-name="${esc(sh.name || '')}">${icon('i-x')} Cancel request</button>` : ''}
       <button class="opt bad" type="button" data-action="open-sheet-x" data-sheet="report-user" data-id="${esc(sh.id)}" data-name="${esc(sh.name || '')}">${icon('i-flag')} Report ${esc(sh.name || '')}</button>
@@ -2988,7 +3062,7 @@ function renderSheet(sh) {
       <button class="btn danger block" type="button" data-action="block-do" data-id="${esc(sh.id)}" data-name="${esc(sh.name || '')}">Block</button>
       <button class="btn ghost block" type="button" data-action="close-sheet">Cancel</button></div>`;
   if (k === 'invite') {
-    const url = `${CONFIG.publicBase}/u/${encodeURIComponent(meId() || '')}`;
+    const url = profileLink(meId(), S.me?.handle);
     return `${sheetHead('Invite people to Kallus')}<div class="stack" style="text-align:center">
       <p class="sm muted" style="margin:0">Kallus is where the trades connect. Show this QR on the jobsite or send the link. New people land on your profile and can connect with you.</p>
       <div class="invite-qr">${qr(url, 'QR code to join Kallus', 'share-qr')}</div>
@@ -3346,6 +3420,8 @@ document.addEventListener('change', (e) => {
 // post photo gestures (v24): single tap = full photo, double tap = like (never unlikes)
 const findPost = (id) => [...(S.feed || []), S.post, ...(S.userPosts || []), ...(S.crewPosts || [])].find((x) => x && x.id === id);
 function openPhotoFull(a) {
+  const mp = a.classList.contains('ph-multi') ? findPost(a.dataset.postPhoto) : null;
+  if (mp && phMulti(mp)) { const id = mp.id; openGallery(mp.photos, CAR_POS.get(id) || 0, (i) => { CAR_POS.set(id, i); const t = document.querySelector(`.ph-track[data-car="${CSS.escape(id)}"]`); if (t) t.scrollTo({ left: i * t.clientWidth }); }); return; }
   const img = a.querySelector('img'); if (!img) { go(a.getAttribute('href')); return; }
   const box = document.createElement('div'); box.className = 'lightbox'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Full photo'); box.tabIndex = -1;
   const big = document.createElement('img'); big.src = img.currentSrc || img.src; big.alt = img.alt; box.append(big);
@@ -3356,6 +3432,7 @@ function openPhotoFull(a) {
 let photoTap = null;
 document.addEventListener('click', (e) => {
   const a = e.target.closest?.('a[data-post-photo]'); if (!a) return;
+  const cn = e.target.closest?.('[data-car-nav]'); if (cn) { e.preventDefault(); e.stopPropagation(); const t = a.querySelector('.ph-track'); if (t) carStep(t, Number(cn.dataset.carNav)); return; }
   e.preventDefault(); e.stopPropagation();
   const id = a.dataset.postPhoto;
   if (photoTap && photoTap.id === id) {   // second tap
@@ -3627,8 +3704,10 @@ const ACTIONS = {
   'share-post': async (d) => { const url = `${CONFIG.publicBase}/post/${d.id}`; if (navigator.share) { try { await navigator.share({ title: 'Kallus', text: 'Check out this post on Kallus', url }); } catch { /* dismissed */ } } else copyText(url); },
   'delete-post': async (d) => { await run(() => KallusAPI.deletePost(d.id, meId()), 'Post deleted'); S.sheet = null; if (S.route === 'post') go('#/proof'); else refresh(); },
   copy: (d) => copyText(d.text),
-  'pick-scene': (d) => { S.compose.photo = { type: 'scene', scene: d.scene }; updateComposePreview(); aiFill(); },
-  'clear-photo': () => { S.compose.photo = null; updateComposePreview(); },
+  'pick-scene': (d) => { S.compose.photos = []; S.compose.photo = { type: 'scene', scene: d.scene }; updateComposePreview(); aiFill(); },
+  'clear-photo': () => { S.compose.photos = []; S.compose.photo = null; updateComposePreview(); },
+  'cp-photo-mv': (d) => { const a = [...(S.compose.photos || [])], i = Number(d.i), j = i + Number(d.d); if (!a[i] || !a[j]) return; [a[i], a[j]] = [a[j], a[i]]; composeSetPhotos(a); updateComposePreview(); },
+  'cp-photo-rm': (d) => { const a = [...(S.compose.photos || [])]; a.splice(Number(d.i), 1); composeSetPhotos(a); updateComposePreview(); },
   resend: async (d) => { const e = await run(() => KallusAPI.resendConfirm(d.id, meId())); if (e) { await refresh(); setState((s) => { s.sheet = { key: 'link', token: e.token, hours: e.hours, workDate: e.workDate, foreman: e.foremanName, contact: e.foremanContact || '' }; }); } },
   revoke: async (d) => { await run(() => KallusAPI.revokeShareGrant(d.id, meId()), 'Link revoked. It stops working right away.'); refresh(); },
   print: () => window.print(),
@@ -3698,7 +3777,7 @@ function updateComposePreview() {   // cleanup (v28): re-render compose, keep ty
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]'); if (!el) return;
   const a = el.dataset.action;
-  if (['pick-photo', 'pick-avatar', 'pick-work-photos', 'pick-evidence', 'toggle-vis', 'toggle-pvis', 'toggle-hiring', 'job-filter', 'seek-filter', 'ob-kind'].includes(a)) return; // handled on change
+  if (['pick-photo', 'add-photos', 'pick-avatar', 'pick-work-photos', 'pick-evidence', 'toggle-vis', 'toggle-pvis', 'toggle-hiring', 'job-filter', 'seek-filter', 'ob-kind'].includes(a)) return; // handled on change
   if (el.tagName === 'A' && a !== 'close-sheet-nav') e.preventDefault();
   const fn = ACTIONS[a]; if (fn) fn({ ...el.dataset });
 });
@@ -3716,8 +3795,8 @@ document.addEventListener('change', async (e) => {
   }
   if (e.target.dataset?.place) { splitPlaceInput(e.target); return; }
   const el = e.target, a = el.dataset?.action; if (!a) return;
-  if (a === 'pick-photo' && el.files[0] && isClipFile(el.files[0])) { const f = el.files[0]; el.value = ''; pickClip(f); }
-  else if (a === 'pick-photo' && el.files[0]) { const src = await run(() => readPhoto(el.files[0])); if (src) { S.compose.photo = { type: 'upload', src, alt: 'Uploaded photo' }; updateComposePreview(); aiFill(); } }
+  if (a === 'pick-photo' && el.files.length === 1 && isClipFile(el.files[0])) { const f = el.files[0]; el.value = ''; pickClip(f); }
+  else if ((a === 'pick-photo' || a === 'add-photos') && el.files[0]) { const fl = [...el.files]; el.value = ''; await addComposePhotos(fl, a === 'add-photos'); }
   else if (a === 'pick-avatar' && el.files[0]) { const src = await run(() => cropSquare(el.files[0], LIVE ? 640 : 320)); el.value = ''; if (src) await saveAvatar(src); }
   else if (a === 'pick-work-photos' && el.files.length) { for (const file of [...el.files]) { if (workDraft.photos.length >= 6) { toast('Up to 6 photos per entry', true); break; } const src = await run(() => readPhoto(file, LIVE ? 1600 : 900)); if (src) workDraft.photos.push({ type: 'upload', src, alt: 'Work photo' }); } el.value = ''; updateWorkPhotos(); }
   else if (a === 'pick-evidence' && el.files[0]) { const src = await run(() => readPhoto(el.files[0], 800)); if (src) { evidencePhoto = { type: 'upload', src, alt: 'Jobsite photo' }; document.getElementById('lh-ph-l').textContent = `Photo added · ${el.files[0].name}`; } }
@@ -3857,7 +3936,7 @@ const FORMS = {
   },
   search: async (fd) => { S.search.q = String(fd.get('q') || ''); await runSearch(); document.getElementById('sq')?.blur(); },
   'create-post': async (fd) => {
-    const d = { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: S.compose.photo ? [S.compose.photo.type === 'video' ? { type: 'upload', src: S.compose.photo.src, alt: 'Clip poster' } : S.compose.photo] : [], video: S.compose.photo?.type === 'video' ? S.compose.photo.clip : null, crewId: fd.get('crewId') || null};
+    const d = { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: (S.compose.photo?.type === 'upload' && (S.compose.photos || []).length > 1) ? S.compose.photos.slice(0, MAX_POST_PHOTOS()) : S.compose.photo ? [S.compose.photo.type === 'video' ? { type: 'upload', src: S.compose.photo.src, alt: 'Clip poster' } : S.compose.photo] : [], video: S.compose.photo?.type === 'video' ? S.compose.photo.clip : null, crewId: fd.get('crewId') || null};
     const toPP = !isEmployer() && fd.get('addToPassport') === 'on' && d.photos.length > 0;
     let p;
     if (toPP) {   // one upload: work entry + linked Vibe post (keeps the chosen category and the full caption)
@@ -3866,7 +3945,7 @@ const FORMS = {
         (x) => (x.postFailed ? 'Added to your Passport. The Proof post didn’t go through.' : 'Posted to Proof and added to your Passport'));
       if (p) S.pp = null;
     } else p = await run(() => KallusAPI.createPost(meId(), d));
-    if (p) { S.compose.aiHint = false; S.compose.photo = null; S.compose.crewId = null; S.feedTab = 'everyone'; S.feedCat = 'all'; go('#/proof'); }
+    if (p) { S.compose.aiHint = false; S.compose.photo = null; S.compose.photos = []; S.compose.crewId = null; S.feedTab = 'everyone'; S.feedCat = 'all'; go('#/proof'); }
   },
   report: async (fd, form) => { const r = await run(() => KallusAPI.reportPost(form.dataset.id, meId(), { reason: fd.get('reason'), note: fd.get('note') }), 'Thanks. We’ll review it, and it’s hidden from your feed.'); if (r !== undefined) { S.sheet = null; if (S.route === 'post') go('#/proof'); else refresh(); } },
   'log-hours': async (fd) => {
@@ -4002,15 +4081,15 @@ function cropDataUrl(src, ratio) {
 {
   const fcp = FORMS['create-post'];
   FORMS['create-post'] = async (fd, form, sub) => {
-    const ph = S.compose.photo, crop = S.compose.crop;
-    if (ph?.type === 'upload' && crop && crop !== 'orig') { try { S.compose.photo = { ...ph, src: await cropDataUrl(ph.src, crop === 'square' ? 1 : 0.8) }; } catch (e) { console.warn(e); } }
+    const ph = S.compose.photo, phs = S.compose.photos, crop = S.compose.crop;
+    if (ph?.type === 'upload' && crop && crop !== 'orig') { try { const ratio = crop === 'square' ? 1 : 0.8, list = phs?.length > 1 ? phs : [ph], out = []; for (const x of list) out.push({ ...x, src: await cropDataUrl(x.src, ratio) }); S.compose.photo = out[0]; if (phs?.length > 1) S.compose.photos = out; } catch (e) { console.warn(e); S.compose.photo = ph; S.compose.photos = phs; } }
     await fcp(fd, form, sub);
-    if (S.compose.photo) S.compose.photo = ph; else { S.compose.crop = 'orig'; S.compose._src = null; }
+    if (S.compose.photo) { S.compose.photo = ph; S.compose.photos = phs; } else { S.compose.crop = 'orig'; S.compose._src = null; }
   };
 }
 document.addEventListener('click', (e) => {
   const a = e.target.closest?.('#tabbar a[href="#/compose"]'); if (!a || S.route === 'compose' || S.compose.photo || !matchMedia('(pointer: coarse)').matches) return;
-  let q = document.getElementById('quick-pick'); if (!q) { q = document.createElement('input'); q.type = 'file'; q.accept = 'image/*,video/*'; q.id = 'quick-pick'; q.className = 'sr-only'; q.dataset.action = 'pick-photo'; q.tabIndex = -1; q.setAttribute('aria-hidden', 'true'); document.body.append(q); }
+  let q = document.getElementById('quick-pick'); if (!q) { q = document.createElement('input'); q.type = 'file'; q.multiple = true; q.accept = 'image/*,video/*'; q.id = 'quick-pick'; q.className = 'sr-only'; q.dataset.action = 'pick-photo'; q.tabIndex = -1; q.setAttribute('aria-hidden', 'true'); document.body.append(q); }
   q.value = ''; try { q.click(); } catch {}
 }, true);
 
@@ -4326,7 +4405,7 @@ async function finishClip(job, start, len) {
   if (!poster) { try { const u = URL.createObjectURL(blob); poster = await clipFrame(u, dur / 3); URL.revokeObjectURL(u); } catch { return fail('Couldn’t read a frame from that clip. Try another one.'); } }
   const url = blob === job.file ? job.url : URL.createObjectURL(blob); if (blob !== job.file) URL.revokeObjectURL(job.url);
   S.compose.clipJob = null;
-  S.compose.photo = { type: 'video', src: poster, alt: 'Work clip', clip: { blob, url, duration: Math.round(Math.min(dur, CLIP_MAX_S) * 10) / 10, mime } };
+  S.compose.photos = []; S.compose.photo = { type: 'video', src: poster, alt: 'Work clip', clip: { blob, url, duration: Math.round(Math.min(dur, CLIP_MAX_S) * 10) / 10, mime } };
   clipRerender(); aiFill();
 }
 ACTIONS['clip-cancel'] = () => { const j = S.compose.clipJob; if (j) URL.revokeObjectURL(j.url); S.compose.clipJob = null; clipRerender(); };
