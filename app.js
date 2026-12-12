@@ -2925,7 +2925,7 @@ function viewAuth() {
       <p class="xs muted" style="margin:-4px 0 0">${companySoon() ? 'Employee, owner-operator or self-employed? Everyone joins as a Tradesperson. If you hire, turn on Hiring later to post jobs.' : 'Employee, owner-operator or self-employed? Pick Tradesperson. You can turn on Hiring later and still post jobs.'}</p>
       <div class="field"><label for="su-name">Full name (real names only)</label><input id="su-name" name="displayName" class="input" autocomplete="name" required minlength="2" maxlength="80"></div>
       <div class="field"><label for="su-email">Email</label><input id="su-email" name="email" type="email" class="input" autocomplete="email" required></div>
-      <div class="field"><label for="su-pw">Password (8+ characters)</label><input id="su-pw" name="password" type="password" class="input" autocomplete="new-password" required minlength="8"></div>
+      <div class="field"><label for="su-pw">Password (8+ characters, with a letter and a number)</label><input id="su-pw" name="password" type="password" class="input" autocomplete="new-password" required minlength="8"></div>
       <div class="agree-box">${agreeRow('su-agree')}</div>
       <button class="btn gold block" type="submit">Create account</button>
       <p class="xs muted" style="margin:0">We’ll email you a link to confirm your address.</p></form>`}
@@ -5377,6 +5377,7 @@ Object.assign(ACTIONS, {
     const prev = F.ai || {}, filled = {};
     for (const [id, val] of [['tl-brand', r.brand], ['tl-model', r.model], ['tl-type', r.type]]) { const el = document.getElementById(id); if (!el || !val) continue; if (el.value.trim() && !(el.value === prev[id])) continue; el.value = val; filled[id] = val; }
     F.ai = { ...prev, ...filled };
+    F.aiBag = F.aiBag || {}; for (const [id, fld] of [['tl-brand', 'brand'], ['tl-model', 'model'], ['tl-type', 'tool_type']]) if (filled[id]) aiMark(F.aiBag, 'tool', fld, filled[id], aiTradeKey());
     F.msg = Object.keys(filled).length ? '✨ AI filled this in. Check it and fix anything that’s off.' : '✨ AI made a guess, but you’d already filled those in.';
     tlStatus(esc(F.msg), false);
   }
@@ -5414,6 +5415,7 @@ Object.assign(ACTIONS, {
     err.hidden = true; const btn = f.querySelector('#tl-save'); btn.disabled = true; btn.textContent = 'Saving…';
     const ok = await run(() => API().tlSave(meId(), id, d), id ? 'Tool saved' : '🧰 Tool added to your Passport');
     if (ok === undefined) { btn.disabled = false; btn.textContent = id ? 'Save changes' : 'Add tool'; return; }
+    if (F.aiBag) aiFlush(F.aiBag, { brand: d.brand, model: d.model, tool_type: d.type });
     await tlAfter(S.tlBack);
   }, true);
 }
@@ -5929,3 +5931,24 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
   HP_WALK.splice(0, HP_WALK.length, ...order.map((k) => by[k]).filter(Boolean));
 }
 
+
+// v68: security cleanup (client). Tool reports + admin "Remove tool"; tool AI fills logged to ai_events like captions;
+// sign-up asks for a letter and a number (Supabase Auth now requires both for new passwords; existing passwords still sign in).
+{
+  REP_KIND.tool = 'Tool';
+  const TL_DONE = '<button class="btn block" type="button" data-action="close-sheet">Done</button>';
+  { const rs = renderSheet; renderSheet = (sh) => { const k = sh?.key;
+    if (k === 'report-tool') return reportForm('report-tool', sh.id, 'Report tool', 'Reports are private. We review every report within 24 hours.');
+    const h = rs(sh);
+    if (k === 'tl-view' && LIVE && meId() && !(S.tl?.own && S.tl.uid === meId()) && h.includes(TL_DONE))
+      return h.replace(TL_DONE, TL_DONE + '<button class="linkbtn xs tl-rep" type="button" data-action="open-sheet-x" data-sheet="report-tool" data-id="' + esc(sh.id) + '">' + icon('i-flag') + ' Report this tool</button>');
+    return h; }; }
+  Object.assign(FORMS, { 'report-tool': async (fd, form) => { const r = await run(async () => { const { error } = await KallusAPI.adapter.sb.from('tool_reports').insert({ tool_id: form.dataset.id, reason: fd.get('reason'), note: String(fd.get('note') || '').trim() || null }); if (error && error.code !== '23505') throw new Error(error.message); return true; }, 'Thanks. A moderator will review it.'); if (r !== undefined) { S.sheet = null; render(); } } });
+  { const rc = repCard; repCard = (r) => { let h = rc(r); if (r.kind !== 'tool') return h; const t = r.target || {};
+    if (t.photo) h = h.replace('<div class="sm rep-body">', '<img class="rep-img" src="' + esc(pubUrl(t.photo)) + '" alt="Reported tool photo" loading="lazy"><div class="sm rep-body">');
+    return h.replace('<div class="row wrap rep-acts">', '<div class="row wrap rep-acts"><button class="btn small danger" type="button" data-action="adm-tool-remove" data-kind="tool" data-id="' + esc(r.id) + '" data-target="' + esc(t.id || '') + '">Remove tool</button>'); }; }
+  Object.assign(ACTIONS, { 'adm-tool-remove': (d) => { if (!confirm('Remove this tool from their Passport? This can’t be undone.')) return; return admDo(async () => { await sbCall((sb) => sb.rpc('admin_remove_tool', { p_tool: d.target })); }, 'Tool removed'); } });
+  // sign-up: 8+ characters with a letter and a number
+  document.addEventListener('submit', (e) => { const f = e.target.closest?.('form[data-form="sign-up"]'); if (!f) return; const pw = String(new FormData(f).get('password') || '');
+    if (pw.length >= 8 && !(/[A-Za-z]/.test(pw) && /[0-9]/.test(pw))) { e.preventDefault(); e.stopImmediatePropagation(); toast('Use at least one letter and one number in your password.', true); f.querySelector('#su-pw')?.focus(); } }, true);
+}
