@@ -1855,6 +1855,14 @@ function cgRow(c) {
     <div class="grow" style="min-width:0"><div class="row between" style="gap:8px"><span class="sm name ell">${esc(c.name)}</span><span class="xs muted dm-t">${l ? dmTime(l.at) : ''}</span></div>
     <div class="xs dm-prev ell">${l ? `${mine ? 'You' : esc(l.sender || 'Someone')}: ${esc(l.preview || '')}` : `${c.memberCount} member${c.memberCount === 1 ? '' : 's'} · Say hi`}</div></div>${c.muted ? `<span class="muted cg-mute-i" title="Muted" aria-label="Muted">${icon('i-bell')}</span>` : ''}${c.unread && !c.muted ? '<span class="udot" aria-label="Unread"></span>' : c.unread ? `<span class="xs muted">${c.unread}</span>` : ''}</a>`;
 }
+// Message requests row at the top of Chats, so a request from someone you're not connected with can't be missed.
+function dmReqRow(reqs) {
+  if (!reqs.length) return '';
+  const n = reqs.length, nw = [...reqs].sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)))[0];
+  const name = nw.other?.displayName || 'Kallus member', prev = nw.preview || 'Sent you a message';
+  return `<a class="card dm-reqs" href="#/messages/requests" aria-label="Message requests, ${n}. Newest from ${esc(name)}. Open to accept or decline."><span class="dm-reqs-ic">${MSG_SVG}<span class="dm-reqs-n">${n > 99 ? '99+' : n}</span></span>
+    <span class="grow" style="min-width:0"><span class="sm name dm-reqs-t">Message requests (${n})</span><span class="xs dm-reqs-p ell">${esc(name)}: ${esc(prev)}</span><span class="xs dm-reqs-h">Tap to see ${n > 1 ? 'them' : 'it'} and accept or decline</span></span><span class="dm-reqs-go" aria-hidden="true">&rsaquo;</span></a>`;
+}
 function viewInbox(tab) {
   const list = S.dmInbox, reqs = (list || []).filter((t) => t.status === 'request'), chats = (list || []).filter((t) => t.status !== 'request');
   const rows = [...chats.map((t) => ({ at: t.lastAt, h: dmRow(t) })), ...(S.reach || []).map((r) => ({ at: r.createdAt, h: reachRow(r) }))].sort((a, b) => String(b.at).localeCompare(String(a.at)));
@@ -1862,7 +1870,7 @@ function viewInbox(tab) {
   const body = tab === 'crews' ? (!S.cgInbox ? skel(3) : S.cgInbox.length ? `<p class="xs muted" style="margin:0 2px 8px">One chat per crew. Everyone in the crew can see it, and leaving the crew takes you out of the chat.</p><div class="card dm-list">${S.cgInbox.map(cgRow).join('')}</div>` : empty(`You’re not in a crew yet. Join one and its chat shows up here.<br><a class="btn small gold" style="margin-top:10px" href="#/crews">${icon('i-crew')} Find a crew</a>`))
     : !list ? skel(3) : tab === 'requests'
     ? (reqs.length ? `<p class="xs muted" style="margin:0 2px 8px">From people you’re not connected with. They won’t know you’ve read it unless you accept.</p><div class="card dm-list">${reqs.map(dmRow).join('')}</div>` : empty('No message requests. When someone you’re not connected with messages you, it lands here first.'))
-    : (rows.length ? `<div class="card dm-list">${rows.map((x) => x.h).join('')}</div>` : empty(`No messages yet. Message a connection from their profile.<br><a class="btn small gold" style="margin-top:10px" href="#/connections">${icon('i-crew')} Your connections</a>`));
+    : dmReqRow(reqs) + (rows.length ? `<div class="card dm-list">${rows.map((x) => x.h).join('')}</div>` : reqs.length ? `<p class="xs muted dm-reqs-none">No other chats yet. Message a connection from their profile.</p>` : empty(`No messages yet. Message a connection from their profile.<br><a class="btn small gold" style="margin-top:10px" href="#/connections">${icon('i-crew')} Your connections</a>`));
   return `<div class="vibe-head" style="margin:2px 2px 12px"><h2 style="font-size:20px;margin:0">Messages</h2><p class="xs muted" style="margin:2px 0 0">Talk shop with your people.</p></div>${seg}<div style="margin-top:12px">${body}</div>`;
 }
 function dmBubble(m, t, isLastMine) {
@@ -3469,7 +3477,7 @@ async function route() {
   if (r === 'passport' && isEmployer()) r = 'company';
   if (r === 'compose' && S.route !== 'crews') S.compose.crewId = null;
   S.route = r; S.params = parts.slice(1); trackHit(r);
-  if (r === 'messages' && S.dmThread?.id !== parts[1]) { const pre = S.dmPrefill?.convId === parts[1] ? S.dmPrefill.text : ''; if (pre) S.dmPrefill = null; S.dmThread = null; S.dmGone = null; S.dm = { ...S.dm, draft: pre, photo: null, warned: null, typingUntil: 0, busy: false, err: null, pick: (S.dm.pick || 0) + 1 }; }
+  if (r === 'messages' && S.dmThread?.id !== parts[1]) { const pre = S.dmPrefill?.convId && S.dmPrefill.convId === parts[1] ? S.dmPrefill.text || '' : ''; if (pre) S.dmPrefill = null; S.dmThread = null; S.dmGone = null; S.dm = { ...S.dm, draft: pre, photo: null, warned: null, typingUntil: 0, busy: false, err: null, pick: (S.dm.pick || 0) + 1 }; }
   if (r === 'post') { S.post = null; S.comments = null; S.replyTo = null; } if (r === 'u') S.userConn = null; if (r === 'place') S.place = null; if (r === 'u') { S.user = null; S.userPosts = null; S.userWork = null; S.userCreds = null; S.userConns = null; S.userVis = null; } if (r === 'confirm') { S.confirm = null; S.confirmDispute = false; } if (r === 'share') S.shared = null; if (r === 'job') S.jobDetail = null; if (r === 'crews' && ![S.crewPage?.id, S.crewPage?.slug].includes(parts[1])) { S.crewPage = null; S.crewPosts = null; } if (r === 'crews') S.crewDraft = null;
   if (S.sheet) S.sheet = null;
   render(); window.scrollTo(0, 0);

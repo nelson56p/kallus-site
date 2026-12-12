@@ -956,3 +956,14 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .hp-cta{padding:16px}
 .dm-att-busy{display:flex;align-items:center;gap:8px;margin:0 0 8px 46px}
 .dm-att-busy .spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line2);border-top-color:var(--ink);animation:spin .8s linear infinite;flex:none}
+
+/* Message requests row (top of Chats) */
+.dm-reqs{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:0 0 10px;color:inherit;text-decoration:none;border:1.5px solid var(--gold);background:linear-gradient(0deg,var(--gold-bg),var(--gold-bg)),var(--card)}
+.dm-reqs-ic{position:relative;flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--gold);color:#fff}
+.dm-reqs-ic .i{width:22px;height:22px}
+.dm-reqs-n{position:absolute;top:-4px;right:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#b3261e;color:#fff;font-size:11px;font-weight:800;line-height:20px;text-align:center;border:2px solid var(--card);box-sizing:content-box}
+.dm-reqs-t{display:block;color:var(--gold-t);font-weight:800;font-size:15px}
+.dm-reqs-p{display:block;color:var(--ink);font-weight:600;margin-top:2px}
+.dm-reqs-h{display:block;color:var(--gold-t);margin-top:2px}
+.dm-reqs-go{flex:none;font-size:24px;color:var(--gold-t);line-height:1}
+.dm-reqs-none{margin:14px 2px 0;text-align:center}
