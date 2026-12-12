@@ -1,9 +1,9 @@
 /* Kallus service worker. App shell is network-first and revalidates with the server (cache: 'no-cache'), so a stale HTTP-cached app.js can never be paired with a newer index.html. Token links and other origins are never cached. */
-const CACHE = 'kallus-live-v60';
+const CACHE = 'kallus-live-v61';
 const TOKEN_PATH = /^\/(c|p|auth)(\/|$)/;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './app.js?v=b2ac530f1e', './app.css?v=40ea0e488d', './vendor/qrcode.mjs?v=e3793ea824', './places.mjs?v=65969f86e3'])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './app.js?v=2ee6da792d', './app.css?v=c686e3fcc0', './vendor/qrcode.mjs?v=e3793ea824', './places.mjs?v=65969f86e3'])).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
