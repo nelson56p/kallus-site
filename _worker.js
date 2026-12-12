@@ -198,6 +198,26 @@ async function headline(req, env) {
 // pageview logger (v34) ---------------------------------------------------------------------------------------------
 // No cookies, no IPs stored. Visitor = sha256(today's random salt | ip | user agent), truncated; the salt lives in the DB
 // for one day and is then deleted, so hashes can't be linked across days or reversed. Bots are dropped by user agent.
+// v62: Passport Tools. Read a photo of one tool and suggest brand, model and type. Own daily allowance (ai_tick 'tool', 30/day).
+const TOOL_TYPES = ['Impact driver', 'Drill/driver', 'Hammer drill', 'Rotary hammer', 'Circular saw', 'Miter saw', 'Table saw', 'Reciprocating saw', 'Jigsaw', 'Band saw', 'Angle grinder', 'Oscillating multi-tool', 'Impact wrench', 'Ratchet', 'Nailer', 'Stapler', 'Router', 'Sander', 'Planer', 'Heat gun', 'Press tool', 'Crimper', 'Cable cutter', 'Pipe threader', 'Conduit bender', 'Pipe wrench', 'Multimeter', 'Clamp meter', 'Voltage tester', 'Laser level', 'Level', 'Tape measure', 'Welder', 'Plasma cutter', 'Torch', 'Generator', 'Compressor', 'Shop vacuum', 'Work light', 'Battery/charger', 'Pliers', 'Wrench', 'Screwdriver', 'Hammer', 'Knife', 'Ladder', 'Hand tool', 'Power tool', 'Other'];
+const TOOL_SYS = 'You identify ONE construction or trade tool in a photo for a worker\'s tool list. Reply with ONLY a JSON object: {"brand": string, "model": string, "type": string}\n'
+  + '- brand: the maker, e.g. "Milwaukee", "DeWalt", "Makita", "Klein Tools", "Fluke", "Hilti". Use the brand only if you can read it or the color scheme and styling make it clear (Milwaukee red, DeWalt yellow and black, Makita teal). Otherwise "".\n'
+  + '- model: the product line and model, e.g. "M18 FUEL 1/4 in. Hex Impact Driver 2953-20" or "20V MAX XR Brushless Drill DCD791". Include a model number only if you can read it on the tool or box. If unsure, give the product line you can see (e.g. "M18 FUEL") or "".\n'
+  + '- type: the kind of tool, picked from this list when one fits: ' + TOOL_TYPES.join(', ') + '. Otherwise a short 1 to 3 word name.\n'
+  + '- Never guess serial numbers, prices or owners. No emoji. If there is no tool in the photo, return all empty strings.';
+async function tool(req, env) {
+  const u = await authUser(req); if (!u) return fail(401, 'Sign in first');
+  const body = await req.json().catch(() => null);
+  const img = typeof body?.image === 'string' ? body.image : '';
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img)) return fail(400, 'Send a JPEG, PNG or WebP photo');
+  if (img.length > MAX_IMG) return fail(413, 'Photo too large, downscale to 768px first');
+  const t = await tick(u.auth, 'tool');
+  if (!t?.ok) return fail(429, 'Daily AI limit reached');
+  const r = await runAI(env, [{ role: 'system', content: TOOL_SYS }, { role: 'user', content: [{ type: 'text', text: 'What tool is this? JSON only.' }, { type: 'image_url', image_url: { url: img } }] }], 120);
+  let type = clean(r.type, 40); const k = TOOL_TYPES.find((x) => x.toLowerCase() === type.toLowerCase()); if (k) type = k;
+  return json({ brand: clean(r.brand, 40), model: clean(r.model, 80), type, left: t.left });
+}
+
 // Writes go through log_hit(), which needs env.HIT_KEY (a Pages secret), so only this worker can write traffic rows.
 const BOT_UA = /bot|crawl|spider|slurp|archiver|preview|fetch|facebookexternalhit|embedly|quora|whatsapp|telegram|discord|slack|skype|vkshare|pinterest|redditbot|headless|lighthouse|pagespeed|pingdom|uptime|monitor|curl|wget|python|go-http|java\/|okhttp|node|axios|undici|scrapy|httpclient|libwww|phantom|selenium|puppeteer|playwright|cypress/i;
 const noContent = () => new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
@@ -242,6 +262,7 @@ export default {
     try {
       if (url.pathname === '/api/ai/fill') return await fill(req, env);
       if (url.pathname === '/api/ai/headline') return await headline(req, env);
+      if (url.pathname === '/api/ai/tool') return await tool(req, env);
       return fail(404, 'Not found');
     } catch (e) {
       const m = String(e?.message || e), code = /^db \d+$/.test(m) ? m.replace(' ', '_') : /timeout/.test(m) ? 'timeout' : /json|JSON/.test(m) ? 'parse' : /empty/.test(m) ? 'empty' : 'ai';

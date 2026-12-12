@@ -5214,3 +5214,219 @@ Object.assign(ACTIONS, {
   document.addEventListener('dragend', (e) => { const li = e.target.closest?.('.hl-mi'); if (!li || !hlDrag) return; li.classList.remove('dragging'); hlDrag = null; const ids = [...li.parentElement.querySelectorAll('.hl-mi')].map((x) => x.dataset.hlId); const D = hlData(meId()); if (D && ids.join() !== D.items.map((h) => h.id).join()) hlSaveOrder(ids); });
   document.addEventListener('drop', (e) => { if (e.target.closest?.('.hl-mi')) e.preventDefault(); });
 }
+
+// v62: Passport Tools. Workers list the tools they own/run: photo (camera or library), brand, model, type, note.
+// AI reads the photo (same-origin /api/ai/tool, Workers AI, photo never stored by the AI call) and fills brand/model/type; everything stays editable.
+// Each tool can be shown or hidden; the whole section can be switched off. DB: migration 035 (passport_tools, passport_tool_prefs,
+// private.tool_guard: 50 max, photo must be the owner's own <uid>/tools/<uuid>.jpg upload; RLS: readers see only visible tools of a shown section).
+{
+  const TL_MAX = 50, TL_SHOW = 6;
+  const TL_TYPES = ['Impact driver', 'Drill/driver', 'Hammer drill', 'Rotary hammer', 'Circular saw', 'Miter saw', 'Table saw', 'Reciprocating saw', 'Jigsaw', 'Band saw', 'Angle grinder', 'Oscillating multi-tool', 'Impact wrench', 'Ratchet', 'Nailer', 'Stapler', 'Router', 'Sander', 'Planer', 'Heat gun', 'Press tool', 'Crimper', 'Cable cutter', 'Pipe threader', 'Conduit bender', 'Pipe wrench', 'Multimeter', 'Clamp meter', 'Voltage tester', 'Laser level', 'Level', 'Tape measure', 'Welder', 'Plasma cutter', 'Torch', 'Generator', 'Compressor', 'Shop vacuum', 'Work light', 'Battery/charger', 'Pliers', 'Wrench', 'Screwdriver', 'Hammer', 'Knife', 'Ladder', 'Hand tool', 'Power tool', 'Other'];
+  const TL_BRANDS = ['Milwaukee', 'DeWalt', 'Makita', 'Ryobi', 'Ridgid', 'Bosch', 'Hilti', 'Metabo HPT', 'Flex', 'Festool', 'Craftsman', 'Klein Tools', 'Fluke', 'Knipex', 'Greenlee', 'Southwire', 'Ideal', 'Lincoln Electric', 'Miller', 'Hypertherm', 'Stihl', 'Husqvarna', 'Snap-on', 'Estwing', 'Stanley', 'Werner', 'Little Giant'];
+  const tlErr = (e) => { const m = e?.message || String(e); if (/up to 50/i.test(m)) return new Error('You can list up to ' + TL_MAX + ' tools. Remove one first.'); if (/passport_tools_named/i.test(m)) return new Error('Add a brand, model or tool type first'); if (/value too long/i.test(m)) return new Error('One of those fields is too long'); return new Error(m.replace(/^.*?ERROR:\s*/, '')); };
+  const tlWrap = async (f) => { try { return await f(); } catch (e) { throw tlErr(e); } };
+  const tlName = (t) => [t.brand, t.model].filter(Boolean).join(' ') || t.type || 'Tool';
+  const tlRow = (r) => { const path = r.photo_path ?? r.photo ?? null; const t = { id: r.id, brand: r.brand || '', model: r.model || '', type: r.tool_type ?? r.type ?? '', note: r.note || '', path, visible: r.visible !== false, position: r.position || 0 };
+    t.photo = path ? { ...pubPhoto(path), alt: 'Photo of ' + tlName(t) } : null; return t; };
+  const TL_COLS = 'id, brand, model, tool_type, note, photo_path, visible, position, created_at';
+  Object.assign(SupabaseAdapter.prototype, {
+    async tlList(userId, viewerId) {
+      const own = userId === viewerId;
+      const [rows, pref] = await Promise.all([
+        this._q(this.sb.from('passport_tools').select(TL_COLS).eq('user_id', userId).order('position').order('created_at')),
+        own ? this._q(this.sb.from('passport_tool_prefs').select('show_tools').eq('user_id', userId).maybeSingle()).catch(() => null) : null]);
+      return { uid: userId, own, show: own ? pref?.show_tools !== false : true, items: rows.map(tlRow) };
+    },
+    async _tlUpload(userId, photo) { if (!photo || photo.type !== 'upload' || !String(photo.src || '').startsWith('data:')) return null; const path = userId + '/tools/' + crypto.randomUUID() + '.jpg'; await this._q(this.sb.storage.from('post-photos').upload(path, dataUrlToBlob(photo.src), { contentType: 'image/jpeg', cacheControl: '31536000' })); return path; },
+    async tlSave(userId, id, d) { return tlWrap(async () => {
+      const path = await this._tlUpload(userId, d.photo);
+      const row = { brand: d.brand, model: d.model, tool_type: d.type, note: d.note, visible: d.visible };
+      if (path) row.photo_path = path; else if (d.removePhoto) row.photo_path = null;
+      try {
+        if (id) {
+          const old = (await this._q(this.sb.from('passport_tools').select('photo_path').eq('id', id).eq('user_id', userId).single())).photo_path;
+          await this._q(this.sb.from('passport_tools').update(row).eq('id', id).eq('user_id', userId));
+          if (old && old !== path && (path || d.removePhoto)) await this.sb.storage.from('post-photos').remove([old]).catch(() => {});
+          return id;
+        }
+        const top = await this._q(this.sb.from('passport_tools').select('position').eq('user_id', userId).order('position', { ascending: false }).limit(1));
+        return (await this._q(this.sb.from('passport_tools').insert({ user_id: userId, ...row, position: (top[0]?.position || 0) + 1 }).select('id').single())).id;
+      } catch (e) { if (path) await this.sb.storage.from('post-photos').remove([path]).catch(() => {}); throw e; }
+    }); },
+    async tlDelete(userId, id) { return tlWrap(async () => { const r = await this._q(this.sb.from('passport_tools').select('photo_path').eq('id', id).eq('user_id', userId).single()); await this._q(this.sb.from('passport_tools').delete().eq('id', id).eq('user_id', userId)); if (r?.photo_path) await this.sb.storage.from('post-photos').remove([r.photo_path]).catch(() => {}); }); },
+    async tlSetVisible(userId, id, v) { return tlWrap(() => this._q(this.sb.from('passport_tools').update({ visible: !!v }).eq('id', id).eq('user_id', userId))); },
+    async tlSetShow(userId, on) { return tlWrap(() => this._q(this.sb.from('passport_tool_prefs').upsert({ user_id: userId, show_tools: !!on, updated_at: new Date().toISOString() }, { onConflict: 'user_id' }))); },
+    async tlOrder(userId, ids) { return tlWrap(() => this._q(this.sb.rpc('set_tool_order', { p_ids: ids }))); },
+    async tlShared(tok) { const r = await this._q(this.sb.rpc('get_shared_tools', { p_token: tok })); if (!r) return null; return { uid: 'share:' + tok, own: false, show: true, items: r.map(tlRow) }; },
+  });
+  // Demo (browser-only) version
+  Object.assign(MockAdapter.prototype, {
+    _tl() { const d = this.db; d.tools ||= []; d.toolPrefs ||= {}; return d; },
+    tlList(userId, viewerId) { return this._io(() => { const d = this._tl(), own = userId === viewerId; const blk = this._blk ? this._blk(viewerId) : new Set(); const show = d.toolPrefs[userId] !== false;
+      if (!own && (blk.has(userId) || !show)) return { uid: userId, own, show: true, items: [] };
+      const items = d.tools.filter((t) => t.userId === userId && (own || t.visible)).sort((a, b) => a.position - b.position).map((t) => ({ ...t, photo: t.photo ? { ...t.photo, alt: 'Photo of ' + tlName(t) } : null }));
+      return { uid: userId, own, show, items }; }); },
+    tlSave(userId, id, d) { return this._io(() => { const db = this._tl(); const f = { brand: String(d.brand || '').trim().slice(0, 40), model: String(d.model || '').trim().slice(0, 80), type: String(d.type || '').trim().slice(0, 40), note: String(d.note || '').trim().slice(0, 140), visible: d.visible !== false };
+      if (!f.brand && !f.model && !f.type) throw new Error('Add a brand, model or tool type first');
+      if (id) { const t = db.tools.find((x) => x.id === id && x.userId === userId); if (!t) throw new Error('Tool not found'); Object.assign(t, f); if (d.photo) t.photo = d.photo; else if (d.removePhoto) t.photo = null; return id; }
+      const mine = db.tools.filter((t) => t.userId === userId); if (mine.length >= TL_MAX) throw new Error('You can list up to ' + TL_MAX + ' tools. Remove one first.');
+      const t = { id: uid('tl'), userId, ...f, photo: d.photo || null, path: null, position: mine.reduce((m, x) => Math.max(m, x.position), 0) + 1 }; db.tools.push(t); return t.id; }); },
+    tlDelete(userId, id) { return this._io(() => { const d = this._tl(); d.tools = d.tools.filter((t) => !(t.id === id && t.userId === userId)); }); },
+    tlSetVisible(userId, id, v) { return this._io(() => { const t = this._tl().tools.find((x) => x.id === id && x.userId === userId); if (t) t.visible = !!v; }); },
+    tlSetShow(userId, on) { return this._io(() => { this._tl().toolPrefs[userId] = !!on; }); },
+    tlOrder(userId, ids) { return this._io(() => { const d = this._tl(); ids.forEach((id, i) => { const t = d.tools.find((x) => x.id === id && x.userId === userId); if (t) t.position = i + 1; }); }); },
+    tlShared() { return this._io(() => null); },
+  });
+  const API = () => KallusAPI.adapter;
+  const tlData = (key) => (S.tl && S.tl.uid === key ? S.tl : null);
+  const tlKey = (ctx, ownerId) => (ctx === 'share' ? 'share:' + (S.params?.[0] || '') : ownerId);
+  const tlMineData = () => tlData(meId());
+  const brandKey = (b) => String(b || '').trim().toLowerCase();
+  function tlCard(t, own) {
+    const img = t.photo ? photoHtml(t.photo, false) : '<span class="tl-ico" aria-hidden="true">🧰</span>';
+    const label = tlName(t) + (t.type && (t.brand || t.model) ? ', ' + t.type : '') + (own && !t.visible ? ' (hidden)' : '');
+    return '<button type="button" class="tl-card' + (own && !t.visible ? ' off' : '') + '" role="listitem" data-action="tl-open" data-id="' + esc(t.id) + '" aria-label="' + esc(label) + '"><span class="tl-img">' + img + (own && !t.visible ? '<span class="pill tl-hid">Hidden</span>' : '') + '</span>'
+      + '<span class="tl-b">' + (t.brand ? '<span class="tl-brand">' + esc(t.brand) + '</span>' : '') + (t.model ? '<span class="tl-model">' + esc(t.model) + '</span>' : '') + (t.type ? '<span class="tl-type">' + esc(t.type) + '</span>' : '') + '</span></button>';
+  }
+  window.tlSection = function tlSection(ctx, ownerId) {
+    const own = ctx !== 'share' && !!meId() && ownerId === meId();
+    const key = tlKey(ctx, ownerId), d = tlData(key);
+    if (!d) return '';
+    const items = own ? d.items : d.items.filter((t) => t.visible);
+    if (!items.length) return own ? '<section class="card section tl-empty" id="tl-sec" aria-labelledby="tl-h"><div class="row" style="gap:12px;align-items:flex-start"><span class="tl-big" aria-hidden="true">🧰</span><div class="grow" style="min-width:0"><h3 id="tl-h" style="margin:0">Tools</h3><p class="sm muted" style="margin:4px 0 10px">Show the tools you bring to the job. Snap a photo and AI fills in the brand and model. You choose what’s shown.</p><button class="btn small gold" type="button" data-action="tl-add">' + icon('i-plus') + ' Add a tool</button></div></div></section>' : '';
+    const counts = new Map(); for (const t of items) { const k = brandKey(t.brand); if (k) counts.set(k, { name: counts.get(k)?.name || t.brand.trim(), n: (counts.get(k)?.n || 0) + 1 }); }
+    const brands = [...counts.entries()].sort((a, b) => b[1].n - a[1].n);
+    const filt = brands.length >= 2 && items.length >= 4 && S.tlBrand && counts.has(S.tlBrand) ? S.tlBrand : '';
+    const list = filt ? items.filter((t) => brandKey(t.brand) === filt) : items;
+    const all = S.tlAll === key, shown = all ? list : list.slice(0, TL_SHOW);
+    const chips = brands.length >= 2 && items.length >= 4 ? '<div class="tl-chips" role="group" aria-label="Filter by brand"><button type="button" class="chip' + (filt ? '' : ' tl-on') + '" data-action="tl-brand" data-b="" aria-pressed="' + !filt + '">All ' + items.length + '</button>' + brands.map(([k, v]) => '<button type="button" class="chip' + (filt === k ? ' tl-on' : '') + '" data-action="tl-brand" data-b="' + esc(k) + '" aria-pressed="' + (filt === k) + '">' + esc(v.name) + ' ' + v.n + '</button>').join('') + '</div>' : '';
+    const hiddenN = own ? items.filter((t) => !t.visible).length : 0;
+    return '<section class="tl-sec' + (ctx === 'share' ? ' tl-share' : '') + '" id="tl-sec" aria-labelledby="tl-h"><div class="sec-h tl-head"><h3 id="tl-h">🧰 Tools' + (own ? ' <span class="xs muted" style="font-weight:500">' + items.length + '</span>' : '') + '</h3>'
+      + (own ? '<span class="row" style="gap:6px">' + (items.length < TL_MAX ? '<button class="btn small gold" type="button" data-action="tl-add">' + icon('i-plus') + ' Add</button>' : '') + '<button class="btn small ghost" type="button" data-action="tl-manage">Edit</button></span>' : '') + '</div>'
+      + (own && !d.show ? '<p class="xs tl-note" role="note">Your Tools section is hidden from everyone but you. <button type="button" class="linkbtn" data-action="tl-manage">Change</button></p>' : own && hiddenN ? '<p class="xs muted tl-note">' + hiddenN + ' hidden · only you can see ' + (hiddenN === 1 ? 'it' : 'them') + '</p>' : '')
+      + chips + '<div class="tl-grid" role="list">' + shown.map((t) => tlCard(t, own)).join('') + '</div>'
+      + (list.length > TL_SHOW ? '<button type="button" class="btn small ghost tl-more" data-action="tl-all" data-k="' + esc(key) + '">' + (all ? 'Show fewer' : 'Show all ' + list.length + ' tools') + '</button>' : '') + '</section>';
+  };
+  const tlSafe = (f) => { try { return f(); } catch (e) { console.warn('tools', e); return ''; } };
+  const WORK_H = '<div class="sec-h" style="margin-top:14px"><h3>Work</h3>';
+  { const v = VIEWS.passport; VIEWS.passport = () => { const h = v(); if (!S.pp || !S.me || isEmployer()) return h; const s = tlSafe(() => tlSection('pp', meId())); return s && h.includes(WORK_H) ? h.replace(WORK_H, s + WORK_H) : h; }; }
+  { const v = VIEWS.u; VIEWS.u = () => { const h = v(); if (!S.user || S.user.kind !== 'worker' || S.params?.[1] === 'connections') return h; const s = tlSafe(() => tlSection('user', S.user.id)); return s && h.includes('<div class="igp-tab"') ? h.replace('<div class="igp-tab"', s + '<div class="igp-tab"') : h; }; }
+  { const v = VIEWS.share; VIEWS.share = () => { const h = v(); if (S.shared?.state !== 'ok') return h; const s = tlSafe(() => tlSection('share')); if (!s) return h; const i = h.indexOf('<div class="stats"'); const j = h.indexOf('<h3', h.indexOf('<article class="doc">')); const hl = h.indexOf('<section class="hl-sec'); const hlEnd = hl > 0 ? h.indexOf('</section>', hl) + 10 : -1;
+    const at = hlEnd > 0 ? hlEnd : [i, j].filter((x) => x > 0).sort((a, b) => a - b)[0]; return at ? h.slice(0, at) + s + h.slice(at) : h; }; }
+  // ---- sheets ----
+  const tlFind = (id) => (S.tl?.items || []).find((t) => t.id === id);
+  function tlEditSheet(sh) {
+    const F = S.tlForm || {}; const t = sh.id ? tlFind(sh.id) : null;
+    const ph = F.photo || (!F.removePhoto && t?.photo) || null;
+    const v = (k, def = '') => esc(F[k] ?? def);
+    return sheetHead(sh.id ? 'Edit tool' : 'Add a tool') + '<form class="stack tl-form" data-form="tl-save" data-id="' + esc(sh.id || '') + '" novalidate>'
+      + '<div class="tl-ph" id="tl-ph">' + (ph ? photoHtml(ph, false) : '<span class="tl-ph0"><span aria-hidden="true">📷</span><span class="sm">Add a photo of the tool</span><span class="xs muted">AI reads the brand and model for you</span></span>') + '</div>'
+      + '<div class="row tl-phb"><label class="btn small gold tl-cam">' + icon('i-camera') + ' Take photo<input type="file" accept="image/*" capture="environment" class="sr-only" data-tl-photo></label><label class="btn small' + (ph ? ' ghost' : '') + '">' + (ph ? 'Change photo' : 'Choose photo') + '<input type="file" accept="image/*" class="sr-only" data-tl-photo></label>'
+      + (ph ? '<button type="button" class="btn small ghost" data-action="tl-ai" ' + (F.busy ? 'disabled' : '') + '>✨ AI fill</button><button type="button" class="linkbtn xs" data-action="tl-rmphoto">Remove photo</button>' : '') + '</div>'
+      + '<div id="tl-ai" class="xs tl-ai' + (F.busy ? ' busy' : '') + '" role="status" aria-live="polite">' + (F.busy ? '<span class="spin" aria-hidden="true"></span> Reading your tool…' : esc(F.msg || '')) + '</div>'
+      + '<div class="g2"><div class="field"><label for="tl-brand">Brand</label><input id="tl-brand" name="brand" class="input" maxlength="40" list="tl-brands" autocomplete="off" placeholder="e.g. Milwaukee" value="' + v('brand', t?.brand) + '"></div>'
+      + '<div class="field"><label for="tl-type">Type of tool</label><input id="tl-type" name="type" class="input" maxlength="40" list="tl-types" autocomplete="off" placeholder="Pick or type" value="' + v('type', t?.type) + '"></div></div>'
+      + '<div class="field"><label for="tl-model">Model</label><input id="tl-model" name="model" class="input" maxlength="80" autocomplete="off" placeholder="e.g. M18 FUEL 1/4&quot; Hex Impact Driver 2953-20" value="' + v('model', t?.model) + '"></div>'
+      + '<div class="field"><label for="tl-note">Note <span class="xs muted">(optional)</span></label><input id="tl-note" name="note" class="input" maxlength="140" autocomplete="off" placeholder="e.g. Own it, bring it to every job" value="' + v('note', t?.note) + '"></div>'
+      + '<datalist id="tl-brands">' + TL_BRANDS.map((b) => '<option value="' + esc(b) + '"></option>').join('') + '</datalist><datalist id="tl-types">' + TL_TYPES.map((b) => '<option value="' + esc(b) + '"></option>').join('') + '</datalist>'
+      + '<div class="row between card tl-vrow"><span class="grow"><b class="sm" style="color:var(--ink)">Show on my Passport</b><span class="xs muted" style="display:block">Off keeps it private. Only you will see it.</span></span><label class="switch"><input type="checkbox" name="visible" id="tl-vis"' + ((F.visible ?? t?.visible ?? true) ? ' checked' : '') + '><span class="tr"></span><span class="sr-only">Show on my Passport</span></label></div>'
+      + '<p class="xs tl-err" id="tl-err" role="alert" hidden></p>'
+      + '<button class="btn gold block" type="submit" id="tl-save">' + (sh.id ? 'Save changes' : 'Add tool') + '</button>'
+      + (sh.id ? '<button class="btn block danger" type="button" data-action="tl-del" data-id="' + esc(sh.id) + '">Delete tool</button>' : '')
+      + '</form>';
+  }
+  function tlViewSheet(sh) {
+    const t = tlFind(sh.id); if (!t) return sheetHead('Tool') + '<p class="sm muted">This tool isn’t available.</p>';
+    return sheetHead(esc(t.brand || t.type || 'Tool')) + '<div class="stack tl-view">' + (t.photo ? '<button type="button" class="tl-ph tl-zoom" data-action="tl-zoom" data-id="' + esc(t.id) + '" aria-label="Open photo">' + photoHtml(t.photo, false) + '</button>' : '')
+      + '<div>' + (t.model ? '<div class="tl-vm">' + esc(t.model) + '</div>' : '') + (t.type ? '<div class="sm muted">' + esc(t.type) + '</div>' : '') + '</div>'
+      + (t.note ? '<p class="sm tl-vn">“' + esc(t.note) + '”</p>' : '') + '<button class="btn block" type="button" data-action="close-sheet">Done</button></div>';
+  }
+  function tlManageSheet() {
+    const d = tlMineData(); if (!d) return sheetHead('Tools') + skel(1);
+    const items = d.items.map((t, i) => '<li class="tl-mi" data-tl-id="' + esc(t.id) + '"><span class="tl-th">' + (t.photo ? photoHtml(t.photo, false) : '<span aria-hidden="true">🧰</span>') + '</span><div class="grow" style="min-width:0"><div class="sm tl-mt">' + esc(tlName(t)) + '</div><div class="xs muted tl-mt">' + esc(t.type || '') + (!t.visible ? ' <span class="pill">Hidden</span>' : '') + '</div>'
+      + '<div class="row tl-mrow"><label class="switch tl-sw"><input type="checkbox" data-tl-vis="' + esc(t.id) + '"' + (t.visible ? ' checked' : '') + '><span class="tr"></span><span class="xs">' + (t.visible ? 'Shown' : 'Hidden') + '</span><span class="sr-only"> on Passport: ' + esc(tlName(t)) + '</span></label><button type="button" class="linkbtn xs" data-action="tl-edit" data-id="' + esc(t.id) + '">Edit</button></div></div>'
+      + '<div class="tl-mv"><button class="iconbtn" type="button" data-action="tl-move" data-id="' + esc(t.id) + '" data-d="-1" aria-label="Move up: ' + esc(tlName(t)) + '"' + (i === 0 ? ' disabled' : '') + '>▲</button><button class="iconbtn" type="button" data-action="tl-move" data-id="' + esc(t.id) + '" data-d="1" aria-label="Move down: ' + esc(tlName(t)) + '"' + (i === d.items.length - 1 ? ' disabled' : '') + '>▼</button></div></li>').join('');
+    return sheetHead('Edit Tools') + '<div class="stack tl-manage">'
+      + '<div class="row between card tl-vrow"><span class="grow"><b class="sm" style="color:var(--ink)">Show tools on my Passport</b><span class="xs muted" style="display:block">Off hides the whole section from everyone but you.</span></span><label class="switch"><input type="checkbox" id="tl-show" data-tl-show' + (d.show ? ' checked' : '') + '><span class="tr"></span><span class="sr-only">Show tools on my Passport</span></label></div>'
+      + (d.items.length ? '<p class="xs muted" style="margin:0">Use ▲ ▼ to change the order. Switch a tool off to keep it private. ' + d.items.length + ' of ' + TL_MAX + '.</p><ol class="tl-ml">' + items + '</ol>' : '<p class="sm muted" style="margin:0">No tools yet.</p>')
+      + (d.items.length < TL_MAX ? '<button class="btn small gold" type="button" data-action="tl-add">' + icon('i-plus') + ' Add a tool</button>' : '<p class="xs muted" style="margin:0">That’s the max of ' + TL_MAX + '. Remove one to add another.</p>')
+      + '<button class="btn block" type="button" data-action="close-sheet">Done</button></div>';
+  }
+  { const rs = renderSheet; renderSheet = (sh) => { if (sh.key === 'tl-edit') return tlEditSheet(sh); if (sh.key === 'tl-view') return tlViewSheet(sh); if (sh.key === 'tl-manage') return tlManageSheet(); return rs(sh); }; }
+  async function tlReload() { const id = meId(); if (!id) return; const d = await API().tlList(id, id).catch(() => null); if (d) S.tl = d; }
+  { const lr = loadRoute; loadRoute = async () => { await lr(); const r = S.route;
+    try { if (r === 'passport' && meId() && !isEmployer()) S.tl = await API().tlList(meId(), meId());
+      else if (r === 'u' && S.user && S.user.kind === 'worker' && meId()) S.tl = await API().tlList(S.user.id, meId());
+      else if (r === 'share' && S.shared?.state === 'ok') S.tl = await API().tlShared(S.params[0]); } catch (e) { console.warn('tools', e); } }; }
+  const tlOpenEdit = (id, back) => { const t = id ? tlFind(id) : null; S.tlBack = !!back; S.tlForm = t ? { visible: t.visible } : { visible: true }; S.tlSeq = (S.tlSeq || 0) + 1; S.sheet = { key: 'tl-edit', id: id || '', n: S.tlSeq }; rerenderSheet(); };
+  const tlAfter = async (back) => { await tlReload(); S.tlForm = null; S.sheet = back ? { key: 'tl-manage' } : null; sheetKey = undefined; render(); };
+  // AI fill: only fills empty fields, or fields still holding the previous AI suggestion, so typing is never overwritten.
+  let tlAiSeq = 0;
+  const TL_DEMO = { brand: 'Milwaukee', model: 'M18 FUEL 1/4" Hex Impact Driver 2953-20', type: 'Impact driver' };
+  const tlStatus = (html, busy) => { const el = document.getElementById('tl-ai'); if (el) { el.innerHTML = html; el.classList.toggle('busy', !!busy); } const b = document.querySelector('#sheet [data-action="tl-ai"]'); if (b) b.disabled = !!busy; };
+  async function tlAi(force) {
+    const F = S.tlForm; if (!F) return; const t = S.sheet?.id ? tlFind(S.sheet.id) : null; const ph = F.photo || (!F.removePhoto && t?.photo) || null; if (!ph) return;
+    const seq = ++tlAiSeq; F.busy = true; tlStatus('<span class="spin" aria-hidden="true"></span> Reading your tool…', true);
+    let r = null;
+    if (!LIVE) { await new Promise((ok) => setTimeout(ok, 700)); r = TL_DEMO; }
+    else { const img = await aiDownscale(ph.src).catch(() => null); if (img) r = await aiPost('/api/ai/tool', { image: img }, 12000); }
+    if (seq !== tlAiSeq || S.tlForm !== F || S.sheet?.key !== 'tl-edit') return;
+    F.busy = false;
+    if (!r || r.limited || !(r.brand || r.model || r.type)) { F.msg = r?.limited ? 'You’ve used today’s AI tool reads. Type it in below.' : 'AI couldn’t read this one. Type the brand and model below.'; tlStatus(esc(F.msg), false); if (force) document.getElementById('tl-brand')?.focus(); return; }
+    const prev = F.ai || {}, filled = {};
+    for (const [id, val] of [['tl-brand', r.brand], ['tl-model', r.model], ['tl-type', r.type]]) { const el = document.getElementById(id); if (!el || !val) continue; if (el.value.trim() && !(el.value === prev[id])) continue; el.value = val; filled[id] = val; }
+    F.ai = { ...prev, ...filled };
+    F.msg = Object.keys(filled).length ? '✨ AI filled this in. Check it and fix anything that’s off.' : '✨ AI made a guess, but you’d already filled those in.';
+    tlStatus(esc(F.msg), false);
+  }
+  Object.assign(ACTIONS, {
+    'tl-add': () => { if ((tlMineData()?.items.length || 0) >= TL_MAX) { toast('You can list up to ' + TL_MAX + ' tools. Remove one first.', true); return; } tlOpenEdit('', S.sheet?.key === 'tl-manage'); },
+    'tl-edit': (d) => tlOpenEdit(d.id, S.sheet?.key === 'tl-manage'),
+    'tl-open': (d) => { const t = tlFind(d.id); if (!t) return; if (S.tl?.own && S.tl.uid === meId()) tlOpenEdit(d.id, false); else { S.sheet = { key: 'tl-view', id: d.id }; rerenderSheet(); } },
+    'tl-zoom': (d) => { const t = tlFind(d.id); if (t?.photo) openGallery([t.photo], 0); },
+    'tl-manage': async () => { S.sheet = { key: 'tl-manage' }; if (!tlMineData()) { rerenderSheet(); await tlReload(); } rerenderSheet(); },
+    'tl-ai': () => { if (!S.tlForm?.busy) tlAi(true); },
+    'tl-rmphoto': () => { const F = S.tlForm; if (!F) return; tlAiSeq++; F.photo = null; F.removePhoto = true; F.busy = false; tlKeepForm(); sheetKey = undefined; render(); },
+    'tl-brand': (d) => { S.tlBrand = d.b || ''; render(); },
+    'tl-all': (d) => { S.tlAll = S.tlAll === d.k ? null : d.k; render(); if (S.tlAll !== d.k) document.getElementById('tl-sec')?.scrollIntoView({ block: 'start' }); },
+    'tl-del': async (d) => { const t = tlFind(d.id); if (!confirm('Delete ' + (t ? tlName(t) : 'this tool') + ' from your Passport?')) return; if (await run(() => API().tlDelete(meId(), d.id), 'Tool deleted') !== undefined) await tlAfter(S.tlBack); },
+    'tl-move': async (d) => { const D = tlMineData(); if (!D) return; const ids = D.items.map((t) => t.id); const i = ids.indexOf(d.id), j = i + Number(d.d); if (i < 0 || j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]];
+      const m = new Map(D.items.map((t) => [t.id, t])); D.items = ids.map((id) => m.get(id)); sheetKey = undefined; render(); await run(() => API().tlOrder(meId(), ids)); await tlReload(); sheetKey = undefined; render();
+      document.querySelector('#sheet [data-tl-id="' + CSS.escape(d.id) + '"] [data-d="' + d.d + '"]:not([disabled])')?.focus(); },
+  });
+  // keep typed values when the sheet re-renders (photo removed)
+  function tlKeepForm() { const f = document.querySelector('#sheet form[data-form="tl-save"]'); if (!f || !S.tlForm) return; const fd = new FormData(f); for (const k of ['brand', 'model', 'type', 'note']) S.tlForm[k] = String(fd.get(k) || ''); S.tlForm.visible = !!f.querySelector('#tl-vis')?.checked; }
+  document.addEventListener('change', async (e) => {
+    const el = e.target;
+    if (el?.matches?.('input[data-tl-photo]')) { const file = el.files?.[0]; el.value = ''; if (!file || !S.tlForm) return; const F = S.tlForm;
+      const src = await run(() => readPhoto(file, 1280)); if (!src || S.tlForm !== F) return;
+      tlKeepForm(); F.photo = { type: 'upload', src, alt: 'Tool photo' }; F.removePhoto = false; F.msg = ''; sheetKey = undefined; render(); tlAi(false); return; }
+    if (el?.matches?.('input[data-tl-show]')) { const on = el.checked; if (await run(() => API().tlSetShow(meId(), on), on ? 'Tools are on your Passport' : 'Tools section hidden. Only you can see it.') === undefined) el.checked = !on; await tlReload(); sheetKey = undefined; render(); return; }
+    if (el?.dataset?.tlVis) { const on = el.checked; if (await run(() => API().tlSetVisible(meId(), el.dataset.tlVis, on), on ? 'Shown on your Passport' : 'Hidden. Only you can see it.') === undefined) el.checked = !on; await tlReload(); sheetKey = undefined; render(); }
+  });
+  document.addEventListener('submit', async (e) => {
+    const f = e.target.closest?.('form[data-form="tl-save"]'); if (!f) return; e.preventDefault(); e.stopImmediatePropagation();
+    const F = S.tlForm || {}, fd = new FormData(f), id = f.dataset.id || '';
+    const d = { brand: String(fd.get('brand') || '').trim(), model: String(fd.get('model') || '').trim(), type: String(fd.get('type') || '').trim(), note: String(fd.get('note') || '').trim(), visible: !!f.querySelector('#tl-vis')?.checked, photo: F.photo || null, removePhoto: !!F.removePhoto && !F.photo };
+    const err = f.querySelector('#tl-err');
+    if (!d.brand && !d.model && !d.type) { err.textContent = 'Add at least a brand, a model or the type of tool.'; err.hidden = false; f.querySelector('#tl-brand')?.focus(); return; }
+    err.hidden = true; const btn = f.querySelector('#tl-save'); btn.disabled = true; btn.textContent = 'Saving…';
+    const ok = await run(() => API().tlSave(meId(), id, d), id ? 'Tool saved' : '🧰 Tool added to your Passport');
+    if (ok === undefined) { btn.disabled = false; btn.textContent = id ? 'Save changes' : 'Add tool'; return; }
+    await tlAfter(S.tlBack);
+  }, true);
+}
+
+// v62: How Kallus works, new sections for multi-photo posts (v58), Passport Highlights (v61) and Tools (v62).
+{
+  const dots = '<div class="hp-dots"><i class="on"></i><i></i><i></i></div>';
+  const mp = ['Multi-photo', 'Post up to 10 photos at once.', 'Add up to 10 photos to one post. People swipe through them, and the first photo is the cover. AI fill reads that first photo.',
+    '<div class="hp-m" aria-hidden="true"><div class="hp-mp">' + hpPh('frame', 'wide') + '<span class="hp-cnt">1/3</span></div>' + dots + '</div>'];
+  const hl = ['Highlights', 'Set apart your best work.', 'Open one of your posts, tap ⋯ and choose <b>Highlight on Passport</b>. Pin up to 6 to the top of your Passport, reorder them with the ▲ ▼ arrows and, if you want, sort them into groups like “Kitchens”. A highlight is seen by the same people who can see the post.',
+    '<div class="hp-m" aria-hidden="true"><div class="hp-hl-h"><b class="sm">★ Highlights</b></div><div class="hp-tiles">' + hpPh('panel') + hpPh('frame') + hpPh('pipe') + '</div></div>'];
+  const tl = ['Tools', 'Show the tools you bring.', 'On your Passport, tap <b>Add a tool</b> and take or pick a photo. AI fills in the brand, model and type of tool, and you can fix anything before you save. Show or hide each tool, or turn the whole Tools section off.',
+    '<div class="hp-m" aria-hidden="true"><div class="hp-tl"><div class="hp-tlc"><span class="hp-tli">🧰</span><b class="sm">Milwaukee</b><span class="xs muted">M18 FUEL Impact Driver</span></div><div class="hp-tlc"><span class="hp-tli">🧰</span><b class="sm">Klein Tools</b><span class="xs muted">Clamp meter</span><span class="pill">Hidden</span></div></div></div>'];
+  const iP = HP_WALK.findIndex((x) => x[0] === 'Passport'), iProof = HP_WALK.findIndex((x) => x[0] === 'Proof');
+  if (iP >= 0) HP_WALK.splice(iP + 1, 0, hl, tl); else HP_WALK.push(hl, tl);
+  HP_WALK.splice(iProof >= 0 ? iProof + 1 : HP_WALK.length, 0, mp);
+}
