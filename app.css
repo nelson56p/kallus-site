@@ -1170,3 +1170,34 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .ref-w .ref-t{margin:6px 0 0;font-size:18px;line-height:1.25;overflow-wrap:anywhere}
 .ref-w .btn.block{width:100%}
 .ref-count{margin:0;text-align:center}
+
+/* v65: Passport QR stickers */
+.ppx-stk{margin-top:8px}.ppx-stk .btn{width:100%}
+.stk-w .seg{display:flex}.stk-w .seg button{flex:1;min-width:0;line-height:1.2;padding-top:7px;padding-bottom:7px}
+.stk-sub{display:block;font-size:11px;font-weight:600;color:var(--mute)}
+.stk-prev{display:flex;justify-content:center;padding:14px;background:var(--bg2);border:1px solid var(--line);border-radius:16px}
+.stk-prev.dk{background:#cfc9bb}
+.stk-prev canvas{width:min(240px,64vw);height:auto;aspect-ratio:1;display:block;box-shadow:0 6px 18px rgba(40,30,10,.22);border-radius:3px;background:#fff}
+.stk-opts{justify-content:space-between;align-items:center;gap:10px}
+.stk-tg{border-top:0;padding:0}
+.stk-meta{text-align:center}
+.stk-save{display:flex;justify-content:center}.stk-save img{width:min(260px,70vw);border-radius:6px;border:1px solid var(--line2);-webkit-touch-callout:default;user-select:auto}
+.stk-note{margin:0;padding:10px 12px;background:var(--gold-bg);border:1px solid var(--gold-d);border-radius:12px;color:var(--ink)}
+.hp-stk{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px;margin:0 auto;width:150px;background:#f4f1ea;border:1.5px solid #a8843f;border-radius:8px;color:#1c1a16}
+.hp-stk-q{width:96px;height:96px;display:block;border-radius:6px}
+#stk-print{display:none}
+@page stk{size:8.5in 11in;margin:0}
+@media print{
+  body.stk-printing > *:not(#stk-print){display:none!important}
+  body.stk-printing{background:#fff!important;margin:0!important}
+  body.stk-printing #stk-print{display:block;page:stk}
+  .stk-page{position:relative;width:8.5in;height:10.98in;overflow:hidden;background:#fff;break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .stk-cap{position:absolute;left:0;right:0;top:.2in;margin:0;text-align:center;font:400 8pt/1.2 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#777}
+  .stk-cell{position:absolute;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .stk-cell canvas{display:block;width:100%;height:100%}
+  .stk-cell::before{content:"";position:absolute;inset:-.16in;pointer-events:none;
+    background:linear-gradient(#777,#777) left 0 top .16in/.12in .5pt no-repeat,linear-gradient(#777,#777) left .16in top 0/.5pt .12in no-repeat,
+      linear-gradient(#777,#777) right 0 top .16in/.12in .5pt no-repeat,linear-gradient(#777,#777) right .16in top 0/.5pt .12in no-repeat,
+      linear-gradient(#777,#777) left 0 bottom .16in/.12in .5pt no-repeat,linear-gradient(#777,#777) left .16in bottom 0/.5pt .12in no-repeat,
+      linear-gradient(#777,#777) right 0 bottom .16in/.12in .5pt no-repeat,linear-gradient(#777,#777) right .16in bottom 0/.5pt .12in no-repeat}
+}

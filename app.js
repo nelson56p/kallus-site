@@ -5444,7 +5444,9 @@ Object.assign(ACTIONS, {
     if (x[0] === 'share' && x[1] && /^[A-Za-z0-9_-]{6,120}$/.test(x[1])) return 's:' + x[1];
     return null; };
   const refGet = () => { try { const v = JSON.parse(localStorage.getItem(REF_KEY) || 'null'); if (v && v.k && Date.now() - v.t < REF_TTL) return v.k; if (v) localStorage.removeItem(REF_KEY); } catch {} return null; };
-  const refCapture = () => { if (!LIVE || hasSession() || refGet()) return; const k = refFromHash(); if (k) { try { localStorage.setItem(REF_KEY, JSON.stringify({ k, t: Date.now() })); } catch {} } };   // first touch wins
+  const refSrcNow = () => { try { return new URLSearchParams(location.search).get('src') === 'sticker' ? 'sticker' : ''; } catch { return ''; } };   // v65: a Passport QR sticker scan opens kallus.app/@handle?src=sticker
+  const refSrc = () => { try { const v = JSON.parse(localStorage.getItem(REF_KEY) || 'null'); return v && v.s === 'sticker' ? 'sticker' : ''; } catch { return ''; } };
+  const refCapture = () => { if (!LIVE || hasSession() || refGet()) return; const k = refFromHash(); if (k) { const sc = refSrcNow(); try { localStorage.setItem(REF_KEY, JSON.stringify(sc ? { k, t: Date.now(), s: sc } : { k, t: Date.now() })); } catch {} } };   // first touch wins
   refCapture(); window.addEventListener('hashchange', refCapture);
   const first = (n) => String(n || '').trim().split(/\s+/)[0] || 'them';
   const refBits = (p) => [TRADES[p.trade] || p.title, [p.city, p.region].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
@@ -5452,7 +5454,7 @@ Object.assign(ACTIONS, {
   // sign-up carries the referral in the account metadata, so it survives the confirm-email round trip on any device
   SupabaseAdapter.prototype.signUp = async function ({ email, password, displayName, kind, agreed }) {
     if (agreed !== true) throw new Error('Please confirm you’re 16 or older and agree to the Terms and Privacy Policy.');
-    const meta = { display_name: displayName, kind, age_confirmed: true, terms_version: TERMS_VERSION }; const ref = refGet(); if (ref) meta.ref = ref;
+    const meta = { display_name: displayName, kind, age_confirmed: true, terms_version: TERMS_VERSION }; const ref = refGet(); if (ref) { meta.ref = ref; if (refSrc()) meta.ref_src = refSrc(); }
     const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: meta } }); if (error) throw error; return { needsConfirm: !data.session };
   };
 
@@ -5465,7 +5467,7 @@ Object.assign(ACTIONS, {
 
   // after sign-in: hand any stored referral to the server once, then load my own referral (invitee) for the welcome sheet
   { const lb = loadBase; loadBase = async () => { await lb(); if (!LIVE || !meId()) return;
-    const k = refGet(); if (k && S.refClaimFor !== meId()) { S.refClaimFor = meId(); try { await sbr('claim_referral', { p_key: k }); try { localStorage.removeItem(REF_KEY); } catch {} } catch (e) { console.warn('ref', e); } }
+    const k = refGet(); if (k && S.refClaimFor !== meId()) { S.refClaimFor = meId(); try { await sbr('claim_referral', refSrc() ? { p_key: k, p_channel: 'sticker' } : { p_key: k }); try { localStorage.removeItem(REF_KEY); } catch {} } catch (e) { console.warn('ref', e); } }
     if (S.me?.onboardedAt && S.myRefFor !== meId()) { S.myRefFor = meId(); S.myRef = await sbr('my_referral').catch(() => null); } }; }
   const blockedRoute = () => ['auth', 'onboard', 'consent'].includes(S.route);
   const maybeWelcome = () => { const r = S.myRef; if (!r || r.seen || S.refShown || blockedRoute() || !S.me?.onboardedAt) return false;
@@ -5515,4 +5517,166 @@ Object.assign(ACTIONS, {
     'ref-skip': () => { if (S.myRef) S.myRef.seen = true; sbr('referral_welcome_seen').catch(() => {}); after(); },
   });
   { const oi = ACTIONS['open-invite']; ACTIONS['open-invite'] = (d) => { oi(d); if (LIVE && meId()) loadStats(); }; }
+}
+
+// v65: Passport QR stickers. "Print QR stickers" on the owner's Passport and the invite sheet opens a sheet to pick Hard hat (2 in), Toolbox (3 in)
+// or Truck window (4 in), light or dark, with or without name and trade. Everything is drawn client-side on a canvas (same vendored qrcode lib as the
+// invite QR, error correction Q, 4-module quiet zone): PNG at 300 DPI (pHYs chunk written), a US Letter print sheet with exact inch sizes and corner
+// cut marks (named @page 'stk'), and a one-page Letter PDF (JPEG at 300 DPI) for phones. The QR opens kallus.app/@handle?src=sticker; v64's referral
+// capture stores the 'sticker' channel and migration 037 records it in referrals.channel. No server calls except the owner's own count.
+{
+  const SZ = { hat: { inch: 2, label: 'Hard hat', cols: 3, rows: 4 }, box: { inch: 3, label: 'Toolbox', cols: 2, rows: 3 }, truck: { inch: 4, label: 'Truck window', cols: 1, rows: 2 } };
+  const PG = { w: 8.5, h: 11, gap: 0.3, top: 0.6 }, DPI = 300;
+  const STK = { size: 'hat', style: '', text: true, note: '', img: '', joined: null };
+  const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif', SERIF = 'Georgia, "Times New Roman", serif';
+  const isDark = () => (STK.style || (STK.size === 'truck' ? 'dark' : 'light')) === 'dark';
+  const isNative = () => { try { const C = window.Capacitor; return !!(C && ((typeof C.isNativePlatform === 'function' && C.isNativePlatform()) || (typeof C.getPlatform === 'function' && C.getPlatform() !== 'web') || C.isNative === true)); } catch { return false; } };
+  const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const coarse = () => { try { return matchMedia('(pointer: coarse)').matches; } catch { return false; } };
+  const info = () => { const me = S.me || {}, hOk = me.handle && HANDLE_OK.test(me.handle);
+    return { url: profileLink(meId(), me.handle) + '?src=sticker', show: hOk ? 'kallus.app/@' + me.handle : 'kallus.app/u/' + String(meId() || '').slice(0, 8), name: String(me.displayName || '').replace(/\s+/g, ' ').trim(), trade: TRADES[me.trade] || me.title || '' }; };
+  const opts = () => Object.assign(info(), { dark: isDark(), text: STK.text, size: STK.size, inch: SZ[STK.size].inch });
+  const slug = (o) => SZ[o.size].label.toLowerCase().replace(/\s+/g, '-') + '-' + SZ[o.size].inch + 'in';
+
+  const rrect = (c, x, y, w, h, r) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); };
+  /** Draw text centred at x, shrinking the font to fit max width (min 55%), then trimming with an ellipsis. */
+  const fitText = (c, text, weight, family, size, max, x, y) => { let f = size; const set = () => { c.font = weight + ' ' + f + 'px ' + family; };
+    set(); let w = c.measureText(text).width; if (w > max) { f = Math.max(size * 0.55, size * max / w); set(); }
+    let t = text; while (t.length > 1 && c.measureText(t).width > max) t = t.slice(0, -1).replace(/\s+$/, ''); if (t !== text) t += '…'; c.fillText(t, x, y); };
+  function logo(c, cx, cy, s, gold, snow) {
+    const k = s / 1024, X = (x) => cx + (x - 512) * k, Y = (y) => cy + (y - 512) * k;
+    const poly = (pts) => { c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(X(p[0]), Y(p[1])) : c.moveTo(X(p[0]), Y(p[1])))); c.closePath(); };
+    c.save(); c.lineJoin = 'miter'; c.strokeStyle = gold; c.fillStyle = gold;
+    c.lineWidth = Math.max(22 * k, 1); poly([[512, 36], [988, 512], [512, 988], [36, 512]]); c.stroke();
+    c.lineWidth = Math.max(10 * k, 0.7); poly([[512, 92], [932, 512], [512, 932], [92, 512]]); c.stroke();
+    poly([[292.4, 667.2], [391.4, 514.2], [477.8, 667.2]]); c.fill(); poly([[546.2, 667.2], [636.2, 521.4], [731.6, 667.2]]); c.fill(); poly([[353.6, 667.2], [512, 368.4], [670.4, 667.2]]); c.fill();
+    c.fillRect(X(278), Y(661.8), 468 * k, 12 * k);
+    c.fillStyle = snow; poly([[512, 368.4], [567.8, 451.2], [548, 433.2], [533.6, 462], [513.8, 436.8], [495.8, 458.4], [481.4, 440.4], [463.4, 453]]); c.fill(); c.restore();
+  }
+  /** One square sticker, px wide. Layout is in percent units (u = px / 100) so every size is the same design. */
+  function draw(cv, px, o) {
+    cv.width = cv.height = px; const c = cv.getContext('2d'), u = px / 100, d = !!o.dark;
+    const BG = d ? '#14110d' : '#f4f1ea', INK = d ? '#f4f1ea' : '#1c1a16', GOLD = d ? '#d4b06a' : '#8f6f31', LINE = d ? '#c9a463' : '#a8843f', MUTE = d ? '#d8cfbd' : '#4a443a';
+    c.fillStyle = BG; c.fillRect(0, 0, px, px);
+    c.strokeStyle = LINE; c.lineWidth = 0.9 * u; rrect(c, 2.4 * u, 2.4 * u, 95.2 * u, 95.2 * u, 6 * u); c.stroke();
+    c.lineWidth = 0.3 * u; rrect(c, 3.9 * u, 3.9 * u, 92.2 * u, 92.2 * u, 4.6 * u); c.stroke();
+    c.textBaseline = 'alphabetic';
+    const hs = 9 * u, gap = 2.4 * u; c.font = '700 ' + 6.4 * u + 'px ' + SERIF; const tw = c.measureText('KALLUS').width, x0 = (px - (hs + gap + tw)) / 2;
+    logo(c, x0 + hs / 2, 10.2 * u, hs, LINE, '#f4f1ea'); c.textAlign = 'left'; c.fillStyle = INK; c.fillText('KALLUS', x0 + hs + gap, 12.5 * u);
+    c.textAlign = 'center'; c.fillStyle = INK; fitText(c, 'Scan my Passport', '700', SERIF, 8.6 * u, 86 * u, 50 * u, 23.6 * u);
+    const hasText = o.text && (o.name || o.trade), yTop = 26.5, yBot = hasText ? 75 : 88.5, area = Math.min(yBot - yTop, 66) * u;
+    // error correction Q (survives scuffs); M only when Q would push the modules under ~0.55 mm at this sticker's real size
+    const mk = (lvl) => { const z = qrcode(0, lvl); z.addData(o.url); z.make(); return z; }; let q = mk('Q'); const mmOf = (z) => Math.floor(area / (z.getModuleCount() + 8)) / px * (o.inch || 2) * 25.4;
+    if (mmOf(q) < 0.55) { const z = mk('M'); if (mmOf(z) > mmOf(q)) q = z; }
+    const n = q.getModuleCount(), tot = n + 8, m = Math.max(1, Math.floor(area / tot)), pan = m * tot, qx = Math.round((px - pan) / 2), qy = Math.round(yTop * u + (Math.min(yBot - yTop, 66) * u - pan) / 2);
+    c.fillStyle = '#ffffff'; rrect(c, qx, qy, pan, pan, 1.4 * u); c.fill();
+    c.fillStyle = '#000000'; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) c.fillRect(qx + (x + 4) * m, qy + (y + 4) * m, m, m);
+    if (hasText) {
+      if (o.name) { c.fillStyle = INK; fitText(c, o.name, '700', SANS, 7.2 * u, 86 * u, 50 * u, 81.6 * u); }
+      if (o.trade) { c.fillStyle = GOLD; fitText(c, o.trade, '600', SANS, 4.8 * u, 86 * u, 50 * u, o.name ? 87.2 * u : 81.6 * u); }
+    }
+    c.fillStyle = MUTE; fitText(c, o.show, '600', SANS, 3.9 * u, 86 * u, 50 * u, 93.2 * u);
+    return cv;
+  }
+  const layout = (size) => { const z = SZ[size], gw = z.cols * z.inch + (z.cols - 1) * PG.gap, x0 = (PG.w - gw) / 2, out = []; for (let r = 0; r < z.rows; r++) for (let k = 0; k < z.cols; k++) out.push({ x: x0 + k * (z.inch + PG.gap), y: PG.top + r * (z.inch + PG.gap) }); return out; };
+  const caption = (o) => 'Kallus Passport stickers · ' + SZ[o.size].label + ' ' + SZ[o.size].inch + ' in · Print at 100% (Actual size), not Fit to page · Cut on the corner marks';
+  /** Whole US Letter sheet at 300 DPI (used for the PDF). */
+  function sheetCanvas(o) {
+    const cv = document.createElement('canvas'); cv.width = PG.w * DPI; cv.height = PG.h * DPI; const c = cv.getContext('2d'), z = SZ[o.size];
+    c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height);
+    c.fillStyle = '#777'; c.textAlign = 'center'; c.font = '400 ' + Math.round(0.115 * DPI) + 'px ' + SANS; c.fillText(caption(o), cv.width / 2, 0.34 * DPI);
+    const st = draw(document.createElement('canvas'), z.inch * DPI, o), W = z.inch * DPI, a = Math.round(0.04 * DPI), b = Math.round(0.16 * DPI);
+    layout(o.size).forEach((p) => { const X = Math.round(p.x * DPI), Y = Math.round(p.y * DPI); c.drawImage(st, X, Y);
+      c.fillStyle = '#777'; [X, X + W].forEach((x, i) => [Y, Y + W].forEach((y, j) => { c.fillRect(i ? x + a : x - b, y - 1, b - a, 2); c.fillRect(x - 1, j ? y + a : y - b, 2, b - a); })); });
+    return cv;
+  }
+  const toBlob = (cv, type, qual) => new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error('Couldn’t make the image'))), type, qual));
+  const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  /** PNG with a pHYs chunk (300 DPI = 11811 px/m) so print shops and layout apps know the real size. */
+  async function png300(cv) { const u8 = new Uint8Array(await (await toBlob(cv, 'image/png')).arrayBuffer()), ch = new Uint8Array(21), dv = new DataView(ch.buffer);
+    dv.setUint32(0, 9); ch.set([0x70, 0x48, 0x59, 0x73], 4); dv.setUint32(8, 11811); dv.setUint32(12, 11811); ch[16] = 1; dv.setUint32(17, crc32(ch.subarray(4, 17)));
+    const at = 33, out = new Uint8Array(u8.length + 21); out.set(u8.subarray(0, at)); out.set(ch, at); out.set(u8.subarray(at), at + 21); return new Blob([out], { type: 'image/png' }); }
+  /** One-page US Letter PDF (612x792 pt) holding the sheet as a JPEG, so a phone can print it at exactly 100%. */
+  function pdfOf(jpg, w, h) {
+    const enc = new TextEncoder(), parts = [], offs = []; let len = 0; const push = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+    const obj = (n, body) => { offs[n] = len; push(n + ' 0 obj\n' + body + '\nendobj\n'); };
+    push('%PDF-1.4\n'); obj(1, '<</Type/Catalog/Pages 2 0 R>>'); obj(2, '<</Type/Pages/Kids[3 0 R]/Count 1>>');
+    obj(3, '<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</XObject<</Im0 4 0 R>>>>/Contents 5 0 R>>');
+    offs[4] = len; push('4 0 obj\n<</Type/XObject/Subtype/Image/Width ' + w + '/Height ' + h + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + jpg.length + '>>\nstream\n'); push(jpg); push('\nendstream\nendobj\n');
+    const cs = 'q 612 0 0 792 0 0 cm /Im0 Do Q'; obj(5, '<</Length ' + cs.length + '>>\nstream\n' + cs + '\nendstream');
+    const xr = len; push('xref\n0 6\n0000000000 65535 f \n'); for (let i = 1; i <= 5; i++) push(String(offs[i]).padStart(10, '0') + ' 00000 n \n'); push('trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n' + xr + '\n%%EOF');
+    const out = new Uint8Array(len); let p = 0; parts.forEach((b) => { out.set(b, p); p += b.length; }); return new Blob([out], { type: 'application/pdf' });
+  }
+  /** Phones and the App Store app: the share sheet (Print, Save to Files, AirDrop). Elsewhere a normal download. */
+  async function deliver(blob, name, title) {
+    const file = new File([blob], name, { type: blob.type });
+    if ((isNative() || coarse()) && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title }); return 'shared'; } catch (e) { if (e && e.name === 'AbortError') return 'cancelled'; }
+    }
+    if (isNative() && blob.type === 'image/png') { STK.img = URL.createObjectURL(blob); STK.note = 'Press and hold the picture to save it.'; rerenderSheet(); return 'shown'; }
+    if (isNative()) { STK.note = 'Saving a PDF isn’t available inside the app on this phone. Open kallus.app in Safari to get the print sheet.'; rerenderSheet(); return 'blocked'; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); return 'downloaded';
+  }
+
+  // ---- print root: exact inch sizes on a US Letter page, shown only while printing ----
+  const root = () => { let r = document.getElementById('stk-print'); if (!r) { r = document.createElement('div'); r.id = 'stk-print'; r.setAttribute('aria-hidden', 'true'); document.body.appendChild(r); } return r; };
+  const endPrint = () => document.body.classList.remove('stk-printing');
+  window.addEventListener('afterprint', endPrint); document.addEventListener('click', () => { if (document.body.classList.contains('stk-printing')) setTimeout(endPrint, 0); }, true);
+  function buildPrint(o) {
+    const z = SZ[o.size], r = root(); r.textContent = ''; const page = document.createElement('div'); page.className = 'stk-page'; r.appendChild(page);
+    const cap = document.createElement('p'); cap.className = 'stk-cap'; cap.textContent = caption(o); page.appendChild(cap);
+    const st = draw(document.createElement('canvas'), z.inch * DPI, o);
+    layout(o.size).forEach((p) => { const cell = document.createElement('div'); cell.className = 'stk-cell'; cell.dataset.size = o.size; cell.style.cssText = 'left:' + p.x + 'in;top:' + p.y + 'in;width:' + z.inch + 'in;height:' + z.inch + 'in';
+      const cv = document.createElement('canvas'); cv.width = cv.height = st.width; cv.getContext('2d').drawImage(st, 0, 0); cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Passport sticker'); cell.appendChild(cv); page.appendChild(cell); });
+  }
+  const paint = (cv) => draw(cv, 480, opts());
+
+  // ---- sheet ----
+  const chip = (act, v, on, label, sub) => '<button type="button" data-action="' + act + '" data-v="' + v + '" aria-pressed="' + on + '">' + label + (sub ? ' <span class="stk-sub">' + sub + '</span>' : '') + '</button>';
+  function sheetHtml() {
+    const o = opts(), z = SZ[o.size], per = z.cols * z.rows, nat = isNative(), dk = isDark();
+    const sizes = Object.keys(SZ).map((k) => chip('stk-size', k, STK.size === k, SZ[k].label, SZ[k].inch + ' in')).join('');
+    const btns = nat
+      ? '<button class="btn gold block" type="button" data-action="stk-pdf">' + icon('i-print') + ' Share or save the print sheet (PDF)</button><button class="btn block" type="button" data-action="stk-png">' + icon('i-link') + ' Save this sticker as a picture</button>'
+      : '<button class="btn gold block" type="button" data-action="stk-print">' + icon('i-print') + ' Print sheet</button><div class="g2"><button class="btn" type="button" data-action="stk-pdf">Save sheet (PDF)</button><button class="btn" type="button" data-action="stk-png">Download PNG</button></div>';
+    const joined = STK.joined > 0 ? '<p class="sm ref-count" role="status">🎉 <b>' + STK.joined + (STK.joined === 1 ? ' person' : ' people') + '</b> joined Kallus by scanning your sticker</p>' : '<p class="xs muted" style="margin:0">When someone scans your sticker and signs up, you’ll hear about it right away.</p>';
+    return sheetHead('Print your Passport stickers') + '<div class="stack stk-w"><p class="sm muted" style="margin:0">Put your QR on your hard hat, toolbox or truck. Anyone who scans it lands on your Kallus page, and if they sign up it counts as your invite.</p>'
+      + '<div class="seg stk-sizes" role="group" aria-label="Sticker size">' + sizes + '</div>'
+      + '<div class="stk-prev' + (dk ? ' dk' : '') + '"><canvas data-stk-prev role="img" aria-label="Preview of your ' + esc(z.label.toLowerCase()) + ' sticker"></canvas></div>'
+      + '<div class="row wrap stk-opts"><div class="seg small" role="group" aria-label="Sticker style">' + chip('stk-style', 'light', !dk, 'Light') + chip('stk-style', 'dark', dk, 'Dark') + '</div>'
+      + '<label class="check-row stk-tg"><input type="checkbox" data-stk-text ' + (STK.text ? 'checked' : '') + '> Show my name and trade</label></div>'
+      + '<div class="xs muted stk-meta">' + esc(z.label) + ' · ' + z.inch + ' × ' + z.inch + ' in · ' + per + (per === 1 ? ' sticker' : ' stickers') + ' per sheet</div>'
+      + (STK.img ? '<div class="stk-save"><img src="' + STK.img + '" alt="Your sticker. Press and hold to save."></div>' : '')
+      + (STK.note ? '<p class="sm stk-note" role="status">' + esc(STK.note) + '</p>' : '')
+      + btns
+      + '<p class="xs muted" style="margin:0">' + (nat ? 'To print, share the PDF and choose Print. Use US Letter at 100% (Actual size).' : 'Print on US Letter at 100% (Actual size), not Fit to page.' + (isIOS() ? ' On iPhone, Save sheet (PDF) then Share → Print is the most exact.' : '')) + ' Use weatherproof vinyl sticker paper, and clear laminate for a truck window. Cut on the corner marks.</p>'
+      + joined + '</div>';
+  }
+  const loadJoined = () => { if (!LIVE || !meId()) return; KallusAPI.adapter.sb.rpc('my_invite_stats').then(({ data }) => { STK.joined = Number(data?.sticker || 0); if (S.sheet?.key === 'stickers') rerenderSheet(); }).catch(() => {}); };
+  { const rs = renderSheet; renderSheet = (sh) => { const k = sh?.key; if (k === 'stickers') return sheetHtml();
+    if (k === 'invite') { const h = rs(sh); if (!LIVE) return h; const i = h.lastIndexOf('</div>'); return i < 0 ? h : h.slice(0, i) + '<button class="btn small ghost" type="button" data-action="open-stickers">' + icon('i-print') + ' Print QR stickers</button>' + h.slice(i); }
+    return rs(sh); }; }
+  // owner's Passport: a row under "Add finished work"
+  { const v = VIEWS.passport; VIEWS.passport = () => { const h = v(); if (!LIVE || !S.me || isEmployer()) return h; const m = h.match(/data-action="pp-share"[^>]*>[\s\S]*?<\/button><\/div>/); if (!m) return h;
+    return h.replace(m[0], m[0] + '<div class="ppx-stk"><button class="btn small ghost block" type="button" data-action="open-stickers">' + icon('i-print') + ' Print QR stickers for your hard hat, toolbox or truck</button></div>'); }; }
+  const sheetObs = new MutationObserver(() => { const cv = document.querySelector('#sheet canvas[data-stk-prev]'); if (cv) try { paint(cv); } catch (e) { console.warn('sticker preview', e); } });
+  sheetObs.observe(document.getElementById('sheet'), { childList: true });
+  document.addEventListener('change', (e) => { const el = e.target; if (el?.matches?.('input[data-stk-text]')) { STK.text = el.checked; rerenderSheet(); } });
+  Object.assign(ACTIONS, {
+    'open-stickers': () => { STK.note = ''; if (STK.img) { try { URL.revokeObjectURL(STK.img); } catch {} STK.img = ''; } sheetKey = null; setState((s) => { s.sheet = { key: 'stickers' }; }); loadJoined(); },
+    'stk-size': (d) => { if (!SZ[d.v]) return; STK.size = d.v; STK.note = ''; rerenderSheet(); },
+    'stk-style': (d) => { STK.style = d.v === 'dark' ? 'dark' : 'light'; rerenderSheet(); },
+    'stk-print': () => { const o = opts(); try { buildPrint(o); } catch (e) { toast('Couldn’t build the print sheet', true); return; } document.body.classList.add('stk-printing'); setTimeout(() => { try { window.print(); } catch { toast('Printing isn’t available here. Use Save sheet (PDF).', true); endPrint(); } }, 80); },
+    'stk-png': async () => { const o = opts(), z = SZ[o.size]; await run(async () => { const b = await png300(draw(document.createElement('canvas'), z.inch * DPI, o)); const r = await deliver(b, 'kallus-passport-sticker-' + slug(o) + '.png', 'My Kallus Passport sticker'); if (r === 'downloaded') toast('Sticker saved (' + z.inch * DPI + ' × ' + z.inch * DPI + ' px, 300 DPI)'); return true; }); },
+    'stk-pdf': async () => { const o = opts(); await run(async () => { const sc = sheetCanvas(o), jb = await toBlob(sc, 'image/jpeg', 0.95), pdf = pdfOf(new Uint8Array(await jb.arrayBuffer()), sc.width, sc.height);
+      const r = await deliver(pdf, 'kallus-passport-stickers-' + slug(o) + '-letter.pdf', 'My Kallus Passport stickers'); if (r === 'downloaded') toast('Print sheet saved. Print it at 100% (Actual size).'); return true; }); },
+  });
+  window.__stk = { SZ, PG, layout, opts, STK };   // test hook (read-only data)
+
+  // How Kallus works: a short card after Tools
+  { const q = qr('https://kallus.app/@marcus?src=sticker', 'Example sticker QR code', 'hp-stk-q'), i = HP_WALK.findIndex((x) => x[0] === 'Tools');
+    const card = ['Stickers', 'Wear your Passport.', 'On your Passport tap <b>Print QR stickers</b>, pick hard hat, toolbox or truck window, then print the sheet or save the picture. Anyone who scans it lands on your Kallus page, and if they sign up it counts as your invite.',
+      '<div class="hp-m" aria-hidden="true"><div class="hp-stk"><b class="sm">Scan my Passport</b>' + q + '<span class="xs">kallus.app/@marcus</span></div></div>'];
+    HP_WALK.splice(i >= 0 ? i + 1 : HP_WALK.length, 0, card); }
 }
