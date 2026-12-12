@@ -1161,3 +1161,12 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .hp-tlc .xs{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .hp-tli{font-size:22px;line-height:1.2}
 .tl-form .tl-ph{flex:none;height:220px;aspect-ratio:auto;max-height:none}
+
+/* v64: crew joined moment */
+.ref-card{border-color:var(--gold)}
+.ref-card .ref-h{font-size:16px;display:block;line-height:1.25}
+.ref-w{text-align:center;align-items:center}
+.ref-w .ref-av{display:flex;justify-content:center;margin-top:4px}
+.ref-w .ref-t{margin:6px 0 0;font-size:18px;line-height:1.25;overflow-wrap:anywhere}
+.ref-w .btn.block{width:100%}
+.ref-count{margin:0;text-align:center}

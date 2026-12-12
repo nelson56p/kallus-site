@@ -5430,3 +5430,89 @@ Object.assign(ACTIONS, {
   if (iP >= 0) HP_WALK.splice(iP + 1, 0, hl, tl); else HP_WALK.push(hl, tl);
   HP_WALK.splice(iProof >= 0 ? iProof + 1 : HP_WALK.length, 0, mp);
 }
+
+// v64: "My crew joined" moment. Invite links remember who sent them (first link wins, 30 days, this browser), the sign-up carries it
+// to the server (handle_new_user records it; claim_referral is the fallback for an account under 24h old), the new member gets
+// "<name> invited you" with a one-tap Join crew, and the inviter gets an invite_joined alert, a one-time celebration card and a count.
+// DB: migration 036 (referrals, private.record_referral/referral_notify, my_referral, join_referrer_crew, my_invite_stats, invite_preview).
+{
+  const REF_KEY = 'kallus.ref', REF_TTL = 30 * 864e5;
+  const sbr = (fn, args) => KallusAPI.adapter.sb.rpc(fn, args || {}).then(({ data, error }) => { if (error) throw new Error(error.message); return data; });
+  const hasSession = () => { if (S.session) return true; try { return Object.keys(localStorage).some((k) => /^sb-.*-auth-token$/.test(k) && localStorage.getItem(k)); } catch { return false; } };
+  const refFromHash = () => { let x; try { x = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent); } catch { return null; }
+    if (x[0] === 'u' && x[1]) { if (/^@[A-Za-z0-9._]{3,20}$/.test(x[1])) return x[1].toLowerCase(); if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x[1])) return x[1].toLowerCase(); }
+    if (x[0] === 'share' && x[1] && /^[A-Za-z0-9_-]{6,120}$/.test(x[1])) return 's:' + x[1];
+    return null; };
+  const refGet = () => { try { const v = JSON.parse(localStorage.getItem(REF_KEY) || 'null'); if (v && v.k && Date.now() - v.t < REF_TTL) return v.k; if (v) localStorage.removeItem(REF_KEY); } catch {} return null; };
+  const refCapture = () => { if (!LIVE || hasSession() || refGet()) return; const k = refFromHash(); if (k) { try { localStorage.setItem(REF_KEY, JSON.stringify({ k, t: Date.now() })); } catch {} } };   // first touch wins
+  refCapture(); window.addEventListener('hashchange', refCapture);
+  const first = (n) => String(n || '').trim().split(/\s+/)[0] || 'them';
+  const refBits = (p) => [TRADES[p.trade] || p.title, [p.city, p.region].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+
+  // sign-up carries the referral in the account metadata, so it survives the confirm-email round trip on any device
+  SupabaseAdapter.prototype.signUp = async function ({ email, password, displayName, kind, agreed }) {
+    if (agreed !== true) throw new Error('Please confirm you’re 16 or older and agree to the Terms and Privacy Policy.');
+    const meta = { display_name: displayName, kind, age_confirmed: true, terms_version: TERMS_VERSION }; const ref = refGet(); if (ref) meta.ref = ref;
+    const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: meta } }); if (error) throw error; return { needsConfirm: !data.session };
+  };
+
+  // sign-up screen: "<name> invited you to Kallus"
+  const loadPreview = () => { const k = refGet(); if (!k || S.refPv?.k === k || S.refPvBusy) return; S.refPvBusy = true;
+    sbr('invite_preview', { p_key: k }).then((p) => { S.refPvBusy = false; if (!p) return; const firstTime = !S.refPv; S.refPv = { ...p, k }; if (firstTime && !S.authMsg && !S.invite) S.authTab = 'signup'; if (S.route === 'auth') render(); }).catch(() => { S.refPvBusy = false; }); };
+  { const va = viewAuth; viewAuth = () => { let h = va(); if (!LIVE) return h; loadPreview(); const p = S.refPv; if (!p || S.invite || p.k !== refGet()) return h;
+    const card = '<div class="card section ref-card" role="note"><div class="row" style="gap:12px">' + avBox(p.displayName, p.color, pubUrl(p.avatarUrl), 'md') + '<div class="grow" style="min-width:0"><div class="xs muted">You’re invited</div><b class="ref-h">' + esc(p.displayName) + ' invited you to Kallus</b><div class="xs muted ell">' + esc(refBits(p)) + '</div></div></div><p class="xs muted" style="margin:8px 0 0">Create your account and you can join ' + esc(first(p.displayName)) + '’s crew in one tap.</p></div>';
+    return h.replace('<div class="au-pitch"', card + '<div class="au-pitch"'); }; VIEWS.auth = viewAuth; }
+
+  // after sign-in: hand any stored referral to the server once, then load my own referral (invitee) for the welcome sheet
+  { const lb = loadBase; loadBase = async () => { await lb(); if (!LIVE || !meId()) return;
+    const k = refGet(); if (k && S.refClaimFor !== meId()) { S.refClaimFor = meId(); try { await sbr('claim_referral', { p_key: k }); try { localStorage.removeItem(REF_KEY); } catch {} } catch (e) { console.warn('ref', e); } }
+    if (S.me?.onboardedAt && S.myRefFor !== meId()) { S.myRefFor = meId(); S.myRef = await sbr('my_referral').catch(() => null); } }; }
+  const blockedRoute = () => ['auth', 'onboard', 'consent'].includes(S.route);
+  const maybeWelcome = () => { const r = S.myRef; if (!r || r.seen || S.refShown || blockedRoute() || !S.me?.onboardedAt) return false;
+    if (r.connection === 'accepted') { r.seen = true; sbr('referral_welcome_seen').catch(() => {}); return false; }
+    S.refShown = true; S.refNext = S.sheet && S.sheet.key !== 'ref-welcome' ? S.sheet : null; sheetKey = null; S.sheet = { key: 'ref-welcome' }; render(); return true; };
+  const celebKey = () => 'kallus.refCeleb.' + meId();
+  const celebrated = () => { try { return JSON.parse(localStorage.getItem(celebKey()) || '[]'); } catch { return []; } };
+  const refCelebrate = () => { if (!LIVE || !meId() || S.sheet || blockedRoute() || document.hidden) return;
+    const done = celebrated(), n = (S.notifs || []).find((x) => x.kind === 'invite_joined' && !x.readAt && x.actorId && !done.includes(x.id)); if (!n) return;
+    try { localStorage.setItem(celebKey(), JSON.stringify([...done, n.id].slice(-50))); } catch {}
+    S.sheet = { key: 'ref-joined', id: n.id }; render(); loadStats(); };
+  const loadStats = () => sbr('my_invite_stats').then((s) => { S.inviteStats = Number(s?.joined || 0); if (['invite', 'ref-joined'].includes(S.sheet?.key)) rerenderSheet(); }).catch(() => {});
+  { const lr = loadRoute; loadRoute = async () => { await lr(); if (!LIVE || !meId()) return; if (!maybeWelcome()) refCelebrate(); }; }
+  setInterval(() => { if (LIVE && meId()) refCelebrate(); }, 15000);
+
+  // notifications: "<name> just joined Kallus from your invite" + Welcome them
+  NOTIF_ICON.invite_joined = 'i-crew';
+  { const nt = notifText; notifText = (g, plain = false) => { if (g.kind !== 'invite_joined') return nt(g, plain);
+    const a = g.items[0], nm = plain ? notifName(a) : '<b>' + esc(notifName(a)) + '</b>', crew = a.actorId && connState(a.actorId) === 'connected';
+    return nm + ' just joined Kallus from your invite' + (crew ? (plain ? ' and is in your crew' : ' <span class="muted">· in your crew</span>') : ''); }; }
+  { const tg = notifTarget; notifTarget = (n) => (n.kind === 'invite_joined' && n.actorId ? '#/u/' + n.actorId : tg(n)); }
+  { const nr = notifRow; notifRow = (g) => { const h = nr(g); const a = g.items[0]; if (g.kind !== 'invite_joined' || !a.actorId) return h;
+    const btn = '<div class="nreq"><button class="btn small gold" type="button" data-action="say-hi" data-id="' + esc(a.actorId) + '">Welcome them</button></div>';
+    const i = h.lastIndexOf('<button class="ndot"'); return i >= 0 ? h.slice(0, i) + btn + h.slice(i) : h.replace(/<\/div>$/, btn + '</div>'); }; }
+
+  // sheets
+  { const rs = renderSheet; renderSheet = (sh) => { const k = sh?.key;
+    if (k === 'invite') { let h = rs(sh); if (!LIVE) return h;
+      h = h.replace('New people land on your profile and can connect with you.', 'New people see your name when they sign up and can join your crew in one tap.');
+      const n = S.inviteStats, line = n == null ? '' : n > 0 ? '<p class="sm ref-count" role="status">🎉 <b>' + n + (n === 1 ? ' person' : ' people') + '</b> joined from your invite</p>' : '<p class="xs muted ref-count">No one yet. When someone signs up from your link, you’ll hear about it right away.</p>';
+      return h.replace('<div class="invite-qr">', line + '<div class="invite-qr">'); }
+    if (k === 'ref-welcome') { const r = S.myRef; if (!r) return sheetHead('Welcome'); const p = r.referrer, f = esc(first(p.displayName));
+      return '<div class="grab" aria-hidden="true"></div><div class="sheet-h"><h2 id="sheet-title" style="font-size:18px">Welcome to Kallus</h2><button class="iconbtn" type="button" data-action="ref-skip" aria-label="Close">' + icon('i-x') + '</button></div>'
+        + '<div class="stack ref-w"><div class="ref-av">' + avBox(p.displayName, p.color, pubUrl(p.avatarUrl), 'xl') + '</div><h3 class="ref-t">' + esc(p.displayName) + ' invited you to Kallus</h3>'
+        + (refBits(p) ? '<div class="sm muted">' + esc(refBits(p)) + '</div>' : '') + '<p class="sm" style="margin:4px 0 6px">Join ' + f + '’s crew to see their work on Proof and message each other.</p>'
+        + '<button class="btn gold block" type="button" data-action="ref-join">' + icon('i-crew') + ' Join ' + f + '’s crew</button><button class="btn ghost block" type="button" data-action="ref-skip">Not now</button></div>'; }
+    if (k === 'ref-joined') { const n = (S.notifs || []).find((x) => x.id === sh.id); const a = n?.actor || { displayName: n?.actorName || 'Someone' }; const c = S.inviteStats;
+      return sheetHead('Your invite worked 🎉') + '<div class="stack ref-w"><div class="ref-av">' + avBox(a.displayName, a.color, a.avatarUrl, 'xl') + '</div><h3 class="ref-t">' + esc(a.displayName) + ' just joined Kallus from your invite</h3>'
+        + (n?.snippet ? '<div class="sm muted">' + esc(n.snippet) + '</div>' : '') + (c > 1 ? '<p class="sm ref-count">That’s <b>' + c + ' people</b> from your invite so far.</p>' : '')
+        + (n?.actorId ? '<button class="btn gold block" type="button" data-action="say-hi" data-id="' + esc(n.actorId) + '">' + icon('i-send') + ' Welcome them</button><a class="btn ghost block" href="#/u/' + esc(n.actorId) + '" data-action="close-sheet-nav">View profile</a>' : '') + '</div>'; }
+    return rs(sh); }; }
+  const after = () => { const nx = S.refNext; S.refNext = null; sheetKey = null; S.sheet = nx; render(); };
+  Object.assign(ACTIONS, {
+    'ref-join': async () => { const r = S.myRef; if (!r) return; const p = r.referrer;
+      const ok = await run(() => sbr('join_referrer_crew'), 'You and ' + first(p.displayName) + ' are crew now'); if (ok === undefined) return;
+      r.seen = true; r.connection = 'accepted'; S.conns = { ...(S.conns || {}), [p.id]: 'connected' }; after(); },
+    'ref-skip': () => { if (S.myRef) S.myRef.seen = true; sbr('referral_welcome_seen').catch(() => {}); after(); },
+  });
+  { const oi = ACTIONS['open-invite']; ACTIONS['open-invite'] = (d) => { oi(d); if (LIVE && meId()) loadStats(); }; }
+}
