@@ -19,6 +19,7 @@ const fail = (h, p) => { $('busy').hidden = true; $('ask').hidden = true; if (h)
     const sb = createClient(SUPABASE_URL, ANON, { auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
     const { data, error } = await sb.auth.verifyOtp({ token_hash, type });
     if (error || !data?.session) return fail();
+    if (type === 'recovery') { try { localStorage.setItem('kallus-set-pw', '1'); } catch {} } // app opens 'Choose a new password' (v50)
     location.replace('/');
   } catch { fail(); }
   }, { once: true });

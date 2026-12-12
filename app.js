@@ -621,6 +621,8 @@ class MockAdapter {
   async signUp() { throw new Error('Sign-up is off in demo mode'); }
   async signIn() { throw new Error('Sign-in is off in demo mode'); }
   async sendMagicLink() { throw new Error('Not available in demo mode'); }
+  async sendReset() { throw new Error('Not available in demo mode'); }
+  async setPassword() { throw new Error('Not available in demo mode'); }
   async signOut() {}
   async completeOnboarding() {}
   async suggestPlaces() { return []; }
@@ -1295,6 +1297,9 @@ class SupabaseAdapter {
   async signUp({ email, password, displayName, kind }) { const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: { display_name: displayName, kind } } }); if (error) throw error; return { needsConfirm: !data.session }; }
   async signIn({ email, password }) { const { error } = await this.sb.auth.signInWithPassword({ email, password }); if (error) throw error; }
   async sendMagicLink(email) { const { error } = await this.sb.auth.signInWithOtp({ email, options: { emailRedirectTo: this._redirect(), shouldCreateUser: false } }); if (error) throw error; }
+  // password reset (v50): email links to kallus.app/auth/confirm?type=recovery, which signs in and asks for a new password
+  async sendReset(email) { const { error } = await this.sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/' }); if (error) throw error; }
+  async setPassword(pw) { const { error } = await this.sb.auth.updateUser({ password: pw }); if (error) throw error; return true; }
   async signOut() { await this.sb.auth.signOut(); }
   async completeOnboarding(userId, d, { finish = true } = {}) {
     const row = { display_name: d.displayName, kind: d.kind, title: d.title || null, trade: d.kind === 'worker' ? d.trade || null : null, city: d.city, region: d.region, country: d.country || null, lat: d.lat ?? null, lng: d.lng ?? null, bio: d.bio || null,
@@ -1665,7 +1670,7 @@ async function createAdapter() {
 const API_METHODS = ['crewChatInbox', 'crewChatMute', 'crewChatMuteMember', 'dmInbox', 'dmUnread', 'dmOpen', 'dmThread', 'dmSend', 'dmMarkRead', 'dmRespond', 'dmDelete', 'dmSubscribe', 'dmSubscribeInbox', 'listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
   'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'getStarted', 'onboardingMark', 'submitFeedback', 'adminFeedback', 'profileCredentials', 'userConnections', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'searchCompanies', 'setWorkCompany', 'respondWorkCompany', 'companyRequests', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
-  'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'signOut', 'completeOnboarding', 'createCompany', 'setHiring', 'joinCompany', 'getCompanyCode', 'docUrl'];
+  'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'sendReset', 'setPassword', 'signOut', 'completeOnboarding', 'createCompany', 'setHiring', 'joinCompany', 'getCompanyCode', 'docUrl'];
 const KallusAPI = {
   adapter: null,
   async init() { this.adapter = await createAdapter(); for (const m of API_METHODS) this[m] = (...a) => this.adapter[m](...a); return this; },
@@ -2818,7 +2823,8 @@ function viewAuth() {
       <div class="field"><label for="si-email">Email</label><input id="si-email" name="email" type="email" class="input" autocomplete="email" required></div>
       <div class="field"><label for="si-pw">Password</label><input id="si-pw" name="password" type="password" class="input" autocomplete="current-password" required minlength="8"></div>
       <button class="btn gold block" type="submit">Sign in</button>
-      <button class="btn ghost block" type="button" data-action="magic-link">Email me a sign-in link instead</button></form>`
+      <button class="btn ghost block" type="button" data-action="magic-link">Email me a sign-in link instead</button>
+      <button class="clink xs au-forgot" type="button" data-action="forgot-pw" style="align-self:center">Forgot password?</button></form>`
     : `<form data-form="sign-up" class="stack section">
       <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">I’m joining as</legend><div class="g2">
         <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="worker" checked class="sr-only"><b style="color:var(--ink)">🛠 Tradesperson</b><div class="xs muted">Anyone who does the work: show it on Proof, build your Passport, get found</div></label>
@@ -2887,6 +2893,10 @@ function renderSheet(sh) {
   if (k === 'get-started') return `${sheetHead(S.gs && S.gs.done >= 4 ? 'You’re set 🎉' : 'Get started')}${gsProgress()}${gsList()}<button class="btn gold block" type="button" data-action="close-sheet" style="margin-top:12px">Done</button><button class="btn small ghost block" type="button" data-action="go-help" style="margin-top:6px">How Kallus works</button>`;
   if (k === 'intro') return introSheet();
   if (k === 'a2hs') return a2hsSheet();
+  if (k === 'set-password') return `${sheetHead('Choose a new password')}<form data-form="set-password" class="stack">
+      <div class="field"><label for="np-1">New password</label><input id="np-1" name="password" type="password" class="input" autocomplete="new-password" required minlength="8" maxlength="72"></div>
+      <div class="field"><label for="np-2">Type it again</label><input id="np-2" name="password2" type="password" class="input" autocomplete="new-password" required minlength="8" maxlength="72"></div>
+      <button class="btn gold block" type="submit">Save new password</button></form>`;
   if (k === 'feedback') return `${sheetHead('Report a problem')}<form data-form="feedback" class="stack rp">
       <div class="field"><label for="rp-t">What went wrong?</label><textarea id="rp-t" name="body" class="input" rows="5" maxlength="2000" required placeholder="Tell us what happened and what you expected."></textarea></div>
       <div class="field"><label class="btn small ghost rp-pick" for="rp-f">${icon('i-camera')} Add a screenshot or photo</label><input id="rp-f" name="shot" type="file" accept="image/*" class="sr-only"><div class="xs muted" id="rp-fn" aria-live="polite">Optional</div></div>
@@ -3626,6 +3636,12 @@ const ACTIONS = {
     try { await KallusAPI.sendMagicLink(email); setState((s) => { s.authMsg = { text: `Check ${email} for a sign-in link.` }; }); }
     catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); }
   },
+  'forgot-pw': async () => {
+    const email = document.getElementById('si-email')?.value.trim();
+    if (!email) return setState((s) => { s.authMsg = { err: true, text: 'Enter your email above, then tap Forgot password.' }; });
+    try { await KallusAPI.sendReset(email); setState((s) => { s.authMsg = { text: `If ${email} has a Kallus account, we sent a link to reset your password.` }; }); }
+    catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); }
+  },
   'open-doc': async (d) => { const w = window.open('', '_blank'); try { const url = await KallusAPI.docUrl(d.path); if (w) w.location = url; else location.href = url; } catch (e) { w?.close(); toast(e.message, true); } },
   reset: async () => { KallusAPI.reset(); S.jobApps = {}; S.lastLink = null; toast('Demo data reset'); refresh(); },
 };
@@ -3745,6 +3761,7 @@ const FORMS = {
     if (!ok) { if (S.dmThread === t) { t.messages = t.messages.filter((m) => m !== tmp); if (!S.dm.draft) S.dm.draft = body; if (!S.dm.photo) S.dm.photo = photo; render(); } return; }
     await refreshThread({ markRead: false });
   },
+  'set-password': async (fd) => { const a = String(fd.get('password') || ''), b = String(fd.get('password2') || ''); if (a.length < 8) return toast('Use at least 8 characters.', true); if (a !== b) return toast('The two passwords don’t match.', true); const r = await run(() => KallusAPI.setPassword(a), 'Password updated'); if (r !== undefined) { localStorage.removeItem('kallus-set-pw'); setState((s) => { s.sheet = null; }); } },
   'sign-in': async (fd) => { try { await KallusAPI.signIn({ email: fd.get('email').trim(), password: fd.get('password') }); S.authMsg = null; } catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); } },
   'sign-up': async (fd) => {
     try { const r = await KallusAPI.signUp({ email: fd.get('email').trim(), password: fd.get('password'), displayName: fd.get('displayName').trim(), kind: COMPANY_SIGNUP_ENABLED && fd.get('kind') === 'employer' ? 'employer' : 'worker' });
@@ -3880,6 +3897,7 @@ function setupPWA() {
     S.session = await KallusAPI.getSession().catch(() => null);
     if (/[?&](code|error)=/.test(location.search)) { const err = new URLSearchParams(location.search).get('error_description'); history.replaceState(null, '', location.pathname + location.hash); if (err) S.authMsg = { err: true, text: err }; }
     KallusAPI.onAuth((evt, session) => {
+      if (evt === 'PASSWORD_RECOVERY') { localStorage.setItem('kallus-set-pw', '1'); setTimeout(() => { if (S.session) { S.sheet = { key: 'set-password' }; render(); } }, 1200); }
       const was = S.session?.user?.id, now = session?.user?.id; S.session = session;
       if (was === now) return;
       Object.assign(S, { me: null, feed: null, pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {}, lastLink: null, companyCode: null, sheet: null, isAdmin: false, adminFor: null, adm: null });
@@ -3887,6 +3905,7 @@ function setupPWA() {
     });
   }
   await route();
+  if (LIVE) setTimeout(() => { if (S.session && localStorage.getItem('kallus-set-pw')) { S.sheet = { key: 'set-password' }; render(); } }, 1500);
 })();
 
 // vibe ig (v27): comments sheet wiring, infinite scroll, pull to refresh ----------------------------
