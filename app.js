@@ -1276,7 +1276,7 @@ const mUrl = (k, path) => msigGet(k, path) || MBASE + '/api/m/' + k + '/' + path
 const pubUrl = (path) => (path ? (/^(https?:|data:|blob:|\/)/.test(path) ? path : mUrl('p', path)) : null);
 const pubClip = (path) => (path ? { url: mUrl('c', path), path } : null);
 const pubPhoto = (path) => ({ type: 'upload', src: mUrl('p', path), alt: 'Work photo' });
-const CREW_COLS = 'id, name, emoji, kind, trade, description, created_at, slug, icon, color, sort_order, is_system, region, member_count';
+const CREW_COLS = 'id, name, emoji, kind, trade, description, created_at, slug, icon, color, sort_order, is_system, region, member_count, crew_only';
 const WORK_COLS = 'id, worker_id, description, trade, town, region, work_date, tags, photo_paths, crew_id, post_id, vouched_by, vouched_name, vouch_note, vouched_at, created_at, media_type, video_path, video_duration, company_id, company_name, company_status, company_confirmed_at, crew:crews(id, name, icon, color), company:employers(id, name, created_by)';
 const Row = {
   lite: (r) => r && ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, title: r.title, trade: r.trade, city: r.city, color: r.color, avatarUrl: pubUrl(r.avatar_url), employerId: r.employer_id ?? null, workStatus: r.work_status || null, businessName: r.business_name || null, hiring: !!r.hiring, badge: { verified: !!r.verified, identity: !!r.identity_verified } }),
@@ -2390,7 +2390,7 @@ function postCardV26(p, full = false) {
       <button class="iconbtn" style="width:34px;height:34px;border:0;background:transparent" type="button" data-action="post-menu" data-id="${esc(p.id)}" aria-label="More options">${icon('i-more')}</button></div>
     ${photo ? `<a href="#/post/${esc(p.id)}" class="photo" data-post-photo="${esc(p.id)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo)}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : ''}
     <div class="post-b">
-      <div class="row wrap" style="gap:6px"><span class="cat ${safeCat(p.category)}">${esc(CATEGORIES[p.category])}</span>${p.crew ? (() => { const c = crewOf(p.crew); return `<a class="pill crewpill" style="color:${crewInk(c)};border-color:${crewColor(c)}55" href="${crewHref(c)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; })() : ''}</div>
+      <div class="row wrap" style="gap:6px"><span class="cat ${safeCat(p.category)}">${esc(CATEGORIES[p.category])}</span>${p.crew ? (() => { const c = crewOf(p.crew); return `<a class="pill crewpill" style="color:${crewInk(c)};border-color:${crewColor(c)}55" href="${crewHref(c)}">${crewIcon(c, 'xs')}${c.crew_only ? '<span class="pl-lock" title="Crew only">' + icon('i-lock') + '</span>' : ''}<span>${esc(c.name)}</span></a>`; })() : ''}</div>
       ${p.body ? `<p>${esc(full || p.body.length < 220 ? p.body : p.body.slice(0, 200) + '…')}</p>` : ''}
       ${p.tags?.length ? `<div class="tags" style="margin-top:6px">${p.tags.map((t) => `<span class="tag">#${esc(t)}</span>`).join('')}</div>` : ''}
       ${!full && p.commentCount ? `<a class="xs muted cm-more" href="#/post/${esc(p.id)}">${p.commentCount === 1 ? 'View 1 comment' : `View all ${p.commentCount} comments`}</a>` : ''}
@@ -2485,8 +2485,10 @@ function viewCrewPage() {
       <button class="btn small ghost" type="button" data-action="copy" data-text="${esc(url)}">${icon('i-link')} Copy invite</button>
       ${own ? `<a class="btn small ghost" href="${crewHref(c)}/edit">Edit</a>` : ''}${c.isMember || own ? `<button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="crew-members" data-id="${esc(c.id)}">Members</button>` : ''}</div>
   </section>
-  <div class="sec-h"><h3>Posts</h3><span class="xs muted">${S.crewPosts ? S.crewPosts.length : ''}</span></div>
-  <div class="stack">${!S.crewPosts ? skel(1) : S.crewPosts.length ? S.crewPosts.map((p) => postCard(p)).join('') : empty(c.isMember ? 'No posts yet. Be the first to post to this crew.' : 'No posts yet. Join and be the first.')}</div>`;
+  ${crewVisCard(c, own)}
+  ${crewPostsLocked(c, own) ? '<div class="sec-h"><h3>Posts</h3></div><div class="empty crew-posts-lock">' + icon('i-lock') + '<b>Posts are visible to the crew</b><span class="xs muted">Join to see what the crew shares.</span></div>' : ''}
+  <div class="sec-h"${crewPostsLocked(c, own) ? ' hidden' : ''}><h3>Posts${c.crew_only ? ' <span class="pill cv-pill">' + icon('i-lock') + ' Crew only</span>' : ''}</h3><span class="xs muted">${S.crewPosts ? S.crewPosts.length : ''}</span></div>
+  <div class="stack"${crewPostsLocked(c, own) ? ' hidden' : ''}>${!S.crewPosts ? skel(1) : S.crewPosts.length ? S.crewPosts.map((p) => postCard(p)).join('') : empty(c.isMember ? 'No posts yet. Be the first to post to this crew.' : 'No posts yet. Join and be the first.')}</div>`;
 }
 const AI_PRIVACY = 'Kallus uses captions people keep to make AI suggestions better. Your info stays in Kallus.';
 function viewCompose() {
@@ -2501,13 +2503,13 @@ function viewCompose() {
     ${aiRow}
     <div class="field"><label for="cp-body" class="sr-only">Caption</label><textarea id="cp-body" name="body" class="input cp2-cap" maxlength="2000" placeholder="${ph ? 'Write a caption…' : 'What did you build, fix, catch or haul?'}"></textarea></div>
     <div class="cp2-cats" role="radiogroup" aria-label="Type of post">${Object.entries(CATEGORIES).map(([k, l], i) => `<label class="chip"><input type="radio" name="category" value="${k}" ${i === 0 ? 'checked' : ''} class="sr-only"> ${esc(l)}</label>`).join('')}</div>
-    ${isEmployer() ? '' : `<label class="card pp-toggle" for="cp-pp"><span class="grow"><b class="sm">Add to my Passport</b><span class="xs muted">Saves it as finished work. Needs a photo or clip.${(S.compose.photos || []).length > 6 ? ' Your Passport keeps the first 6 photos.' : ''}</span></span><span class="switch"><input type="checkbox" id="cp-pp" name="addToPassport" checked><span class="tr"></span></span></label>`}
+    ${audienceHtml()}
+    ${isEmployer() ? '' : `<label class="card pp-toggle" for="cp-pp"><span class="grow"><b class="sm">Add to my Passport</b><span class="xs muted" id="cp-pp-note" data-t="Saves it as finished work. Needs a photo or clip.">${crewById(S.compose.crewId)?.crew_only ? 'Passport entries are public, so crew-only posts stay out of your Passport.' : 'Saves it as finished work. Needs a photo or clip.'}${(S.compose.photos || []).length > 6 ? ' Your Passport keeps the first 6 photos.' : ''}</span></span><span class="switch"><input type="checkbox" id="cp-pp" name="addToPassport" ${crewById(S.compose.crewId)?.crew_only ? 'disabled' : 'checked'}><span class="tr"></span></span></label>`}
     <details class="cp2-more"${S.compose.crewId ? ' open' : ''}><summary>More options</summary><div class="stack" style="margin-top:10px">
       <div class="field"><label for="cp-tags">Tags</label><input id="cp-tags" name="tags" class="input" placeholder="electrical, bozeman, elk" autocomplete="off"></div>
       ${isEmployer() ? '' : `<div class="field"><label for="cp-ppd">Passport line</label><input id="cp-ppd" name="ppDesc" class="input" maxlength="160" placeholder="Ran 200A service upgrade, panel swap, residential" autocomplete="off"><input type="hidden" id="cp-ppt" name="ppTrade"></div>`}
-      <div class="field"><label for="cp-crew">Post to a crew</label><select id="cp-crew" name="crewId" class="input"><option value="">No crew</option>${S.crews.map((c) => `<option value="${esc(c.id)}" ${S.compose.crewId === c.id ? 'selected' : ''}>${safeEmoji(c.emoji)} ${esc(c.name)}</option>`).join('')}</select></div>
       ${ph && !LIVE ? thumbs : ''}</div></details>
-    <button class="btn gold block" type="submit">Share</button>
+    <button class="btn gold block" type="submit" id="cp-share">${audienceShare()}</button>
     <p class="xs muted" style="margin:0;text-align:center">Real names. Real work.</p></form>`;
 }
 function viewUser() {
@@ -2653,7 +2655,7 @@ function addWorkSheet() {
       <div class="field"><label for="wk-r">State / province</label><input id="wk-r" name="region" class="input" value="${esc(me.region || '')}" placeholder="MT" autocomplete="off" maxlength="40"></div></div>
     <datalist id="place-list">${placeMatches(me.city || '', S.placeKnown, 6).map((m) => `<option value="${esc(placeLabel(m))}"></option>`).join('')}</datalist>
     <div class="g2"><div class="field"><label for="wk-dt">Finished</label><input id="wk-dt" name="workDate" type="date" class="input" value="${localIso()}" max="${localIso()}" required></div>
-      <div class="field"><label for="wk-cr">Crew (optional)</label><select id="wk-cr" name="crewId" class="input"><option value="">None</option>${(S.crews || []).map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></div></div>
+      <div class="field"><label for="wk-cr">Crew (optional)</label><select id="wk-cr" name="crewId" class="input"><option value="">None</option>${(S.crews || []).filter((c) => !c.crew_only).map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></div></div>
     ${coField('wk')}
     <div class="field"><label for="wk-tags">Tags (optional, comma-separated)</label><input id="wk-tags" name="tags" class="input" maxlength="200" placeholder="panel upgrade, timber frame" autocomplete="off"></div>
     <label class="check-row"><input type="checkbox" name="alsoPost" checked> Also post it to Proof</label>
@@ -3103,9 +3105,14 @@ function renderSheet(sh) {
     return `${sheetHead(`Members · ${c.memberCount}`)}<div>${(c.members || []).map((m) => `<div class="row" style="padding:8px 0;gap:10px">${av(m, 'sm')}<span class="grow sm">${esc(m.displayName || '')}${m.id === c.created_by ? ' <span class="xs muted">· Owner</span>' : ''}</span>${msgIcon(m)}${connectBtn(m, 'xs')}${m.id === c.created_by || c.created_by !== meId() ? '' : `<button class="btn small ghost bad" type="button" data-action="crew-remove" data-id="${esc(m.id)}">Remove</button>`}</div>`).join('') || '<p class="sm muted">No members yet.</p>'}
       ${c.created_by === meId() ? '<p class="xs muted" style="margin:10px 0 0">Removed members can’t rejoin this crew.</p>' : ''}</div>`;
   }
+  if (k === 'crew-public' && S.crewPage) {
+    const c = S.crewPage;
+    return `${sheetHead('Make crew posts public?')}<div class="stack"><p class="sm" style="margin:0">Posts already shared to <b>${esc(c.name)}</b> will become public. Everyone on Kallus will see them on Proof and on each author’s profile.</p>
+      <div class="row" style="gap:8px"><button class="btn gold" type="button" data-action="crew-vis-go" data-id="${esc(c.id)}">Make them public</button><button class="btn ghost" type="button" data-action="close-sheet">Keep crew only</button></div></div>`;
+  }
   if (k === 'crew-delete' && S.crewPage) {
     const c = S.crewPage;
-    return `${sheetHead('Delete this crew?')}<div class="stack"><p class="sm" style="margin:0"><b>${esc(c.name)}</b> and its member list will be removed. Posts stay up without the crew tag. This can’t be undone.</p>
+    return `${sheetHead('Delete this crew?')}<div class="stack"><p class="sm" style="margin:0"><b>${esc(c.name)}</b> and its member list will be removed. ${c.crew_only ? 'Posts shared to it stay private: only their authors and admins can still see them.' : 'Posts stay up without the crew tag.'} This can’t be undone.</p>
       <div class="row" style="gap:8px"><button class="btn bad" type="button" data-action="crew-delete" data-id="${esc(c.id)}">Delete crew</button><button class="btn ghost" type="button" data-action="close-sheet">Keep it</button></div></div>`;
   }
   if (k === 'qr') {
@@ -3575,7 +3582,7 @@ async function route() {
   if (r === 'admin' && !(LIVE && S.isAdmin)) { location.replace('#/proof'); return; }   // admins only (server re-checks in admin_stats)
   if (r === 'company' && !isEmployer()) r = 'passport';
   if (r === 'passport' && isEmployer()) r = 'company';
-  if (r === 'compose' && S.route !== 'crews') S.compose.crewId = null;
+  if (r === 'compose' && S.route !== 'compose') { if (S.compose.crewBtn) S.compose.crewBtn = false; else S.compose.crewId = null; }
   S.route = r; S.params = parts.slice(1); trackHit(r);
   if (r === 'messages' && S.dmThread?.id !== parts[1]) { const pre = S.dmPrefill?.convId && S.dmPrefill.convId === parts[1] ? S.dmPrefill.text || '' : ''; if (pre) S.dmPrefill = null; S.dmThread = null; S.dmGone = null; S.dm = { ...S.dm, draft: pre, photo: null, warned: null, typingUntil: 0, busy: false, err: null, pick: (S.dm.pick || 0) + 1 }; }
   if (r === 'post') { S.post = null; S.comments = null; S.replyTo = null; } if (r === 'u') S.userConn = null; if (r === 'place') S.place = null; if (r === 'u') { S.user = null; S.userPosts = null; S.userWork = null; S.userCreds = null; S.userConns = null; S.userVis = null; } if (r === 'confirm') { S.confirm = null; S.confirmDispute = false; } if (r === 'share') S.shared = null; if (r === 'job') S.jobDetail = null; if (r === 'crews' && ![S.crewPage?.id, S.crewPage?.slug].includes(parts[1])) { S.crewPage = null; S.crewPosts = null; } if (r === 'crews') S.crewDraft = null;
@@ -3742,7 +3749,7 @@ const ACTIONS = {
   'crew-remove': async (d) => { const c = S.crewPage; if (!c) return; const ok = await run(() => KallusAPI.removeCrewMember(c.id, meId(), d.id), 'Removed from the crew'); if (ok) { S.sheet = null; await refresh(); } },
   'crew-delete': async (d) => { const ok = await run(() => KallusAPI.deleteCrew(d.id, meId()), 'Crew deleted'); if (ok) { S.sheet = null; S.crewPage = null; go('#/proof'); } },
   'share-crew': async (d) => { try { await navigator.share({ title: `${d.title} on Kallus`, text: `Join ${d.title} on Kallus`, url: d.url }); } catch { /* dismissed */ } },
-  'compose-crew': (d) => { S.compose.crewId = d.id; go('#/compose'); },
+  'compose-crew': (d) => { S.compose.crewId = d.id; S.compose.crewBtn = true; go('#/compose'); },
   'auth-next': () => { rememberNext(location.hash); S.authTab = 'signin'; go('#/auth'); },
   'confirm-dispute': (d) => setState((s) => { s.confirmDispute = d.on === '1'; }),
   install: async () => { const e = S.installEvt; if (!e) return; e.prompt(); await e.userChoice.catch(() => {}); S.installEvt = null; render(); },
@@ -3951,15 +3958,15 @@ const FORMS = {
   search: async (fd) => { S.search.q = String(fd.get('q') || ''); await runSearch(); document.getElementById('sq')?.blur(); },
   'create-post': async (fd) => {
     const d = { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: (S.compose.photo?.type === 'upload' && (S.compose.photos || []).length > 1) ? S.compose.photos.slice(0, MAX_POST_PHOTOS()) : S.compose.photo ? [S.compose.photo.type === 'video' ? { type: 'upload', src: S.compose.photo.src, alt: 'Clip poster' } : S.compose.photo] : [], video: S.compose.photo?.type === 'video' ? S.compose.photo.clip : null, crewId: fd.get('crewId') || null};
-    const toPP = !isEmployer() && fd.get('addToPassport') === 'on' && d.photos.length > 0;
+    const toPP = !isEmployer() && fd.get('addToPassport') === 'on' && d.photos.length > 0 && !crewById(d.crewId)?.crew_only;
     let p;
     if (toPP) {   // one upload: work entry + linked Vibe post (keeps the chosen category and the full caption)
       const me = S.me || {};
       p = await run(() => KallusAPI.addWorkEntry(meId(), { description: String(fd.get('ppDesc') || '').trim().slice(0, 280) || d.body.slice(0, 280) || CATEGORIES[d.category] || 'Finished work', trade: me.trade || (TRADES[fd.get('ppTrade')] ? fd.get('ppTrade') : null), town: me.city, region: me.region, tags: d.tags.join(','), crewId: d.crewId || null, photos: d.photos, video: d.video, alsoPost: true, postCategory: d.category, postBody: d.body }),
         (x) => (x.postFailed ? 'Added to your Passport. The Proof post didn’t go through.' : 'Posted to Proof and added to your Passport'));
       if (p) S.pp = null;
-    } else p = await run(() => KallusAPI.createPost(meId(), d));
-    if (p) { S.compose.aiHint = false; S.compose.photo = null; S.compose.photos = []; S.compose.crewId = null; S.feedTab = 'everyone'; S.feedCat = 'all'; go('#/proof'); }
+    } else p = await run(() => KallusAPI.createPost(meId(), d), crewById(d.crewId)?.crew_only ? 'Shared with ' + crewById(d.crewId).name + ' only. Only crew members can see it.' : 'Posted to Proof');
+    if (p) { S.compose.aiHint = false; S.compose.photo = null; S.compose.photos = []; { const cc = crewById(d.crewId); S.compose.crewId = null; S.feedTab = 'everyone'; S.feedCat = 'all'; go(cc?.crew_only ? crewHref(cc) : '#/proof'); } }
   },
   report: async (fd, form) => { const r = await run(() => KallusAPI.reportPost(form.dataset.id, meId(), { reason: fd.get('reason'), note: fd.get('note') }), 'Thanks. We’ll review it, and it’s hidden from your feed.'); if (r !== undefined) { S.sheet = null; if (S.route === 'post') go('#/proof'); else refresh(); } },
   'log-hours': async (fd) => {
@@ -6016,3 +6023,35 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
     finally { S.admAlertBusy = false; render(); }
   });
 }
+// v73: crew-only posts. Each crew can keep the posts shared TO it private (crews.crew_only; owner or admin flips it with set_crew_post_visibility).
+// Posts with no crew tag are always public. The database decides who sees a crew-only post (private.crew_post_ok); this is just the UI.
+function crewById(id) { return id ? (S.crews || []).find((c) => c.id === id) || null : null; }
+function crewPostsLocked(c, own) { return !!(c && c.crew_only && !c.isMember && !own && !S.isAdmin); }
+function crewVisCard(c, own) {
+  if (!c || !(own || S.isAdmin)) return '';
+  return `<section class="card cv-card"><div class="row" style="gap:12px;align-items:center"><span class="grow"><b class="sm">Crew only posts</b><span class="xs muted" style="display:block;margin-top:2px">${c.crew_only ? 'On. Posts shared to this crew are seen only by members.' : 'Off. Posts shared to this crew are public on Proof.'}</span></span><button type="button" class="cv-switch" role="switch" aria-checked="${c.crew_only ? 'true' : 'false'}" aria-label="Crew only posts" data-action="crew-vis" data-id="${esc(c.id)}"><span class="tr"></span></button></div><p class="xs muted" style="margin:8px 0 0">Posts without a crew tag are always public, even from members.</p></section>`;
+}
+function audNote(c) { return !c ? 'Everyone on Kallus can see this on Proof.' : c.crew_only ? icon('i-lock') + ' Only crew members will see this.' : 'Everyone can see this on Proof. It’s tagged to ' + esc(c.name) + '.'; }
+function audienceShare() { const c = crewById(S.compose.crewId); return c?.crew_only ? icon('i-lock') + ' Share with ' + esc(c.name) + ' only' : c ? 'Share to Proof and ' + esc(c.name) : 'Share with everyone'; }
+function audienceHtml() {
+  const sel = crewById(S.compose.crewId), mine = (S.crews || []).filter((c) => inCrew(c.id) || c.id === S.compose.crewId);
+  return `<div class="card cp2-aud${sel?.crew_only ? ' is-lock' : ''}" id="cp-aud"><label for="cp-crew"><b class="sm">Who sees this</b></label>
+    <select id="cp-crew" name="crewId" class="input"><option value="">Everyone · public on Proof</option>${mine.map((c) => `<option value="${esc(c.id)}" ${sel?.id === c.id ? 'selected' : ''}>${c.crew_only ? '🔒 ' : ''}${safeEmoji(c.emoji)} ${esc(c.name)}${c.crew_only ? ' only' : ' crew'}</option>`).join('')}</select>
+    <p class="xs cp-aud-note" id="cp-aud-note" role="status">${audNote(sel)}</p></div>`;
+}
+function updateAudience() {
+  const c = crewById(S.compose.crewId), only = !!c?.crew_only, g = (id) => document.getElementById(id);
+  g('cp-aud')?.classList.toggle('is-lock', only); const n = g('cp-aud-note'); if (n) n.innerHTML = audNote(c); const b = g('cp-share'); if (b) b.innerHTML = audienceShare();
+  const pp = g('cp-pp'), pn = g('cp-pp-note');
+  if (pp) { if (only) { if (!pp.disabled) pp.dataset.was = pp.checked ? '1' : '0'; pp.checked = false; pp.disabled = true; } else if (pp.disabled) { pp.disabled = false; pp.checked = pp.dataset.was !== '0'; } }
+  if (pn) pn.textContent = only ? 'Passport entries are public, so crew-only posts stay out of your Passport.' : (pn.dataset.t || pn.textContent);
+}
+document.addEventListener('change', (e) => { const el = e.target; if (el && el.id === 'cp-crew') { S.compose.crewId = el.value || null; updateAudience(); } });
+async function crewVisSet(only) {
+  const c = S.crewPage; if (!c) return;
+  const ok = await run(async () => { if (LIVE) await sbCall((sb) => sb.rpc('set_crew_post_visibility', { p_crew: c.id, p_crew_only: only })); }, only ? 'Crew only is on. Only members see posts shared to this crew.' : 'Posts shared to this crew are public again.');
+  if (ok === undefined) return;
+  c.crew_only = only; S.crews = (S.crews || []).map((x) => (x.id === c.id ? { ...x, crew_only: only } : x)); S.sheet = null; render(); refresh();
+}
+ACTIONS['crew-vis'] = (d) => { const c = S.crewPage; if (!c || c.id !== d.id) return; if (c.crew_only) setState((s) => { s.sheet = { key: 'crew-public', id: c.id }; }); else crewVisSet(true); };
+ACTIONS['crew-vis-go'] = () => crewVisSet(false);
