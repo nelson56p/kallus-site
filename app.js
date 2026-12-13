@@ -6087,7 +6087,7 @@ ACTIONS['crew-vis-go'] = () => crewVisSet(false);
   ACTIONS['preview-demo'] = () => {
     if (!LIVE || !S.isAdmin || !meId()) return;
     try { sessionStorage.setItem(PREVIEW_KEY, '1'); } catch {}
-    location.hash = '#/proof'; location.reload();
+    history.replaceState(null, '', location.pathname + location.search + '#/proof'); location.reload();   // replaceState: no hashchange, so the real app doesn't load Proof before the reload
   };
   ACTIONS['exit-preview'] = () => exitPreview('#/admin');
   // While previewing, re-check admin with the stored real session (read-only RPC). Not an admin, or no session: leave preview.
