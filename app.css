@@ -1258,3 +1258,10 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .cp2-aud.is-lock{border-color:var(--gold,#c9a463);background:color-mix(in srgb,var(--gold,#c9a463) 9%,var(--card))}
 .cp2-aud.is-lock .cp-aud-note{color:var(--ink);font-weight:600}
 #cp-share svg{width:15px;height:15px;vertical-align:-2px;margin-right:2px}
+
+/* v78: admin demo preview banner */
+.pv-banner{display:flex;align-items:center;gap:10px;margin:0 0 12px;padding:8px 10px 8px 12px;border:1px solid var(--gold, #b08a3e);border-radius:14px;background:color-mix(in srgb, var(--gold, #b08a3e) 12%, var(--card, #fff))}
+.pv-dot{width:9px;height:9px;border-radius:50%;background:var(--gold, #b08a3e);flex:none;box-shadow:0 0 0 3px color-mix(in srgb, var(--gold, #b08a3e) 25%, transparent)}
+.pv-txt{display:flex;flex-direction:column;flex:1;min-width:0;line-height:1.25}
+.pv-txt .xs{color:var(--muted, #6b6457)}
+.pv-exit{flex:none}

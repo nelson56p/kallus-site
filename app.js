@@ -29,8 +29,14 @@ import qrcode from '/vendor/qrcode.mjs?v=e3793ea824';   // qrcode-generator 1.4.
 // Demo mode (invented data, this browser only) is opt-in: "Try the demo" button or ?demo=1. Exit from Me.
 const DEMO_KEY = 'kallus.mode';
 (() => { try { const q = new URLSearchParams(location.search); if (q.get('demo') === '1') localStorage.setItem(DEMO_KEY, 'demo'); if (q.get('demo') === '0') localStorage.removeItem(DEMO_KEY); } catch {} })();
+// v78: admin "Preview the demo". A per-tab sessionStorage flag swaps the API layer to the demo stub for this tab only.
+// The real Supabase session and the signed-out demo flag (localStorage) are left untouched. Only honored when a real session is stored.
+const PREVIEW_KEY = 'kallus.adminPreview';
+const PREVIEW_DB_KEY = 'kallus.preview.db';
+const storedSession = () => { try { return Object.keys(localStorage).some((k) => /^sb-.*-auth-token$/.test(k) && localStorage.getItem(k)); } catch { return false; } };
+const PREVIEW = (() => { try { if (sessionStorage.getItem(PREVIEW_KEY) !== '1') return false; if (localStorage.getItem(DEMO_KEY) === 'demo' || !storedSession()) { sessionStorage.removeItem(PREVIEW_KEY); return false; } return true; } catch { return false; } })();
 const CONFIG = Object.freeze({
-  adapter: (() => { try { return localStorage.getItem(DEMO_KEY) === 'demo' ? 'mock' : 'supabase'; } catch { return 'supabase'; } })(), // 'mock' | 'supabase'
+  adapter: (() => { try { return localStorage.getItem(DEMO_KEY) === 'demo' || PREVIEW ? 'mock' : 'supabase'; } catch { return 'supabase'; } })(), // 'mock' | 'supabase'
   supabaseUrl: 'https://vkqntqdywdkfgtxuqvez.supabase.co',
   supabaseAnonKey: 'sb_publishable_K6Rlt5bvRFDZoXnlD4OMwg_oYw8Prgh',   // publishable (anon) key: public by design; RLS protects data. Never put a secret/service key here.
   mockLatencyMs: 60,
@@ -1707,7 +1713,7 @@ async function createAdapter() {
     window.__kallusSb = sb; // used by tests and devtools; holds only the public key + the user's own session
     return new SupabaseAdapter(sb);
   }
-  return new MockAdapter({ latency: CONFIG.mockLatencyMs, storageKey: CONFIG.storageKey });
+  return new MockAdapter({ latency: CONFIG.mockLatencyMs, storageKey: PREVIEW ? PREVIEW_DB_KEY : CONFIG.storageKey });   // v78: preview keeps its own demo data, apart from the signed-out demo
 }
 const API_METHODS = ['crewChatInbox', 'crewChatMute', 'crewChatMuteMember', 'dmInbox', 'dmUnread', 'dmOpen', 'dmThread', 'dmSend', 'dmMarkRead', 'dmRespond', 'dmDelete', 'dmSubscribe', 'dmSubscribeInbox', 'listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
   'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'getStarted', 'onboardingMark', 'submitFeedback', 'adminFeedback', 'profileCredentials', 'userConnections', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'searchCompanies', 'setWorkCompany', 'respondWorkCompany', 'companyRequests', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
@@ -2764,7 +2770,7 @@ function viewMe() {
   ${LIVE ? `<section class="card section"><h3>Account</h3><p class="xs muted" style="margin:4px 0 10px">${esc(S.session?.user?.email || '')}</p>
       ${isEmployer() && S.companyCode ? `<div class="sm" style="margin-bottom:10px">Company code for teammates: <b class="linkbox" style="display:inline-block;padding:4px 8px">${esc(S.companyCode)}</b> <button class="btn small ghost" type="button" data-action="copy" data-text="${esc(S.companyCode)}">Copy</button></div>` : ''}
       <button class="btn small" type="button" data-action="sign-out">Sign out</button></section>`
-    : `<section class="card section"><h3>Demo mode</h3><p class="xs muted" style="margin:4px 0 10px">All people, companies, posts and hours here are invented demo data, stored only in this browser. ${esc(KallusAPI.describe())}.</p><div class="row wrap"><button class="btn small danger" type="button" data-action="reset">Reset demo data</button><button class="btn small gold" type="button" data-action="exit-demo">Exit demo · sign in for real</button></div></section>`}`;
+    : `<section class="card section"><h3>Demo mode</h3><p class="xs muted" style="margin:4px 0 10px">All people, companies, posts and hours here are invented demo data, stored only in this browser. ${esc(KallusAPI.describe())}.</p><div class="row wrap"><button class="btn small danger" type="button" data-action="reset">Reset demo data</button>${PREVIEW ? '<button class="btn small gold" type="button" data-action="exit-preview">Exit preview · back to my account</button>' : '<button class="btn small gold" type="button" data-action="exit-demo">Exit demo · sign in for real</button>'}</div></section>`}`;
 }
 
 // 14. Jobs ----------------------------------------------------------------------------
@@ -4534,6 +4540,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S.
 // ids; the worker adds country and a daily-rotating visitor hash. Skipped for Do Not Track / GPC, automation and http.
 const HIT_PATH = { crew: '/vibe', crews: '/crews', u: '/profile', share: '/shared-passport', confirm: '/confirm', compose: '/new-post', auth: '/sign-in' };
 function trackHit(r) {
+  if (PREVIEW) return;   // v78: admin preview visits aren't counted
   try {
     if (location.protocol !== 'https:' || navigator.webdriver || navigator.globalPrivacyControl === true || navigator.doNotTrack === '1') return;
     const p = HIT_PATH[r] || `/${r}`, now = Date.now(), st = S.hit || (S.hit = { p: '', t: 0, first: true });
@@ -6070,3 +6077,33 @@ async function crewVisSet(only) {
 }
 ACTIONS['crew-vis'] = (d) => { const c = S.crewPage; if (!c || c.id !== d.id) return; if (c.crew_only) setState((s) => { s.sheet = { key: 'crew-public', id: c.id }; }); else crewVisSet(true); };
 ACTIONS['crew-vis-go'] = () => crewVisSet(false);
+
+// v78: admin "Preview the demo" ----------------------------------------------------------------
+// Entry: Admin page (#/admin), which only opens when public.is_admin() is true for the signed-in user (S.isAdmin).
+// Preview runs the demo stub (MockAdapter) on its own localStorage key; the Supabase client is never created, so nothing
+// in preview can read or write real data. The stored real session is only read (to re-check is_admin), never changed.
+{
+  const exitPreview = (hash) => { try { sessionStorage.removeItem(PREVIEW_KEY); } catch {} location.hash = hash; location.reload(); };
+  ACTIONS['preview-demo'] = () => {
+    if (!LIVE || !S.isAdmin || !meId()) return;
+    try { sessionStorage.setItem(PREVIEW_KEY, '1'); } catch {}
+    location.hash = '#/proof'; location.reload();
+  };
+  ACTIONS['exit-preview'] = () => exitPreview('#/admin');
+  // While previewing, re-check admin with the stored real session (read-only RPC). Not an admin, or no session: leave preview.
+  if (PREVIEW) (async () => {
+    try {
+      const k = Object.keys(localStorage).find((k) => /^sb-.*-auth-token$/.test(k));
+      let raw = k ? localStorage.getItem(k) : null;
+      if (raw && raw.startsWith('base64-')) raw = atob(raw.slice(7));
+      const tok = raw ? JSON.parse(raw)?.access_token : null;
+      if (!tok) return exitPreview('#/proof');
+      const r = await fetch(CONFIG.supabaseUrl + '/rest/v1/rpc/is_admin', { method: 'POST', headers: { apikey: CONFIG.supabaseAnonKey, authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: '{}' });
+      if (r.status === 401 || r.status === 403) return exitPreview('#/proof');   // expired or rejected token: back to the real app, which refreshes the session
+      if (!(r.ok && (await r.json()) === true)) exitPreview('#/proof');
+    } catch { /* offline: stay in preview; it only touches local demo data */ }
+  })();
+  const pvBanner = () => '<div class="pv-banner" id="pv-banner" role="status"><span class="pv-dot" aria-hidden="true"></span><span class="pv-txt"><b>Previewing demo</b><span class="xs">Invented data · your account stays signed in</span></span><button class="btn small pv-exit" type="button" data-action="exit-preview">Exit preview</button></div>';
+  { const r = render; render = () => { r(); if (!PREVIEW) return; const v = document.getElementById('view'); if (v && !document.getElementById('pv-banner')) v.insertAdjacentHTML('afterbegin', pvBanner()); }; }
+  { const va = VIEWS.admin; VIEWS.admin = () => { const h = va(); if (!LIVE || !S.isAdmin) return h; const card = '<section class="card section adm-preview" id="adm-preview"><div class="row" style="gap:12px;align-items:flex-start"><span class="cicon sm" aria-hidden="true">👀</span><div class="grow" style="min-width:0"><h3 style="margin:0">Preview the demo</h3><p class="xs muted" style="margin:4px 0 10px">See the demo new people get from the login screen, without signing out. It uses invented data kept in this browser only, and nothing in it touches real accounts or posts.</p><button class="btn small" type="button" data-action="preview-demo">Preview the demo</button></div></div></section>'; const i = h.indexOf('<div class="adm'); return i >= 0 ? h.slice(0, i) + card + h.slice(i) : h + card; }; }
+}
