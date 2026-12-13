@@ -317,7 +317,7 @@ const CREW_LINEUP = [
 const safeCat = (v) => (Object.prototype.hasOwnProperty.call(CATEGORIES, v) ? v : 'work');
 const safeImg = (src) => {
   const s = String(src ?? '');
-  const ok = s.startsWith('data:image/jpeg') || s.startsWith('data:image/png') || s.startsWith('data:image/webp') || s.startsWith('data:image/gif') || s.startsWith('blob:') || (CONFIG.supabaseUrl && s.startsWith(`${CONFIG.supabaseUrl}/storage/`));
+  const ok = s.startsWith('data:image/jpeg') || s.startsWith('data:image/png') || s.startsWith('data:image/webp') || s.startsWith('data:image/gif') || s.startsWith('blob:') || /^(https:\/\/kallus\.app)?\/api\/m\/p\//.test(s) || (CONFIG.supabaseUrl && s.startsWith(`${CONFIG.supabaseUrl}/storage/`));   // v73: /api/m photo links (v71 private media) were rejected here, so every photo rendered with an empty src
   return ok ? esc(s) : '';
 };
 const PUBLIC_PROFILE = 'id, kind, display_name, handle, trade, title, city, region, country, color, avatar_url, identity_verified, created_at, verified, work_status, business_name, hiring';
@@ -5978,4 +5978,12 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
     if (!u) { try { const { data } = await KallusAPI.adapter.sb.storage.from(m[1] === 'p' ? 'post-photos' : 'post-clips').createSignedUrl(path, 3600); u = data?.signedUrl || ''; } catch { u = ''; } if (u) MSIG.set(m[1] + '/' + path, { u, t: Date.now() }); }
     if (u) { el.setAttribute('src', u); if (el.tagName === 'SOURCE') el.parentElement?.load?.(); }
   }, true);
+}
+
+// v73: How Kallus works, Crews card. Member lists are visible only to the crew (crew privacy, v72).
+{
+  const crew = ['Crews', 'Find your people.', 'Start a crew or join one. Post to the crew and chat with the group. Who’s in a crew is visible only to the crew.',
+    '<div class="hp-m" aria-hidden="true"><div class="row" style="gap:12px"><span class="cicon sm" style="--cc:var(--gold)">' + icon('i-crew') + '</span><div class="grow"><b class="sm">Bozeman Sparks</b><div class="xs muted">Trade crew · Bozeman, MT</div></div></div><p class="xs muted" style="margin:0">' + icon('i-lock') + ' Members are visible to the crew</p></div>'];
+  const i = HP_WALK.findIndex((x) => x[0] === 'Invite');
+  HP_WALK.splice(i >= 0 ? i : HP_WALK.length, 0, crew);
 }
