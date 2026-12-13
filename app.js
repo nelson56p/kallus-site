@@ -685,7 +685,7 @@ class MockAdapter {
   follow(userId, targetType, targetId) { return this._io(() => { if (targetType === 'user' && targetId === userId) throw new Error("You can't follow yourself"); if (!this.db.follows.some((f) => f.followerId === userId && f.targetType === targetType && f.targetId === targetId)) this.db.follows.push({ followerId: userId, targetType, targetId, createdAt: new Date().toISOString() }); }); }
   unfollow(userId, targetType, targetId) { return this._io(() => { this.db.follows = this.db.follows.filter((f) => !(f.followerId === userId && f.targetType === targetType && f.targetId === targetId)); }); }
 
-  getCrew(key, viewerId) { return this._io(() => { const c = this.db.crews.find((x) => x.id === key || x.slug === key); if (!c) throw new Error('Crew not found'); const id = c.id; const ms = this.db.crewMembers.filter((m) => m.crewId === id); return { ...c, description: c.description ?? c.about, owner: c.created_by ? this._lite(c.created_by) : null, memberCount: ms.length, isMember: ms.some((m) => m.userId === viewerId), members: ms.slice(0, 60).map((m) => this._lite(m.userId)).filter(Boolean) }; }); }
+  getCrew(key, viewerId) { return this._io(() => { const c = this.db.crews.find((x) => x.id === key || x.slug === key); if (!c) throw new Error('Crew not found'); const id = c.id; const ms = this.db.crewMembers.filter((m) => m.crewId === id); return { ...c, description: c.description ?? c.about, owner: c.created_by && ms.some((m) => m.userId === viewerId) ? this._lite(c.created_by) : null, memberCount: ms.length, isMember: ms.some((m) => m.userId === viewerId), membersHidden: !ms.some((m) => m.userId === viewerId), members: ms.some((m) => m.userId === viewerId) ? ms.slice(0, 60).map((m) => this._lite(m.userId)).filter(Boolean) : [] }; }); }
   listCrewPosts(crewId, viewerId) { return this._io(() => this.db.posts.filter((p) => p.crewId === crewId && !p.hidden && !this.db.reports.some((r) => r.postId === p.id && r.reporterId === viewerId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((p) => this._post(p, viewerId))); }
   joinCrew(crewId, userId) { return this._io(() => { if ((this.db.crewBlocks || []).some((b) => b.crewId === crewId && b.userId === userId)) throw new Error('The crew owner removed you from this crew.'); if (!this.db.crewMembers.some((m) => m.crewId === crewId && m.userId === userId)) { this.db.crewMembers.push({ crewId, userId }); const c = this.db.crews.find((x) => x.id === crewId); if (c?.created_by) this._notify(c.created_by, userId, 'crew_join', { crewId, snippet: c.name }); } }); }
   leaveCrew(crewId, userId) { return this._io(() => { if (this.db.crews.some((c) => c.id === crewId && c.created_by === userId)) throw new Error('You own this crew. Delete the crew instead of leaving it.'); this.db.crewMembers = this.db.crewMembers.filter((m) => !(m.crewId === crewId && m.userId === userId)); }); }
@@ -1276,6 +1276,7 @@ const mUrl = (k, path) => msigGet(k, path) || MBASE + '/api/m/' + k + '/' + path
 const pubUrl = (path) => (path ? (/^(https?:|data:|blob:|\/)/.test(path) ? path : mUrl('p', path)) : null);
 const pubClip = (path) => (path ? { url: mUrl('c', path), path } : null);
 const pubPhoto = (path) => ({ type: 'upload', src: mUrl('p', path), alt: 'Work photo' });
+const CREW_COLS = 'id, name, emoji, kind, trade, description, created_at, slug, icon, color, sort_order, is_system, region, member_count';
 const WORK_COLS = 'id, worker_id, description, trade, town, region, work_date, tags, photo_paths, crew_id, post_id, vouched_by, vouched_name, vouch_note, vouched_at, created_at, media_type, video_path, video_duration, company_id, company_name, company_status, company_confirmed_at, crew:crews(id, name, icon, color), company:employers(id, name, created_by)';
 const Row = {
   lite: (r) => r && ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, title: r.title, trade: r.trade, city: r.city, color: r.color, avatarUrl: pubUrl(r.avatar_url), employerId: r.employer_id ?? null, workStatus: r.work_status || null, businessName: r.business_name || null, hiring: !!r.hiring, badge: { verified: !!r.verified, identity: !!r.identity_verified } }),
@@ -1349,14 +1350,18 @@ class SupabaseAdapter {
     } else row = await this._q(this.sb.from('v_public_profiles').select(PUBLIC_PROFILE).eq('id', id).single());
     const p = Row.profile(row);
     const [followers, following] = await Promise.all([this.sb.from('follows').select('*', { count: 'exact', head: true }).eq('target_type', 'user').eq('target_user', id), this.sb.from('follows').select('*', { count: 'exact', head: true }).eq('follower_id', id)]);
-    return { ...p, badge: p.stats ? Domain.badge(p, p.stats) : { verified: !!row.verified, criteria: [] }, followers: followers.count, following: following.count, crews: (await this._q(this.sb.from('crew_members').select('crew:crews(*)').eq('user_id', id))).map((x) => x.crew).filter(Boolean).sort(byOrder) };
+    return { ...p, badge: p.stats ? Domain.badge(p, p.stats) : { verified: !!row.verified, criteria: [] }, followers: followers.count, following: following.count, crews: (await this._q(this.sb.from('crew_members').select('crew:crews(' + CREW_COLS + ')').eq('user_id', id))).map((x) => x.crew).filter(Boolean).sort(byOrder) };
   }
   async listEmployers() { return this._q(this.sb.from('employers').select('*')); }
   async suggestPlaces(q) { const rows = await this._q(this.sb.rpc('suggest_places', { p_q: q, p_limit: 8 })); return rows.map((r) => ({ city: r.city, region: r.region || '', country: r.country || '', lat: r.lat, lng: r.lng })); }
-  async listCrews() { return (await this._q(this.sb.from('crews').select('*, members:crew_members(count)').order('sort_order').order('name'))).map((c) => ({ ...c, memberCount: c.members?.[0]?.count ?? 0 })); }
+  async listCrews() {
+    const [rows, meta] = await Promise.all([this._q(this.sb.from('crews').select(CREW_COLS).order('sort_order').order('name')), this._q(this.sb.rpc('my_crews_meta')).catch(() => [])]);
+    const own = new Map((meta || []).map((m) => [m.crew_id, m.owner_id]));
+    return rows.map((c) => ({ ...c, created_by: own.get(c.id) || null, memberCount: c.member_count ?? 0 }));
+  }
   async getCrew(key, viewerId) {
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(key));
-    const c = await this._q(this.sb.from('crews').select('*, members:crew_members(count)').eq(uuid ? 'id' : 'slug', uuid ? key : String(key).toLowerCase()).maybeSingle());
+    const c = await this._q(this.sb.from('crews').select(CREW_COLS).eq(uuid ? 'id' : 'slug', uuid ? key : String(key).toLowerCase()).maybeSingle());
     if (!c) throw new Error('Crew not found. It may have been deleted.');
     const id = c.id;
     const ms = await this._q(this.sb.from('crew_members').select('user_id, joined_at').eq('crew_id', id).order('joined_at', { ascending: false }).limit(60));
@@ -1364,16 +1369,19 @@ class SupabaseAdapter {
     const people = ids.length ? await this._q(this.sb.from('v_public_profiles').select(PUBLIC_PROFILE).in('id', ids)) : [];
     const by = new Map(people.map((r) => [r.id, Row.lite(r)]));
     const isMember = ids.includes(viewerId) || !!(await this._q(this.sb.from('crew_members').select('user_id').eq('crew_id', id).eq('user_id', viewerId).maybeSingle()));
+    // Member lists are private: crew_members RLS only returns rows to people in the crew (and admins); the owner id only comes back for those same people.
+    const meta = (await this._q(this.sb.rpc('my_crews_meta')).catch(() => [])).find((m) => m.crew_id === id);
+    c.created_by = meta?.owner_id || null;
     let owner = c.created_by ? by.get(c.created_by) || null : null;
     if (c.created_by && !owner) { const r = await this._q(this.sb.from('v_public_profiles').select(PUBLIC_PROFILE).eq('id', c.created_by).maybeSingle()); owner = r ? Row.lite(r) : null; }
-    return { ...c, memberCount: c.members?.[0]?.count ?? 0, isMember, owner, members: ids.map((x) => by.get(x)).filter(Boolean) };
+    return { ...c, memberCount: c.member_count ?? 0, isMember, owner, membersHidden: !isMember && !ids.length, members: ids.map((x) => by.get(x)).filter(Boolean) };
   }
   async listCrewPosts(crewId, viewerId) { const rows = await this._q(this.sb.from('v_post_cards').select('*').eq('crew_id', crewId).order('created_at', { ascending: false }).limit(50)); const [l, r] = await this._myPostFlags(rows.map((x) => x.id), viewerId); return rows.map((x) => Row.post(x, l, r)).filter((p) => !p.reportedByMe); }
   async joinCrew(crewId, userId) { const { error } = await this.sb.from('crew_members').insert({ crew_id: crewId, user_id: userId }); if (error && error.code !== '23505') throw error; }
   async leaveCrew(crewId, userId) { await this._q(this.sb.from('crew_members').delete().eq('crew_id', crewId).eq('user_id', userId)); }
   // Owner, slug, system flag and limits are enforced by the crews_guard trigger + RLS (009_user_crews.sql).
-  async createCrew(userId, d) { return this._q(this.sb.from('crews').insert(crewFields(d)).select().single()); }
-  async updateCrew(id, userId, d) { const rows = await this._q(this.sb.from('crews').update(crewFields(d)).eq('id', id).select()); if (!rows.length) throw new Error('Only the crew owner can edit it'); return rows[0]; }
+  async createCrew(userId, d) { return { ...(await this._q(this.sb.from('crews').insert(crewFields(d)).select(CREW_COLS).single())), created_by: userId }; }
+  async updateCrew(id, userId, d) { const rows = await this._q(this.sb.from('crews').update(crewFields(d)).eq('id', id).select(CREW_COLS)); if (!rows.length) throw new Error('Only the crew owner can edit it'); return { ...rows[0], created_by: userId }; }
   async deleteCrew(id) { const rows = await this._q(this.sb.from('crews').delete().eq('id', id).select('id')); if (!rows.length) throw new Error('Only the crew owner can delete it'); }
   async removeCrewMember(crewId, ownerId, userId) { await this._q(this.sb.rpc('remove_crew_member', { p_crew: crewId, p_user: userId })); }
   async crewPreview(key) { return this._q(this.sb.rpc('crew_invite_preview', { p_key: String(key) })); }
@@ -2467,6 +2475,7 @@ function viewCrewPage() {
       <div class="grow" style="min-width:0"><h2 style="margin:0;font-size:21px">${esc(c.name)}</h2><div class="xs muted" style="margin-top:2px">${crewKind(c)}${c.region ? ` · ${esc(c.region)}` : ''} · ${c.memberCount} member${c.memberCount === 1 ? '' : 's'}</div>
       ${c.owner ? `<div class="xs muted" style="margin-top:2px">Started by <a href="#/u/${esc(c.owner.id)}">${esc(c.owner.displayName || 'a member')}</a>${own ? ' (you)' : ''}</div>` : ''}
       ${c.description ? `<p class="sm crew-tagline" style="margin:8px 0 0">${esc(c.description)}</p>` : ''}</div></div>
+    ${c.membersHidden ? `<p class="xs muted crew-lock" style="margin:14px 0 0">${icon('i-lock')} Members are visible to the crew${meId() ? '. Join to see who’s in it.' : '. Sign in and join to see who’s in it.'}</p>` : ''}
     ${c.members?.length ? `<div class="row crew-members" style="margin-top:14px" aria-label="Members">${c.members.slice(0, 10).map((m) => av(m, 'sm')).join('')}${c.memberCount > 10 ? `<span class="xs muted">+${c.memberCount - 10}</span>` : ''}</div>` : ''}
     <div class="row wrap" style="margin-top:14px;gap:8px">
       ${c.isMember ? `<a class="btn gold small" href="#/compose" data-action="compose-crew" data-id="${esc(c.id)}">${icon('i-plus')} Post to this crew</a>${own ? '' : `<button class="btn small ghost" type="button" data-action="crew-join" data-id="${esc(c.id)}">Leave crew</button>`}`

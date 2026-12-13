@@ -1230,3 +1230,7 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 /* v68: the one-liner */
 .au-line{text-wrap:balance;margin:-4px 8px 16px;text-align:center;font-family:var(--serif);font-style:italic;font-size:15.5px;line-height:1.35;color:var(--ink)}
 .hp-one{text-wrap:balance;margin:10px 0 0;font-family:var(--serif);font-style:italic;font-size:16px;line-height:1.35;color:var(--ink)}
+
+/* v71 crew privacy: lock note for people outside a crew */
+.crew-lock{display:flex;align-items:center;gap:7px;padding:9px 11px;border:1px dashed var(--line);border-radius:10px;background:color-mix(in srgb,var(--card) 92%,var(--ink) 4%)}
+.crew-lock svg{width:15px;height:15px;flex:none;opacity:.8}
