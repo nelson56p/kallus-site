@@ -317,7 +317,7 @@ const CREW_LINEUP = [
 const safeCat = (v) => (Object.prototype.hasOwnProperty.call(CATEGORIES, v) ? v : 'work');
 const safeImg = (src) => {
   const s = String(src ?? '');
-  const ok = s.startsWith('data:image/jpeg') || s.startsWith('data:image/png') || s.startsWith('data:image/webp') || s.startsWith('data:image/gif') || s.startsWith('blob:') || /^(https:\/\/kallus\.app)?\/api\/m\/p\//.test(s) || (CONFIG.supabaseUrl && s.startsWith(`${CONFIG.supabaseUrl}/storage/`));   // v73: /api/m photo links (v71 private media) were rejected here, so every photo rendered with an empty src
+  const ok = s.startsWith('data:image/jpeg') || s.startsWith('data:image/png') || s.startsWith('data:image/webp') || s.startsWith('data:image/gif') || s.startsWith('blob:') || /^(https:\/\/kallus\.app)?\/api\/m\/p\//.test(s) || /^(https:\/\/kallus\.app)?\/demo\/tools\/[a-z0-9-]+\.webp$/.test(s) || (CONFIG.supabaseUrl && s.startsWith(`${CONFIG.supabaseUrl}/storage/`));   // v73: /api/m photo links (v71 private media) were rejected here, so every photo rendered with an empty src
   return ok ? esc(s) : '';
 };
 const PUBLIC_PROFILE = 'id, kind, display_name, handle, trade, title, city, region, country, color, avatar_url, identity_verified, created_at, verified, work_status, business_name, hiring';
@@ -616,15 +616,16 @@ function buildSeed() {
   // v76: Cody's demo Passport starts with pinned Highlights and a Tools list (same shapes the demo hl*/tl* methods use).
   const highlights = [['p1', 1], ['p12', 2], ['p13', 3], ['p5', 4]].map(([postId, position]) => ({ id: 'hl_cody_' + position, userId: 'u_cody', postId, groupId: null, position }));
   const hlGroups = [];
-  const T = (id, brand, model, type, note, position) => ({ id, userId: 'u_cody', brand, model, type, note, visible: true, photo: null, path: null, position });
+  // v77: bundled original tool illustrations (demo/tools/*.webp) stand in for tool photos; same { type: 'upload', src } shape the demo stores for an uploaded tool photo.
+  const T = (id, brand, model, type, note, position, img) => ({ id, userId: 'u_cody', brand, model, type, note, visible: true, photo: img ? { type: 'upload', src: '/demo/tools/' + img + '.webp' } : null, path: null, position });
   const tools = [
-    T('tl_cody_1', 'Milwaukee', 'M18 FUEL 1/2" Hammer Drill/Driver', 'Hammer drill', 'Daily driver for anchors and strut.', 1),
-    T('tl_cody_2', 'Klein Tools', 'CL800 Digital Clamp Meter', 'Multimeter', '', 2),
-    T('tl_cody_3', 'DeWalt', '20V MAX XR Impact Driver', 'Impact driver', '', 3),
-    T('tl_cody_4', 'Greenlee', 'Site-Rite 1/2" – 1-1/4" EMT Bender', 'Conduit bender', 'Every bend by hand.', 4),
+    T('tl_cody_1', 'Milwaukee', 'M18 FUEL 1/2" Hammer Drill/Driver', 'Hammer drill', 'Daily driver for anchors and strut.', 1, 'milwaukee-hammer-drill'),
+    T('tl_cody_2', 'Klein Tools', 'CL800 Digital Clamp Meter', 'Multimeter', '', 2, 'klein-clamp-meter'),
+    T('tl_cody_3', 'DeWalt', '20V MAX XR Impact Driver', 'Impact driver', '', 3, 'dewalt-impact-driver'),
+    T('tl_cody_4', 'Greenlee', 'Site-Rite 1/2" – 1-1/4" EMT Bender', 'Conduit bender', 'Every bend by hand.', 4, 'greenlee-bender'),
   ];
   const toolPrefs = {};
-  return { version: 2, seededAt: new Date(now).toISOString(), connections, notifications, commentLikes, blocks: [], userReports: [], workEntries, profiles, employers, employerMembers, crews, crewMembers, follows, posts, likes, comments, reports: [], engagements, hourEntries, credentials, visibility, shareGrants, jobs, applications: [], seekers, reachOuts: [], highlights, hlGroups, tools, toolPrefs };
+  return { version: 3, seededAt: new Date(now).toISOString(), connections, notifications, commentLikes, blocks: [], userReports: [], workEntries, profiles, employers, employerMembers, crews, crewMembers, follows, posts, likes, comments, reports: [], engagements, hourEntries, credentials, visibility, shareGrants, jobs, applications: [], seekers, reachOuts: [], highlights, hlGroups, tools, toolPrefs };
 }
 
 // 5. adapters ----------------------------------------------------------------------
@@ -650,7 +651,7 @@ class MockAdapter {
   async joinCompany() {}
   async getCompanyCode() { return 'DEMO1234'; }
   async docUrl() { throw new Error('Demo files are not stored'); }
-  _load() { try { const d = JSON.parse(localStorage.getItem(this.key) || 'null'); return d?.version === 2 ? d : null; } catch { return null; } }
+  _load() { try { const d = JSON.parse(localStorage.getItem(this.key) || 'null'); return d?.version === 3 ? d : null; } catch { return null; } }
   _save() { try { localStorage.setItem(this.key, JSON.stringify(this.db)); } catch { /* quota / private mode */ } }
   async _io(fn) { if (this.latency) await sleep(this.latency); const out = fn(); this._save(); return out === undefined ? undefined : clone(out); }
   reset() { this.db = buildSeed(); this._save(); }
