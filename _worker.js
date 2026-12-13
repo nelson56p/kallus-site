@@ -252,10 +252,35 @@ async function hit(req, env, ctx) {
   return noContent();
 }
 
+// Media (v71): post, Passport and tool photos/clips live in private buckets. /api/m/p/<path> (photos) and /api/m/c/<path> (clips)
+// redirect to a short-lived signed URL when the item is visible to everyone. The storage policy public.media_visible decides
+// (migration 043), and we sign as anon with the publishable key, so no secret lives here. Owners and admins sign their own hidden
+// items in the app. A redirect is cached for 10 minutes (the signed URL lasts an hour); a "not visible" answer for 1 minute.
+const MEDIA_RE = /^\/api\/m\/(p|c)\/([0-9a-f-]{36}\/(?:[A-Za-z0-9_-]{1,40}\/)?[A-Za-z0-9._-]{1,160})$/;
+async function media(req, url, ctx) {
+  const nf = (status = 404, age = 60) => new Response(status === 404 ? 'Not found' : 'Unavailable', { status, headers: { 'content-type': 'text/plain', 'cache-control': age ? 'public, max-age=' + age : 'no-store', 'x-content-type-options': 'nosniff' } });
+  if (req.method !== 'GET' && req.method !== 'HEAD') return nf(405, 0);
+  const m = url.pathname.match(MEDIA_RE);
+  if (!m || m[2].includes('..')) return nf();
+  const cache = typeof caches !== 'undefined' ? caches.default : null, key = new Request(url.origin + url.pathname);
+  if (cache) { const hit = await cache.match(key).catch(() => null); if (hit) return hit; }
+  const bucket = m[1] === 'p' ? 'post-photos' : 'post-clips';
+  let res;
+  try {
+    const r = await fetch(SB + '/storage/v1/object/sign/' + bucket + '/' + m[2], { method: 'POST', headers: { apikey: ANON, 'content-type': 'application/json' }, body: JSON.stringify({ expiresIn: 3600 }) });
+    const j = await r.json().catch(() => null), s = j && (j.signedURL || j.signedUrl);
+    if (r.ok && s) res = new Response(null, { status: 302, headers: { location: SB + '/storage/v1' + s, 'cache-control': 'public, max-age=600', 'x-content-type-options': 'nosniff' } });
+    else res = r.status >= 500 ? nf(503, 0) : nf();
+  } catch { res = nf(503, 0); }
+  if (cache && (res.status === 302 || res.status === 404)) { const p = cache.put(key, res.clone()).catch(() => {}); if (ctx?.waitUntil) ctx.waitUntil(p); }
+  return res;
+}
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+    if (url.pathname.startsWith('/api/m/')) return media(req, url, ctx);
     if (req.method !== 'POST') return fail(405, 'POST only');
     const o = req.headers.get('origin'); if (o && o !== url.origin) return fail(403, 'Wrong origin');
     if (url.pathname === '/api/hit') return hit(req, env, ctx).catch(() => noContent());

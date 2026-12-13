@@ -14,6 +14,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   // Supabase REST, Auth, Storage, and Realtime stay on the network. Never write them to Cache Storage.
   if (url.origin !== location.origin) return;
+  // Media redirects (/api/m) and other API calls go straight to the network (v71).
+  if (url.pathname.startsWith('/api/')) return;
   // Foreman and passport links carry the secret in the path. Do not cache them or serve a stale copy offline.
   if (TOKEN_PATH.test(url.pathname)) return;
   e.respondWith(fetch(req, { cache: 'no-cache' }).then((res) => {

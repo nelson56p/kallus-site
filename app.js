@@ -1269,16 +1269,20 @@ class MockAdapter {
 
 /* SupabaseAdapter — swap-in. Exact table/column/RPC names from schema.sql. Photos go to Storage bucket 'post-photos'
    (public read) and 'passport-docs' (private); here `photos` holds storage paths. */
-const pubUrl = (path) => (path ? `${CONFIG.supabaseUrl}/storage/v1/object/public/post-photos/${path}` : null);
-const pubClip = (path) => (path ? { url: `${CONFIG.supabaseUrl}/storage/v1/object/public/post-clips/${path}`, path } : null);
-const pubPhoto = (path) => ({ type: 'upload', src: `${CONFIG.supabaseUrl}/storage/v1/object/public/post-photos/${path}`, alt: 'Work photo' });
+// v71: media goes through /api/m (private buckets, signed on the server); owners/admins swap in their own signed link (see the end of this file).
+const MBASE = /^https?:\/\/(kallus\.app|127\.0\.0\.1|localhost)(:\d+)?$/.test(location.origin) ? '' : 'https://kallus.app';
+const MSIG = new Map(); const msigGet = (k, path) => { const x = MSIG.get(k + '/' + path); return x && Date.now() - x.t < 3e6 ? x.u : ''; };
+const mUrl = (k, path) => msigGet(k, path) || MBASE + '/api/m/' + k + '/' + path;
+const pubUrl = (path) => (path ? (/^(https?:|data:|blob:|\/)/.test(path) ? path : mUrl('p', path)) : null);
+const pubClip = (path) => (path ? { url: mUrl('c', path), path } : null);
+const pubPhoto = (path) => ({ type: 'upload', src: mUrl('p', path), alt: 'Work photo' });
 const WORK_COLS = 'id, worker_id, description, trade, town, region, work_date, tags, photo_paths, crew_id, post_id, vouched_by, vouched_name, vouch_note, vouched_at, created_at, media_type, video_path, video_duration, company_id, company_name, company_status, company_confirmed_at, crew:crews(id, name, icon, color), company:employers(id, name, created_by)';
 const Row = {
   lite: (r) => r && ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, title: r.title, trade: r.trade, city: r.city, color: r.color, avatarUrl: pubUrl(r.avatar_url), employerId: r.employer_id ?? null, workStatus: r.work_status || null, businessName: r.business_name || null, hiring: !!r.hiring, badge: { verified: !!r.verified, identity: !!r.identity_verified } }),
   profile: (r) => ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, trade: r.trade, title: r.title, city: r.city, region: r.region, country: r.country || '', lat: r.lat, lng: r.lng, color: r.color, avatarUrl: pubUrl(r.avatar_url), bio: r.bio, passions: r.passions || [], identityVerified: r.identity_verified, employerId: r.employer_id, workStatus: r.work_status || null, businessName: r.business_name || null, hiring: !!r.hiring, joinedAt: r.created_at, onboardedAt: r.onboarded_at ?? null, handleChosen: r.handle_chosen ?? null,
     stats: r.stats && { confirmedHours12m: Number(r.stats.confirmed_hours_12m), confirmedHoursTotal: Number(r.stats.confirmed_hours_total), loggedHours: Number(r.stats.logged_hours), reportedHours: Number(r.stats.reported_hours), pendingHours: Number(r.stats.pending_hours), foremen12m: r.stats.foremen_12m, activeCreds: r.stats.active_creds, emailConfirmed: !!r.stats.email_confirmed, accountSignedEntries: Number(r.stats.account_signed_entries || 0), workEntries: Number(r.stats.work_entries || 0), workEntriesWithPhotos: Number(r.stats.work_entries_with_photos || 0), vouchedEntries: Number(r.stats.vouched_entries || 0) } }),
   /** v_post_cards row → domain post (fixes v2 gap: Crew mapper). */
-  post: (r, likedIds = new Set(), reportedIds = new Set()) => ({ id: r.id, authorId: r.author_id, category: r.category, tags: r.tags || [], body: r.body, photos: (r.photo_paths || []).map((path) => ({ type: 'upload', src: `${CONFIG.supabaseUrl}/storage/v1/object/public/post-photos/${path}` })), trade: r.trade, city: r.city, region: r.region, lat: r.lat, lng: r.lng, crewId: r.crew_id, hourEntryId: r.hour_entry_id, createdAt: r.created_at, hidden: r.hidden, video: r.video_path ? { ...pubClip(r.video_path), duration: Number(r.video_duration) || 0 } : null,
+  post: (r, likedIds = new Set(), reportedIds = new Set()) => ({ id: r.id, authorId: r.author_id, category: r.category, tags: r.tags || [], body: r.body, photos: (r.photo_paths || []).map((path) => ({ type: 'upload', src: mUrl('p', path) })), trade: r.trade, city: r.city, region: r.region, lat: r.lat, lng: r.lng, crewId: r.crew_id, hourEntryId: r.hour_entry_id, createdAt: r.created_at, hidden: r.hidden, video: r.video_path ? { ...pubClip(r.video_path), duration: Number(r.video_duration) || 0 } : null,
     author: { id: r.author_id, kind: 'worker', displayName: r.author_name, handle: r.author_handle, title: r.author_title, trade: r.trade, city: r.city, color: r.author_color, avatarUrl: pubUrl(r.author_avatar_url), badge: { verified: r.author_verified, identity: r.author_identity_verified } },
     crew: r.crew_id ? { id: r.crew_id, name: r.crew_name, emoji: r.crew_emoji } : null,
     likeCount: r.like_count, commentCount: r.comment_count, liked: likedIds.has(r.id), reportedByMe: reportedIds.has(r.id),
@@ -3575,7 +3579,7 @@ const go = (h) => { if (location.hash === h) route(); else location.hash = h; };
 
 // 20. events -----------------------------------------------------------------------------------
 async function run(fn, ok) {
-  try { const out = await fn(); if (ok) toast(typeof ok === "function" ? ok(out) : ok); return out ?? true; } catch (e) { toast(e.message || 'Something went wrong', true); return undefined; }
+  try { const out = await fn(); if (ok) toast(typeof ok === "function" ? ok(out) : ok); return out ?? true; } catch (e) { toast((e && (e.code === 'PT429' || e.status === 429)) || /^Too many requests/.test(e?.message || '') ? 'Slow down a moment. Try again in a few minutes.' : (e.message || 'Something went wrong'), true); return undefined; }
 }
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); } catch { const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch {} ta.remove(); }
@@ -4292,7 +4296,7 @@ const CLIP_MAX_S = 15, CLIP_MAX_B = 10 * 1024 * 1024, CLIP_SRC_MAX_B = 600 * 102
 const clipType = (t) => (/webm/.test(t || '') ? 'video/webm' : /quicktime/.test(t || '') ? 'video/quicktime' : 'video/mp4');
 const isClipFile = (f) => /^video\//.test(f?.type || '') || /\.(mp4|m4v|mov|webm)$/i.test(f?.name || '');
 const fmtDur = (x) => { const n = Math.max(0, Math.round(Number(x) || 0)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
-const safeClip = (u) => { const x = String(u || ''); return x.startsWith('blob:') || x.startsWith(`${CONFIG.supabaseUrl}/storage/v1/object/public/post-clips/`) ? esc(x) : ''; };
+const safeClip = (u) => { const x = String(u || ''); return x.startsWith('blob:') || /^(https:\/\/kallus\.app)?\/api\/m\/c\//.test(x) || x.startsWith(`${CONFIG.supabaseUrl}/storage/v1/object/sign/post-clips/`) ? esc(x) : ''; };
 const SPK = (on) => on ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>'
   : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>';
 const FS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -5728,7 +5732,7 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
   { const lb = loadBase; loadBase = async () => { await lb(); if (LIVE && meId() && S.tripFor !== meId()) { S.tripFor = meId(); await loadTrip(); } }; }
   const loadAway = async () => { const L = curLoc(); if (!L) { S.away = null; return; } const key = JSON.stringify(L.place) + (S.feedCat || 'all');
     if (S.away && S.away.key === key && S.away.posts) return; S.away = { key, posts: null, people: null };
-    const [posts, ppl] = await Promise.all([KallusAPI.adapter.browseFeed(meId(), L.place, S.feedCat), sbr('browse_people', { ...pargs(L.place), p_limit: 20, p_miles: (window.__range ? window.__range.rng() : 60) }).catch(() => [])]);
+    const [posts, ppl] = await Promise.all([KallusAPI.adapter.browseFeed(meId(), L.place, S.feedCat), sbr('browse_people', { ...pargs(L.place), p_limit: 20, p_miles: (window.__range ? window.__range.rng() : 60) }).catch((e) => { if (/slow down|PT429/i.test((e && (e.message || e.code)) || '')) toast('Slow down a moment. Try again in a few minutes.', true); return []; })]);
     if (S.away && S.away.key === key) { S.away.posts = posts; S.away.people = people(ppl); } };
   { const lr = loadRoute; loadRoute = async () => { await lr(); if (!LIVE || !meId()) return; const r = S.route;
     try {
@@ -5951,4 +5955,18 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
   // sign-up: 8+ characters with a letter and a number
   document.addEventListener('submit', (e) => { const f = e.target.closest?.('form[data-form="sign-up"]'); if (!f) return; const pw = String(new FormData(f).get('password') || '');
     if (pw.length >= 8 && !(/[A-Za-z]/.test(pw) && /[0-9]/.test(pw))) { e.preventDefault(); e.stopImmediatePropagation(); toast('Use at least one letter and one number in your password.', true); f.querySelector('#su-pw')?.focus(); } }, true);
+}
+
+// v71: private media. Photos and clips load through /api/m (see _worker.js). When one isn't visible to everyone (a hidden post or tool),
+// the owner or an admin gets a signed link from Storage instead (their storage policies allow it), remembered for 50 minutes.
+{
+  document.addEventListener('error', async (e) => {
+    const el = e.target; if (!el || !/^(IMG|VIDEO|SOURCE)$/.test(el.tagName || '')) return;
+    const m = (el.getAttribute('src') || '').match(/\/api\/m\/(p|c)\/([^?#]+)$/); if (!m || el.dataset.msig) return;
+    el.dataset.msig = '1';
+    if (!LIVE || !meId()) return;
+    const path = decodeURIComponent(m[2]); let u = msigGet(m[1], path);
+    if (!u) { try { const { data } = await KallusAPI.adapter.sb.storage.from(m[1] === 'p' ? 'post-photos' : 'post-clips').createSignedUrl(path, 3600); u = data?.signedUrl || ''; } catch { u = ''; } if (u) MSIG.set(m[1] + '/' + path, { u, t: Date.now() }); }
+    if (u) { el.setAttribute('src', u); if (el.tagName === 'SOURCE') el.parentElement?.load?.(); }
+  }, true);
 }
