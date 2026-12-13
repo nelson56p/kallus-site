@@ -517,8 +517,11 @@ function buildSeed() {
     Post('p9', 'u_dakota', 5, 17, 'work', 'panel', 'First solo rough-in signed off by my journeyman. Small win, big day.', ['apprentice', 'electrical'], { crewId: 'cr_live-wire' }),
     Post('p10', 'u_jess', 6, 15, 'build', 'cabin', 'Finished a cedar sauna for a client on the Gallatin. Woodsmoke + snow = done right.', ['sauna', 'finishcarpentry']),
     Post('p11', 'u_kyle', 7, 11, 'tools', 'truck', 'Rig build is done: welder, bottles, and a drawer for every rod. Ready for travel work.', ['welding', 'rigbuild'], { crewId: 'cr_hot-beads' }),
+    // v76: two more of Cody's posts so his demo Passport Highlights show a real run of work.
+    Post('p12', 'u_cody', 12, 17, 'work', 'conduit', 'EMT runs and a 42-space sub-panel for a timber-frame shop in Bridger Canyon. Every bend by hand, every run plumb.', ['electrical', 'conduit', 'bozeman'], { crewId: 'cr_live-wire' }),
+    Post('p13', 'u_cody', 41, 18, 'work', 'solar', '9.6 kW roof-mount array with a battery tie-in on a ranch house outside Livingston. Produced within 2% of the estimate its first month.', ['electrical', 'solar', 'livingston']),
   ];
-  const likers = { p1: ['u_jess', 'u_ben', 'u_dakota', 'u_hannah', 'u_tess', 'u_maria'], p2: ['u_cody', 'u_ray', 'u_hannah', 'u_ben', 'u_marcus'], p3: ['u_kyle', 'u_cody', 'u_luis'], p4: ['u_cody', 'u_jess', 'u_ben'], p5: ['u_marcus', 'u_dakota', 'u_jess', 'u_hannah'], p6: ['u_kyle', 'u_luis'], p7: ['u_tess', 'u_marcus'], p8: ['u_cody', 'u_dakota', 'u_maria', 'u_kyle'], p9: ['u_ben', 'u_cody'], p10: ['u_ray', 'u_cody', 'u_hannah'], p11: ['u_marcus'] };
+  const likers = { p1: ['u_jess', 'u_ben', 'u_dakota', 'u_hannah', 'u_tess', 'u_maria'], p2: ['u_cody', 'u_ray', 'u_hannah', 'u_ben', 'u_marcus'], p3: ['u_kyle', 'u_cody', 'u_luis'], p4: ['u_cody', 'u_jess', 'u_ben'], p5: ['u_marcus', 'u_dakota', 'u_jess', 'u_hannah'], p6: ['u_kyle', 'u_luis'], p7: ['u_tess', 'u_marcus'], p8: ['u_cody', 'u_dakota', 'u_maria', 'u_kyle'], p9: ['u_ben', 'u_cody'], p10: ['u_ray', 'u_cody', 'u_hannah'], p11: ['u_marcus'], p12: ['u_ben', 'u_jess', 'u_dakota'], p13: ['u_hannah', 'u_marcus', 'u_ben', 'u_tess'] };
   const likes = Object.entries(likers).flatMap(([postId, us]) => us.map((userId) => ({ postId, userId, createdAt: at(0.5) })));
   // Threaded comments (one reply level) + comments on Passport work entries (social layer, migration 011)
   const comments = [
@@ -610,7 +613,18 @@ function buildSeed() {
   ];
   { const tag = (id, company) => { const w = workEntries.find((x) => x.id === id); if (w) w.company = company; };
     tag('we_cody_3', { id: 'emp_bridger', name: 'Bridger Builders', status: 'confirmed', confirmedAt: at(1, 9) }); tag('we_cody_26', { id: 'emp_timberworks', name: 'Big Sky Timberworks', status: 'pending', taggedAt: at(1, 8) }); tag('we_cody_12', { id: null, name: 'Bridger Canyon Shop Co.', status: null }); }
-  return { version: 1, seededAt: new Date(now).toISOString(), connections, notifications, commentLikes, blocks: [], userReports: [], workEntries, profiles, employers, employerMembers, crews, crewMembers, follows, posts, likes, comments, reports: [], engagements, hourEntries, credentials, visibility, shareGrants, jobs, applications: [], seekers, reachOuts: [] };
+  // v76: Cody's demo Passport starts with pinned Highlights and a Tools list (same shapes the demo hl*/tl* methods use).
+  const highlights = [['p1', 1], ['p12', 2], ['p13', 3], ['p5', 4]].map(([postId, position]) => ({ id: 'hl_cody_' + position, userId: 'u_cody', postId, groupId: null, position }));
+  const hlGroups = [];
+  const T = (id, brand, model, type, note, position) => ({ id, userId: 'u_cody', brand, model, type, note, visible: true, photo: null, path: null, position });
+  const tools = [
+    T('tl_cody_1', 'Milwaukee', 'M18 FUEL 1/2" Hammer Drill/Driver', 'Hammer drill', 'Daily driver for anchors and strut.', 1),
+    T('tl_cody_2', 'Klein Tools', 'CL800 Digital Clamp Meter', 'Multimeter', '', 2),
+    T('tl_cody_3', 'DeWalt', '20V MAX XR Impact Driver', 'Impact driver', '', 3),
+    T('tl_cody_4', 'Greenlee', 'Site-Rite 1/2" – 1-1/4" EMT Bender', 'Conduit bender', 'Every bend by hand.', 4),
+  ];
+  const toolPrefs = {};
+  return { version: 2, seededAt: new Date(now).toISOString(), connections, notifications, commentLikes, blocks: [], userReports: [], workEntries, profiles, employers, employerMembers, crews, crewMembers, follows, posts, likes, comments, reports: [], engagements, hourEntries, credentials, visibility, shareGrants, jobs, applications: [], seekers, reachOuts: [], highlights, hlGroups, tools, toolPrefs };
 }
 
 // 5. adapters ----------------------------------------------------------------------
@@ -636,7 +650,7 @@ class MockAdapter {
   async joinCompany() {}
   async getCompanyCode() { return 'DEMO1234'; }
   async docUrl() { throw new Error('Demo files are not stored'); }
-  _load() { try { const d = JSON.parse(localStorage.getItem(this.key) || 'null'); return d?.version === 1 ? d : null; } catch { return null; } }
+  _load() { try { const d = JSON.parse(localStorage.getItem(this.key) || 'null'); return d?.version === 2 ? d : null; } catch { return null; } }
   _save() { try { localStorage.setItem(this.key, JSON.stringify(this.db)); } catch { /* quota / private mode */ } }
   async _io(fn) { if (this.latency) await sleep(this.latency); const out = fn(); this._save(); return out === undefined ? undefined : clone(out); }
   reset() { this.db = buildSeed(); this._save(); }
@@ -2925,6 +2939,7 @@ function viewAuth() {
     <div class="au-pitch" role="group" aria-label="Why Kallus"><ul><li><span class="hp-ic" aria-hidden="true">${icon('i-camera')}</span><span><b>Show your work.</b><span class="xs muted">Post photos of the jobs you’ve done.</span></span></li><li><span class="hp-ic" aria-hidden="true">${icon('i-passport')}</span><span><b>Build your Passport.</b><span class="xs muted">A work record that’s yours to keep.</span></span></li><li><span class="hp-ic" aria-hidden="true">${icon('i-search')}</span><span><b>Get found.</b><span class="xs muted">Crews and companies can find you.</span></span></li></ul><a class="au-how" href="#/help">How Kallus works <span aria-hidden="true">›</span></a></div>
     <p class="au-line">Your reputation should travel as far as your skills do.</p>
     <div class="seg" role="group" aria-label="Account"><button type="button" data-action="auth-tab" data-tab="signin" aria-pressed="${tab === 'signin'}">Sign in</button><button type="button" data-action="auth-tab" data-tab="signup" aria-pressed="${tab === 'signup'}">Create account</button></div>
+    <div class="au-demo" style="display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding:10px 12px;border:1px dashed var(--line);border-radius:14px"><button class="btn small" type="button" data-action="try-demo">Try the demo</button><span class="xs muted" style="flex:1 1 150px;min-width:0;line-height:1.35">Just looking? The demo uses invented people and data and stays in this browser.</span></div>
     ${msg ? `<div class="card section" role="status" style="border-color:${msg.err ? 'var(--bad-b)' : 'var(--ok-b)'}"><div class="sm">${esc(msg.text)}</div></div>` : ''}
     ${tab === 'signin' ? `<form data-form="sign-in" class="stack section">
       <div class="field"><label for="si-email">Email</label><input id="si-email" name="email" type="email" class="input" autocomplete="email" required></div>
@@ -2944,7 +2959,6 @@ function viewAuth() {
       <div class="agree-box">${agreeRow('su-agree')}</div>
       <button class="btn gold block" type="submit">Create account</button>
       <p class="xs muted" style="margin:0">We’ll email you a link to confirm your address.</p></form>`}
-    <div style="text-align:center;margin-top:22px;border-top:1px solid var(--line);padding-top:16px"><button class="btn small" type="button" data-action="try-demo">Try the demo</button><div class="xs muted" style="margin-top:6px">Demo uses invented people and data and stays in this browser.</div></div>
 </div>`;
 }
 function viewOnboard() {
