@@ -1234,3 +1234,8 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 /* v71 crew privacy: lock note for people outside a crew */
 .crew-lock{display:flex;align-items:center;gap:7px;padding:9px 11px;border:1px dashed var(--line);border-radius:10px;background:color-mix(in srgb,var(--card) 92%,var(--ink) 4%)}
 .crew-lock svg{width:15px;height:15px;flex:none;opacity:.8}
+
+
+/* v73 report alerts */
+.nk.report_alert{background:var(--warn);color:#fff}.nk.report_urgent{background:var(--bad);color:#fff}
+.adm-alert-row{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:0 0 12px;cursor:pointer}

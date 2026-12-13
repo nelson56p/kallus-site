@@ -5987,3 +5987,32 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
   const i = HP_WALK.findIndex((x) => x[0] === 'Invite');
   HP_WALK.splice(i >= 0 ? i : HP_WALK.length, 0, crew);
 }
+
+
+// v73: report alerts for admins (migration 048). A new real report adds a bell item; an auto-hide after 3 reports is urgent.
+// The Admin > Reports screen gets an "Email me about new reports" switch (email digests: max one per admin per 15 minutes).
+{
+  NOTIF_ICON.report_alert = 'i-shield'; NOTIF_ICON.report_urgent = 'i-shield';
+  { const nt = notifText; notifText = (g, plain = false) => {
+      if (g.kind !== 'report_alert' && g.kind !== 'report_urgent') return nt(g, plain);
+      const s = String(g.snippet || '');
+      if (g.kind === 'report_urgent') return plain ? 'Auto-hidden after 3 reports: review it' : '<b>Auto-hidden after 3 reports</b>: review it';
+      return plain ? 'New report: ' + s : '<b>New report</b>: ' + esc(s);
+  }; }
+  { const tg = notifTarget; notifTarget = (n) => (n.kind === 'report_alert' || n.kind === 'report_urgent' ? '#/admin' : tg(n)); }
+  async function loadAlertPrefs() { if (!LIVE || !S.isAdmin) return; try { S.admAlert = await sbCall((sb) => sb.rpc('my_report_alert_prefs')); } catch { S.admAlert = S.admAlert || null; } }
+  { const lr = loadReports; loadReports = async () => { await Promise.all([lr(), loadAlertPrefs()]); }; }
+  const alertToggle = () => {
+    const on = S.admAlert ? S.admAlert.email_reports !== false : true;
+    return '<label class="card adm-alert-row" for="adm-alert-em"><span class="grow"><b class="sm">Email me about new reports</b><span class="xs muted" style="display:block">A short summary, at most one email every 15 minutes. You always get the bell alert.</span></span>'
+      + '<span class="switch"><input type="checkbox" id="adm-alert-em"' + (on ? ' checked' : '') + (S.admAlertBusy || !S.admAlert ? ' disabled' : '') + '><span class="tr"></span></span></label>';
+  };
+  { const va = VIEWS.admin; VIEWS.admin = () => { const h = va(); return S.isAdmin ? h.replace(/(<section class="adm-reports" id="adm-reports">[\s\S]*?<\/p>)/, (m) => m + alertToggle()) : h; }; }
+  document.addEventListener('change', async (e) => {
+    const el = e.target; if (!el || el.id !== 'adm-alert-em' || S.admAlertBusy) return;
+    const on = !!el.checked; S.admAlertBusy = true; S.admAlert = { ...(S.admAlert || {}), email_reports: on }; render();
+    try { S.admAlert = await sbCall((sb) => sb.rpc('set_report_alert_email', { p_on: on })); toast(on ? 'You’ll get an email about new reports' : 'Report emails are off. You’ll still get the bell alert'); }
+    catch (err) { S.admAlert = { email_reports: !on }; toast('Couldn’t save that. Try again.', true); }
+    finally { S.admAlertBusy = false; render(); }
+  });
+}
