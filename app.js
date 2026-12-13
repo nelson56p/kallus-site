@@ -5989,7 +5989,7 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
 
 // v73: How Kallus works, Crews card. Member lists are visible only to the crew (crew privacy, v72).
 {
-  const crew = ['Crews', 'Find your people.', 'Start a crew or join one. Post to the crew and chat with the group. Who’s in a crew is visible only to the crew. Each crew can also keep its posts crew-only: a post you share to a crew-only crew is seen only by its members, while a post to Everyone is always public.',
+  const crew = ['Crews', 'Find your people.', 'Start a crew or join one. Post to the crew and chat with the group. Who’s in a crew is visible only to the crew. Crew owners can keep crew posts just for the crew.',
     '<div class="hp-m" aria-hidden="true"><div class="row" style="gap:12px"><span class="cicon sm" style="--cc:var(--gold)">' + icon('i-crew') + '</span><div class="grow"><b class="sm">Bozeman Sparks</b><div class="xs muted">Trade crew · Bozeman, MT</div></div></div><p class="xs muted" style="margin:0">' + icon('i-lock') + ' Members are visible to the crew</p></div>'];
   const i = HP_WALK.findIndex((x) => x[0] === 'Invite');
   HP_WALK.splice(i >= 0 ? i : HP_WALK.length, 0, crew);
