@@ -428,7 +428,9 @@ const photoHtml = (p, label = true) => (p?.type === 'upload' ? `<img src="${safe
 // 4. seed — DEMO DATA: invented people & companies, Montana flavored ---------------
 function buildSeed() {
   const now = Date.now();
-  const at = (daysAgo, hour = 10) => { const d = new Date(now - daysAgo * DAY); d.setHours(hour, (daysAgo * 37) % 60, 0, 0); return d.toISOString(); };
+  // v79: fixed clock times can land later today than "now" (e.g. 7:03 AM when the demo opens at 3 AM), which put a seeded post above a brand-new one.
+  // A pinned time that would be in the future falls back to the plain offset back from now; anything still ahead is pulled to a minute before now.
+  const at = (daysAgo, hour = 10) => { const d = new Date(now - daysAgo * DAY); d.setHours(hour, (daysAgo * 37) % 60, 0, 0); if (d.getTime() < now) return d.toISOString(); const rel = now - daysAgo * DAY; return new Date(Math.min(rel < now ? rel : now - 6e4, now - 6e4)).toISOString(); };
   const day = (daysAgo) => new Date(now - daysAgo * DAY).toISOString().slice(0, 10);
   const ahead = (d) => new Date(now + d * DAY).toISOString().slice(0, 10);
   const city = (c) => ({ city: c, region: 'MT', ...CITIES[c] });
@@ -657,7 +659,15 @@ class MockAdapter {
   async joinCompany() {}
   async getCompanyCode() { return 'DEMO1234'; }
   async docUrl() { throw new Error('Demo files are not stored'); }
-  _load() { try { const d = JSON.parse(localStorage.getItem(this.key) || 'null'); return d?.version === 3 ? d : null; } catch { return null; } }
+  _load() { try { const d = JSON.parse(localStorage.getItem(this.key) || 'null'); return d?.version === 3 ? this._noFuture(d) : null; } catch { return null; } }
+  // v79: demo data saved by older versions in the early morning can hold seeded posts dated later that day. Pull any such "when it happened" time back to a minute before now.
+  // Expiries, scheduled demo replies (dmPending/cgPending .at) and autoAcceptAt are left alone, as are date-only fields. Seed version stays 3 so nothing reseeds.
+  _noFuture(d) {
+    const lim = Date.now() - 6e4, when = new Set(['createdAt', 'confirmedAt', 'vouchedAt', 'respondedAt', 'joinedAt', 'updatedAt', 'lastViewedAt', 'lastReadAt', 'taggedAt', 'requestedAt', 'seededAt']);
+    const walk = (o) => { if (!o || typeof o !== 'object') return; if (Array.isArray(o)) { o.forEach(walk); return; } for (const [k, v] of Object.entries(o)) { if (v && typeof v === 'object') walk(v); else if (when.has(k) && typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) && Date.parse(v) > lim) o[k] = new Date(lim).toISOString(); } };
+    try { walk(d); } catch { /* leave data as is */ }
+    return d;
+  }
   _save() { try { localStorage.setItem(this.key, JSON.stringify(this.db)); } catch { /* quota / private mode */ } }
   async _io(fn) { if (this.latency) await sleep(this.latency); const out = fn(); this._save(); return out === undefined ? undefined : clone(out); }
   reset() { this.db = buildSeed(); this._save(); }
