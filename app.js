@@ -2017,7 +2017,7 @@ function renderChrome() {
   const unread = (isEmployer() ? 0 : (S.reach || []).filter((r) => r.status === 'sent').length) + connIncoming().length;
   const cur = (r) => (S.route === r ? 'aria-current="page"' : '');
   document.getElementById('tabbar').innerHTML = tabs().map((t) => `<a href="#/${t.r === 'crew' ? 'proof' : t.r}" ${cur(t.r)} class="${t.plus ? 'plus' : ''}" aria-label="${t.l}">${t.plus ? `<span class="b">${icon(t.i)}</span>` : icon(t.i)}${t.plus ? '' : `<span>${t.l}</span>`}${t.r === 'me' && unread ? `<span class="dotn">${unread}</span>` : ''}</a>`).join('');
-  const sub = SUB[S.route];
+  const sub = (S.route === 'crews' && !S.params[0] ? 'Crews' : SUB[S.route]);
   document.getElementById('top').innerHTML = sub
     ? `<button class="iconbtn" data-action="back" type="button" aria-label="Back">${icon('i-back')}</button><h1 class="title">${sub}</h1><span class="sp"></span>${demoTag('Demo data')}${searchBtn()}${msgBtn()}${bellBtn()}`
     : `<a class="logo" href="#/proof" aria-label="Kallus home"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a><span class="sp"></span>${searchBtn()}${msgBtn()}${bellBtn()}${LIVE ? '' : `
@@ -2495,6 +2495,7 @@ function syncCrewForm(form) {
 }
 function viewCrewPage() {
   if (S.params[0] === 'new') return viewCrewForm(null);
+  if (!S.params[0]) return viewCrewsList();   // v81: bare #/crews is the Crews directory
   const c = S.crewPage;
   if (!c && (!S.params[0] || (S.crewMiss && S.crewMiss === S.params[0]))) return `<div class="empty crew-missing"><h3 style="margin:0 0 6px;color:var(--ink)">Crew not found</h3><p class="sm" style="margin:0 0 14px">It may have been deleted, or the link is wrong.</p><button class="btn small gold" type="button" data-action="back">Back</button></div>`;
   if (!c) return skel(2);
@@ -3386,6 +3387,7 @@ async function loadRoute() {
   if (r === 'crew') { const gsP = refreshGS(); const lim = S.feedLimit || 50; const [feed, pymk, nm] = await Promise.all([KallusAPI.listFeed(meId(), { tab: S.feedTab, category: S.feedCat, limit: lim }), PYMK_TABS.includes(S.feedTab) ? KallusAPI.peopleYouMayKnow(meId(), 12).catch(() => []) : Promise.resolve(S.pymk), ['everyone', 'nearby'].includes(S.feedTab) && !isEmployer() ? (loadBeta(), KallusAPI.newMembers(meId(), 10)).catch(() => S.newMembers || []) : Promise.resolve(S.newMembers)]); await gsP; Object.assign(S, { feed, pymk, newMembers: nm }); S.feedHasMore = feed.length >= lim && lim < 100;
     if (S.nearAfter) { S.nearAfter = false; await loadBeta(); const nl = await KallusAPI.peopleNearMe(meId(), S.beta ? 40 : 8).catch(() => []); S.nearYou = nl; S.sheet = { key: 'intro' }; Promise.resolve(KallusAPI.onboardingMark('intro')).catch(() => {}); } }
   else if (r === 'crews' && p0 !== 'new') {
+    if (!p0) { Object.assign(S, { crewPage: null, crewPosts: null, crewMiss: null }); return; }   // v81: directory, no single crew to load
     let crewPage, crewPosts;
     try {
       crewPage = await KallusAPI.getCrew(p0, meId());
@@ -3777,6 +3779,7 @@ const ACTIONS = {
     await run(() => (on ? KallusAPI.leaveCrew(d.id, meId()) : KallusAPI.joinCrew(d.id, meId())), on ? 'Left the crew' : 'Joined. Their posts now show in your Following feed.');
     await refresh();
   },
+  'crews-clear': () => { S.crewsQ = ''; const i = document.getElementById('cl-q'); if (i) { i.value = ''; i.focus(); } crewsDirRefresh(); },
   'crew-remove': async (d) => { const c = S.crewPage; if (!c) return; const ok = await run(() => KallusAPI.removeCrewMember(c.id, meId(), d.id), 'Removed from the crew'); if (ok) { S.sheet = null; await refresh(); } },
   'crew-delete': async (d) => { const ok = await run(() => KallusAPI.deleteCrew(d.id, meId()), 'Crew deleted'); if (ok) { S.sheet = null; S.crewPage = null; go('#/proof'); } },
   'share-crew': async (d) => { try { await navigator.share({ title: `${d.title} on Kallus`, text: `Join ${d.title} on Kallus`, url: d.url }); } catch { /* dismissed */ } },
@@ -6117,3 +6120,51 @@ ACTIONS['crew-vis-go'] = () => crewVisSet(false);
   { const r = render; render = () => { r(); if (!PREVIEW) return; const v = document.getElementById('view'); if (v && !document.getElementById('pv-banner')) v.insertAdjacentHTML('afterbegin', pvBanner()); }; }
   { const va = VIEWS.admin; VIEWS.admin = () => { const h = va(); if (!LIVE || !S.isAdmin) return h; const card = '<section class="card section adm-preview" id="adm-preview"><div class="row" style="gap:12px;align-items:flex-start"><span class="cicon sm" aria-hidden="true">👀</span><div class="grow" style="min-width:0"><h3 style="margin:0">Preview the demo</h3><p class="xs muted" style="margin:4px 0 10px">See the demo new people get from the login screen, without signing out. It uses invented data kept in this browser only, and nothing in it touches real accounts or posts.</p><button class="btn small" type="button" data-action="preview-demo">Preview the demo</button></div></div></section>'; const i = h.indexOf('<div class="adm'); return i >= 0 ? h.slice(0, i) + card + h.slice(i) : h + card; }; }
 }
+
+// v81: Crews directory at bare #/crews and #/crews/ (the "See all" and "Find a crew" links land here).
+const crewsDirBare = () => S.route === 'crews' && !S.params[0];
+const crewsDirMine = (c) => inCrew(c.id) || ownsCrew(c.id);
+const crewsDirHay = (c) => [c.name, c.slug, c.kind === 'passion' ? 'passion crew' : TRADES[c.trade] || '', c.trade, c.region, c.description ?? c.about].map((x) => String(x || '').toLowerCase()).join(' ');
+function crewsDirMatch(list, q) {
+  const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return list;
+  return list.filter((c) => { const h = crewsDirHay(c); return words.every((w) => h.includes(w)); });
+}
+function crewsDirRow(c) {
+  const desc = String(c.description ?? c.about ?? '').trim();
+  const meta = [crewKind(c), c.region ? esc(c.region) : '', `${c.memberCount ?? 0} member${c.memberCount === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+  return `<div class="cl-row">${crewIcon(c, 'md')}<a class="cl-l" href="${crewHref(c)}"><span class="cl-n ell">${esc(c.name)}</span><span class="xs muted cl-m ell">${meta}</span>${desc ? `<span class="xs cl-d">${esc(desc)}</span>` : ''}</a>${joinBtn(c.id)}</div>`;
+}
+const crewsDirGroup = (title, list) => `<section class="cl-g" aria-label="${title}"><div class="sec-h cl-gh"><h3>${title}</h3><span class="xs muted">${list.length}</span></div><div class="card cl-list">${list.map(crewsDirRow).join('')}</div></section>`;
+function crewsDirBody() {
+  const all = S.crews || [], q = String(S.crewsQ || '').trim(), mine = all.filter(crewsDirMine);
+  const shown = crewsDirMatch(all, q);
+  const count = `<p class="xs muted cl-count" id="cl-count" role="status">${q ? `${shown.length} crew${shown.length === 1 ? '' : 's'} match${shown.length === 1 ? 'es' : ''} “${esc(q)}”` : `${shown.length} crew${shown.length === 1 ? '' : 's'}`}</p>`;
+  if (!all.length) return `<div class="empty cl-empty"><b>No crews yet</b><span class="xs muted">Be the first to start one for your trade.</span><a class="btn small gold" href="#/crews/new">${icon('i-plus')} Start a crew</a></div>`;
+  if (!shown.length) return q
+    ? `<div class="empty cl-empty"><b>No crews match “${esc(q)}”</b><span class="xs muted">Try a trade, a town, or another name. Or start the crew yourself.</span><a class="btn small gold" href="#/crews/new">${icon('i-plus')} Start a crew</a></div>`
+    : '';
+  if (!q && mine.length) {
+    const rest = all.filter((c) => !crewsDirMine(c));
+    return count + crewsDirGroup('Your crews', mine) + (rest.length ? crewsDirGroup('Discover crews', rest) : '');
+  }
+  return count + `<div class="card cl-list">${shown.map(crewsDirRow).join('')}</div>`;
+}
+function viewCrewsList() {
+  const ready = S.crewsReady || (S.crews || []).length;
+  const q = String(S.crewsQ || '');
+  return `<div class="cl" id="cl">
+    <div class="cl-head"><div class="grow" style="min-width:0"><h2 class="cl-title">Crews</h2><p class="sm muted cl-sub">Join a crew to share work and chat with your trade.</p></div><a class="btn small gold cl-start" href="#/crews/new">${icon('i-plus')} Start a crew</a></div>
+    <div class="sbar cl-sbar"><span class="sbar-ic">${icon('i-search')}</span><label for="cl-q" class="sr-only">Find a crew</label><input id="cl-q" type="search" class="input" value="${esc(q)}" placeholder="Crew, trade, town or keyword" autocomplete="off" maxlength="60" enterkeyhint="search"><button class="clink sbar-x" id="cl-x" type="button" data-action="crews-clear" aria-label="Clear"${q ? '' : ' hidden'}>${icon('i-x')}</button></div>
+    <div id="cl-body">${ready ? crewsDirBody() : `<div class="cl-sk" aria-busy="true" aria-label="Loading crews">${skel(3)}</div>`}</div>
+  </div>`;
+}
+// Typing filters in place: only the list (and its tabs/count) change, so the search box keeps focus and the caret.
+function crewsDirRefresh() {
+  const b = document.getElementById('cl-body'); if (!b || !crewsDirBare()) return;
+  b.innerHTML = crewsDirBody();
+  const x = document.getElementById('cl-x'); if (x) x.hidden = !S.crewsQ;
+}
+document.addEventListener('input', (e) => { if (e.target?.id !== 'cl-q') return; S.crewsQ = e.target.value; crewsDirRefresh(); });
+document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
+{ const lb = loadBase; loadBase = async () => { await lb(); if (S.me) S.crewsReady = true; }; }

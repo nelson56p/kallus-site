@@ -1265,3 +1265,29 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .pv-txt{display:flex;flex-direction:column;flex:1;min-width:0;line-height:1.25}
 .pv-txt .xs{color:var(--muted, #6b6457)}
 .pv-exit{flex:none}
+
+/* v81: Crews directory (#/crews) */
+.cl{display:flex;flex-direction:column;gap:12px;min-width:0}
+.cl-head{display:flex;align-items:flex-start;gap:12px;padding:2px 2px 0}
+.cl-title{margin:0;font-size:24px;line-height:1.15;letter-spacing:-.3px}
+.cl-sub{margin:4px 0 0}
+.cl-start{flex:none;margin-top:2px;white-space:nowrap}
+.cl-start svg{width:14px;height:14px}
+.cl-tabs{align-self:flex-start;min-width:240px;max-width:100%}
+.cl-count{margin:0 2px}
+.cl-g{display:flex;flex-direction:column;gap:6px}
+.cl-gh{margin:4px 2px 0}
+.cl-list{padding:2px 14px}
+.cl-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);min-width:0}
+.cl-row:last-child{border-bottom:0}
+.cl-row .cicon{flex:none}
+.cl-l{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;color:inherit;text-decoration:none}
+.cl-n{display:block;font-weight:700;font-size:15px;color:var(--ink)}
+.cl-m{display:block}
+.cl-d{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--body);margin-top:3px;line-height:1.35}
+.cl-row .follow{flex:none}
+.cl-empty{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:26px 16px}
+.cl-empty b{color:var(--ink);overflow-wrap:anywhere}
+.cl-empty .btn{margin-top:8px}
+.cl-sk{display:flex;flex-direction:column;gap:10px}
+@media (max-width:360px){.cl-head{flex-wrap:wrap}.cl-title{font-size:22px}}
