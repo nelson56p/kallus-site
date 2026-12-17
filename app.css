@@ -1355,3 +1355,54 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .ts-ck{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;border:1.5px solid var(--gold);color:var(--gold-t);background:var(--card)}
 .ts-step.done .ts-ck{background:var(--ok);border-color:var(--ok);color:#fff}
 .ts-ok{color:var(--ok);font-weight:700}
+
+/* v83: Trade School suite, Drop 2 — school cohort badges, cohort roster, instructor endorsements */
+.tsc-badge{display:inline-flex;align-items:center;gap:9px;margin-top:9px;padding:7px 11px 7px 9px;border-radius:12px;max-width:100%;
+  background:linear-gradient(135deg,#1d1812,#2a2117);border:1px solid #c9a463;color:#f4f1ea;box-shadow:0 1px 0 rgba(201,164,99,.25) inset}
+.tsc-badge .tsc-ic{flex:none;width:22px;height:22px;fill:#d4b06a}
+.tsc-t{display:flex;flex-direction:column;min-width:0;line-height:1.2}
+.tsc-k{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#d4b06a}
+.tsc-s{font-size:13.5px;font-weight:700;color:#f7f3ea;overflow-wrap:anywhere}
+.tsc-m{font-weight:500;color:#d9ccae}
+.tsc-seal{flex:none;display:inline-flex;margin-left:2px}
+.tsc-v{width:18px;height:18px}
+.tsc-v circle{fill:#2f9e5b}
+.tsc-badge.sm{display:flex;margin-top:5px;padding:4px 8px 4px 6px;gap:6px;border-radius:9px;width:fit-content}
+.tsc-badge.sm .tsc-ic{width:15px;height:15px}
+.tsc-badge.sm .tsc-k{font-size:9px}
+.tsc-badge.sm .tsc-s{font-size:12px}
+.tsc-badge.sm .tsc-v{width:14px;height:14px}
+.cl-l .tsc-badge.sm{white-space:normal}
+.tsc-manage .tsc-ic,.tsc-pc-f .tsc-ic{width:14px;height:14px;fill:currentColor;vertical-align:-2px;color:var(--gold-t)}
+.tsc-instr{margin-top:6px;color:var(--ink)}
+.rs-sts.four{grid-template-columns:repeat(3,minmax(0,1fr))}
+.tsc-tip{margin:10px 0 0;padding:8px 10px;border-radius:10px;background:var(--card2);border:1px dashed var(--gold);color:var(--ink)}
+.tsc-tip .i{width:13px;height:13px;vertical-align:-2px;color:var(--gold-t)}
+.tsc-ends{display:flex;flex-direction:column;gap:6px}
+.tsc-end{display:flex;align-items:flex-start;gap:9px;padding:8px 10px;border-radius:10px;background:linear-gradient(135deg,#1d1812,#2a2117);border:1px solid #c9a463;color:#f4f1ea}
+.tsc-end-ic{flex:none;color:#d4b06a;line-height:1}
+.tsc-end-ic .i,.tsc-pc-seal .i{width:18px;height:18px}
+.tsc-end-k{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#d4b06a}
+.tsc-end-s{font-size:14px;font-weight:700;color:#f7f3ea;overflow-wrap:anywhere}
+.tsc-end-l{font-weight:500;color:#d9ccae}
+.tsc-end-n{margin-top:2px;color:#e6dcc4;font-style:italic}
+.tsc-end .tsc-rev{color:#f4f1ea;border-color:#6d5c3c;flex:none}
+.tsc-endorse{border-color:var(--gold);color:var(--gold-t);font-weight:700}
+.tsc-endorse .i{width:14px;height:14px}
+.tsc-form .field label{font-weight:600}
+.tsc-form textarea.input{resize:vertical;min-height:72px}
+.tsc-err{margin:0;color:var(--bad,#b23a48);font-weight:600}
+.tsc-pass{margin-bottom:12px;border-color:#c9a463}
+.tsc-pass-h{margin:0;font-size:17px;font-family:var(--serif);color:var(--ink);display:flex;align-items:center;gap:6px}
+.tsc-pass-h .i{width:17px;height:17px;color:var(--gold-t)}
+.tsc-plist{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:10px}
+@media (min-width:900px){.tsc-plist{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tsc-pcard{padding:11px 12px;border-radius:12px;background:linear-gradient(135deg,#1d1812,#2a2117);border:1px solid #c9a463;color:#f4f1ea;min-width:0}
+.tsc-pc-top{display:flex;align-items:flex-start;gap:10px}
+.tsc-pc-seal{flex:none;color:#d4b06a;line-height:1;margin-top:2px}
+.tsc-pc-s{font-size:16px;font-weight:700;color:#f7f3ea;overflow-wrap:anywhere;font-family:var(--serif)}
+.tsc-pc-n{margin:8px 0 0;color:#e6dcc4;font-style:italic}
+.tsc-pc-f{display:flex;align-items:center;gap:6px;margin-top:8px;color:#d4b06a;font-weight:600}
+.tsc-pc-by{margin-top:3px;color:#cdbf9f}
+.tsc-pc-by a{color:#d4b06a}
+.tsc-pcard .tsc-rev{color:#f4f1ea;border-color:#6d5c3c;flex:none}

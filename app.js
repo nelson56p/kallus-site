@@ -1307,7 +1307,7 @@ const mUrl = (k, path) => msigGet(k, path) || MBASE + '/api/m/' + k + '/' + path
 const pubUrl = (path) => (path ? (/^(https?:|data:|blob:|\/)/.test(path) ? path : mUrl('p', path)) : null);
 const pubClip = (path) => (path ? { url: mUrl('c', path), path } : null);
 const pubPhoto = (path) => ({ type: 'upload', src: mUrl('p', path), alt: 'Work photo' });
-const CREW_COLS = 'id, name, emoji, kind, trade, description, created_at, slug, icon, color, sort_order, is_system, region, member_count, crew_only';
+const CREW_COLS = 'id, name, emoji, kind, trade, description, created_at, slug, icon, color, sort_order, is_system, region, member_count, crew_only, crew_type, is_school_cohort, school_name, program, cohort_term, instructor_name, school_verified, public_roster';
 const WORK_COLS = 'id, worker_id, description, trade, town, region, work_date, tags, photo_paths, crew_id, post_id, vouched_by, vouched_name, vouch_note, vouched_at, created_at, media_type, video_path, video_duration, company_id, company_name, company_status, company_confirmed_at, crew:crews(id, name, icon, color), company:employers(id, name, created_by)';
 const Row = {
   lite: (r) => r && ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, title: r.title, trade: r.trade, city: r.city, color: r.color, avatarUrl: pubUrl(r.avatar_url), employerId: r.employer_id ?? null, workStatus: r.work_status || null, businessName: r.business_name || null, hiring: !!r.hiring, badge: { verified: !!r.verified, identity: !!r.identity_verified } }),
@@ -6163,6 +6163,7 @@ function viewCrewsList() {
 function crewsDirRefresh() {
   const b = document.getElementById('cl-body'); if (!b || !crewsDirBare()) return;
   b.innerHTML = crewsDirBody();
+  try { window.__ts83?.decorateDir?.(); } catch {}   // v83: keep school cohort badges after filtering
   const x = document.getElementById('cl-x'); if (x) x.hidden = !S.crewsQ;
 }
 document.addEventListener('input', (e) => { if (e.target?.id !== 'cl-q') return; S.crewsQ = e.target.value; crewsDirRefresh(); });
@@ -6308,7 +6309,8 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
     g.fillStyle = CREAM; g.font = '700 ' + wr.f + 'px ' + SERIF; let y = 23.2 * u; const lh = wr.f * 1.08;
     wr.lines.slice(0, 2).forEach((l, i) => { if (wr.clip) fit(g, l, '700', SERIF, wr.f, 84 * u, w / 2, y + i * lh); else g.fillText(l, w / 2, y + i * lh); });
     const afterName = 23.2 * u + (Math.min(wr.lines.length, 2) - 1) * lh;
-    const sub = [plainKind(c), c.region || ''].filter(Boolean).join('  ·  ');
+    const schoolSub = (c.is_school_cohort || c.crew_type === 'school_cohort') ? [c.school_name, c.program, c.cohort_term].map((x) => String(x || '').trim()).filter(Boolean).join('  ·  ') : '';   // v83: school cohorts print school · program · term
+    const sub = schoolSub || [plainKind(c), c.region || ''].filter(Boolean).join('  ·  ');
     g.fillStyle = GOLD; fit(g, sub, '600', SANS, 3.5 * u, 84 * u, w / 2, afterName + 4.6 * u);
     // callout
     const co = String(callout == null ? DEF_CALLOUT : callout).trim();
@@ -6515,4 +6517,344 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   // after each render: join hint on the crew page
   { const rd = render; render = function () { const r = rd.apply(this, arguments); try { crewJoinHint(); } catch (e) { console.warn(e); } return r; }; }
   window.__ts82 = { drawPoster, tsJoinUrl, tsRosterUrl, joinGet };
+}
+
+// v83: Trade School suite, Drop 2 (migration 049: school cohort crews + instructor endorsements).
+// 1) Verified trade school cohorts: school badge (school, program, term / grad year, verified check) on the crew header, the Crews
+//    directory, the QR poster subtitle (patched in drawPoster) and the employer roster.
+// 2) Full public cohort rosters: get_cohort_roster() returns every cohort member for school cohorts with the public roster on, so
+//    employers outside the crew see the whole class. Regular crews keep migration 044 privacy (the RPC returns no members to outsiders).
+// 3) Instructor endorsements: the cohort owner, its designated instructor or a Kallus admin endorses a student (skill / competency /
+//    module, note, optional hours and level) and can revoke. Shown on the student's Passport and on the cohort roster.
+// 4) Cohort settings sheet for the crew owner / Kallus admin: school cohort toggle, school, program, term, instructor label, public roster.
+{
+  const A = () => KallusAPI.adapter;
+  const sb = () => A()?.sb || null;
+  const isSchool = (c) => !!(c && (c.is_school_cohort || c.crew_type === 'school_cohort'));
+  const fld = (c, k) => String((c && c[k]) || '').trim();
+  const uid = () => { try { return crypto.randomUUID(); } catch { return 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); } };
+  const rosterRoute = () => S.route === 'crews' && !!S.params[0] && S.params[0] !== 'new' && (S.params[1] === 'roster' || (() => { try { return new URLSearchParams(location.search).get('view') === 'roster'; } catch { return false; } })());
+  const TS = { roster: {}, stats: {}, pend: {}, q: {}, busy: false, pass: {}, passBusy: {}, draft: null };
+  const isMock = () => !sb();
+
+  // ---- data access (live: Supabase RPCs from migration 049; demo: the local demo db) ----
+  const mockCrew = (key) => A().db.crews.find((x) => x.id === key || x.slug === key) || null;
+  const mockEnds = () => (A().db.instructorEndorsements ||= []);
+  const mockCanEndorse = (c, me) => !!me && isSchool(c) && (c.created_by ? c.created_by === me || c.instructor_id === me : A().db.crewMembers.some((m) => m.crewId === c.id && m.userId === me));
+  const liteOf = (p) => { if (!p) return null; if (p.display_name !== undefined) return { ...Row.lite(p), region: p.region || '' }; return p; };
+  const endOut = (e, c) => ({ id: e.id, label: e.label || 'Instructor endorsed', skill: e.skill || '', note: e.note || '', hours: e.hours ?? null, level: e.level || '', created_at: e.created_at,
+    instructor_name: e.instructor_name || fld(c, 'instructor_name') || A()._lite?.(e.instructor_id)?.displayName || '' });
+
+  async function cohortRoster(key) {
+    if (isMock()) return A()._io(() => {
+      const c = mockCrew(key); if (!c) return null; const me = meId();
+      const ms = A().db.crewMembers.filter((m) => m.crewId === c.id);
+      const member = !!me && (c.created_by === me || ms.some((m) => m.userId === me));
+      const full = member || (isSchool(c) && c.public_roster !== false);
+      const members = full ? ms.map((m) => ({ profile: A()._lite(m.userId), joined_at: m.joined_at || null, is_owner: m.userId === c.created_by, is_instructor: !!c.instructor_id && m.userId === c.instructor_id,
+        endorsements: mockEnds().filter((e) => e.crew_id === c.id && e.student_id === m.userId && !e.revoked_at).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).map((e) => endOut(e, c)) })).filter((m) => m.profile) : [];
+      members.sort((a, b) => (b.is_owner - a.is_owner) || String(a.profile.displayName).localeCompare(String(b.profile.displayName)));
+      return { crew: { id: c.id, slug: c.slug, name: c.name, crew_type: c.crew_type || c.kind, is_school_cohort: isSchool(c), school_name: c.school_name || null, program: c.program || null, cohort_term: c.cohort_term || null,
+        instructor_name: c.instructor_name || null, school_verified: !!c.school_verified, public_roster: c.public_roster !== false }, full, is_member: member, can_endorse: mockCanEndorse(c, me), members };
+    });
+    const { data, error } = await sb().rpc('get_cohort_roster', { p_key: String(key) }); if (error) throw error; return data;
+  }
+  async function passportEnds(student) {
+    if (isMock()) return A()._io(() => mockEnds().filter((e) => e.student_id === student && !e.revoked_at).map((e) => { const c = A().db.crews.find((x) => x.id === e.crew_id) || {}; const me = meId();
+      return { ...endOut(e, c), crew_id: c.id, crew_slug: c.slug, crew_name: c.name, school_name: c.school_name || null, program: c.program || null, cohort_term: c.cohort_term || null, school_verified: !!c.school_verified,
+        instructor: A()._lite(e.instructor_id), can_revoke: !!me && (e.instructor_id === me || mockCanEndorse(c, me)) }; }).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))));
+    const { data, error } = await sb().rpc('get_passport_endorsements', { p_student: student }); if (error) throw error; return data || [];
+  }
+  async function setSchool(c, f) {
+    if (isMock()) return A()._io(() => {
+      const x = A().db.crews.find((y) => y.id === c.id); if (!x) throw new Error('Crew not found'); const me = meId();
+      if (!(x.created_by ? x.created_by === me : A().db.crewMembers.some((m) => m.crewId === x.id && m.userId === me))) throw new Error('Only the person who started this crew can change this');
+      const on = !!f.on; if (on && !String(f.school || '').trim()) throw new Error('Add the school name');
+      const cl = (v, n) => String(v || '').trim().replace(/\s+/g, ' ').slice(0, n) || null;
+      Object.assign(x, { crew_type: on ? 'school_cohort' : (x.kind === 'passion' ? 'passion' : 'trade'), is_school_cohort: on, school_name: on ? cl(f.school, 120) : null, program: on ? cl(f.program, 80) : null,
+        cohort_term: on ? cl(f.term, 40) : null, instructor_name: on ? cl(f.instructor, 80) : null, instructor_id: on ? (f.instructorId || null) : null, public_roster: on ? f.publicRoster !== false : true, school_verified: on ? !!x.school_verified : false });
+      return { ...x };
+    });
+    const { data, error } = await sb().rpc('set_crew_school', { p_crew: c.id, p_school_cohort: !!f.on, p_school_name: f.school || null, p_program: f.program || null, p_cohort_term: f.term || null,
+      p_instructor_name: f.instructor || null, p_instructor: f.instructorId || null, p_public_roster: f.publicRoster !== false });
+    if (error) throw error; return data;
+  }
+  async function setVerified(c, v) {
+    if (isMock()) return A()._io(() => { const x = A().db.crews.find((y) => y.id === c.id); if (x) x.school_verified = !!v && isSchool(x); return !!v; });
+    const { data, error } = await sb().rpc('set_school_verified', { p_crew: c.id, p_verified: !!v }); if (error) throw error; return data;
+  }
+  async function endorse(c, student, f) {
+    if (isMock()) return A()._io(() => {
+      const x = A().db.crews.find((y) => y.id === c.id); const me = meId();
+      if (!mockCanEndorse(x, me)) throw new Error('Only the instructor or crew lead of a school cohort can endorse students');
+      if (student === me) throw new Error('You can’t endorse yourself');
+      const skill = String(f.skill || '').trim().replace(/\s+/g, ' ').slice(0, 80); if (!skill) throw new Error('Add the skill, competency or module');
+      if (!A().db.crewMembers.some((m) => m.crewId === x.id && m.userId === student)) throw new Error('That person isn’t in this cohort');
+      const hours = f.hours === '' || f.hours == null ? null : Number(f.hours); if (hours != null && !(hours >= 0 && hours <= 20000)) throw new Error('Hours must be between 0 and 20,000');
+      const L = mockEnds(); const ex = L.find((e) => !e.revoked_at && e.student_id === student && e.instructor_id === me && e.crew_id === x.id && String(e.skill).toLowerCase() === skill.toLowerCase());
+      const vals = { skill, note: String(f.note || '').trim().slice(0, 280) || null, hours, level: String(f.level || '').trim().slice(0, 40) || null };
+      if (ex) { Object.assign(ex, vals); return ex; }
+      const e = { id: uid(), student_id: student, instructor_id: me, crew_id: x.id, label: 'Instructor endorsed', ...vals, created_at: new Date().toISOString(), revoked_at: null }; L.push(e); return e;
+    });
+    const hours = f.hours === '' || f.hours == null ? null : Number(f.hours);
+    const { data, error } = await sb().rpc('endorse_student', { p_crew: c.id, p_student: student, p_skill: f.skill, p_note: f.note || null, p_hours: hours, p_level: f.level || null });
+    if (error) throw error; return data;
+  }
+  async function revokeEnd(id) {
+    if (isMock()) return A()._io(() => { const e = mockEnds().find((x) => x.id === id && !x.revoked_at); if (!e) return false; const c = A().db.crews.find((y) => y.id === e.crew_id) || {}; const me = meId();
+      if (!(e.instructor_id === me || mockCanEndorse(c, me))) throw new Error('Only the instructor or the crew lead can remove this endorsement'); e.revoked_at = new Date().toISOString(); return true; });
+    const { data, error } = await sb().rpc('revoke_endorsement', { p_id: id }); if (error) throw error; return data;
+  }
+
+  // ---- school badge ----
+  const grad = '<svg class="tsc-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 1.5 8.2 12 13.4l8.5-4.2v5.6h2V8.2L12 3Z"/><path d="M5.5 11.3v4.3c0 1.8 2.9 3.4 6.5 3.4s6.5-1.6 6.5-3.4v-4.3L12 14.8l-6.5-3.5Z"/></svg>';
+  const vcheck = '<svg class="tsc-v" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="m6.8 12.4 3.3 3.3 7-7.2" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function schoolBadge(c, size) {
+    if (!isSchool(c)) return '';
+    const school = fld(c, 'school_name') || 'Trade school';
+    const meta = [fld(c, 'program'), fld(c, 'cohort_term')].filter(Boolean).join(' · ');
+    const ver = !!c.school_verified;
+    return '<div class="tsc-badge' + (size === 'sm' ? ' sm' : '') + (ver ? ' ver' : '') + '" data-tsc-crew="' + esc(c.id || '') + '">' + grad
+      + '<span class="tsc-t"><span class="tsc-k">Trade school cohort' + (ver ? ' · Verified' : '') + '</span><span class="tsc-s">' + esc(school) + (meta ? '<span class="tsc-m"> · ' + esc(meta) + '</span>' : '') + '</span></span>'
+      + (ver ? '<span class="tsc-seal" title="Verified by Kallus" aria-label="Verified school cohort">' + vcheck + '</span>' : '') + '</div>';
+  }
+  const canManage = (c) => !!c && !!meId() && ((c.created_by && c.created_by === meId()) || !!S.isAdmin || (isMock() && !c.created_by && !!c.isMember));   // demo crews have no owner: any member may try the cohort tools
+
+  // crew header: badge under the crew meta line + "Cohort settings" for the owner / Kallus admin
+  function decorateCrew() {
+    const c = S.crewPage; if (!c || S.route !== 'crews' || rosterRoute() || S.params[1] === 'edit') return;
+    const hero = document.querySelector('#view .crew-hero'); if (!hero || hero.classList.contains('rs-hero')) return;
+    hero.querySelectorAll('.tsc-badge, .tsc-manage').forEach((n) => n.remove());
+    const h2 = hero.querySelector('h2');
+    if (isSchool(c) && h2) { const meta = h2.nextElementSibling; (meta || h2).insertAdjacentHTML('afterend', schoolBadge(c)); }
+    if (canManage(c) && (!c.is_system || (isMock() && !c.created_by))) {
+      const row = hero.querySelector('.row.wrap');
+      if (row) row.insertAdjacentHTML('beforeend', '<button class="btn small ghost tsc-manage" type="button" data-action="tsc-settings">' + grad + ' ' + (isSchool(c) ? 'Cohort settings' : 'Make it a school cohort') + '</button>');
+    }
+  }
+  // Crews directory rows
+  function decorateDir() {
+    if (S.route !== 'crews' || S.params[0]) return;
+    document.querySelectorAll('#cl .cl-row').forEach((row) => {
+      const a = row.querySelector('a.cl-l'); if (!a) return; const href = a.getAttribute('href') || ''; const key = decodeURIComponent(href.replace(/^#\/crews\//, ''));
+      const c = (S.crews || []).find((x) => x.slug === key || x.id === key); const old = row.querySelector('.tsc-badge');
+      if (!c || !isSchool(c)) { old?.remove(); return; }
+      if (old) return; a.insertAdjacentHTML('beforeend', schoolBadge(c, 'sm'));
+    });
+  }
+
+  // ---- cohort roster ----
+  const rKey = (c) => c.id;
+  async function loadRoster(c, force) {
+    const k = rKey(c); if (!force && (TS.roster[k] || TS.pend[k])) return TS.pend[k];
+    TS.pend[k] = cohortRoster(c.slug || c.id).then((d) => { TS.roster[k] = d || { full: false, members: [] }; return d; }).catch((e) => { console.warn('cohort roster', e?.message || e); TS.roster[k] = TS.roster[k] || { full: false, members: [], failed: true }; })
+      .finally(() => { delete TS.pend[k]; });
+    const d = await TS.pend[k];
+    if (d?.full) loadStats(c, d).catch(() => {});
+    return d;
+  }
+  async function loadStats(c, d) {
+    await Promise.all((d.members || []).slice(0, 80).map(async (m) => {
+      const id = m.profile?.id; if (!id || TS.stats[id]?.done) return;
+      const [posts, tools] = await Promise.all([KallusAPI.listUserPosts(id, meId()).catch(() => null), A()?.tlList ? A().tlList(id, meId()).catch(() => null) : Promise.resolve(null)]);
+      const list = (posts || []).filter((p) => !p.hidden);
+      TS.stats[id] = { done: true, posts: posts ? list.length : null, tools: tools ? (tools.items || []).filter((t) => t.visible !== false || tools.own).length : null,
+        thumbs: list.filter((p) => p.photos?.[0]).slice(0, 4).map((p) => ({ id: p.id, photo: p.photos[0] })), hay: list.map((p) => [p.body, (p.tags || []).join(' ')].join(' ')).join(' ') + ' ' + (tools?.items || []).map((t) => [t.brand, t.model, t.type].join(' ')).join(' ') };
+    }));
+    if (rosterRoute() && S.crewPage?.id === c.id) refreshRoster();
+  }
+  const fmtHours = (h) => { const n = Number(h); return Number.isFinite(n) ? (Math.round(n * 10) / 10).toLocaleString('en-US') + ' hr' + (n === 1 ? '' : 's') : ''; };
+  function endChip(e, canRevoke) {
+    const bits = [e.level, e.hours != null ? fmtHours(e.hours) : ''].filter(Boolean).join(' · ');
+    return '<div class="tsc-end" data-tsc-end="' + esc(e.id) + '"><span class="tsc-end-ic">' + icon('i-seal') + '</span><div class="grow" style="min-width:0"><div class="tsc-end-k">Instructor endorsement</div>'
+      + '<div class="tsc-end-s">' + esc(e.skill || e.label || 'Instructor endorsed') + (bits ? ' <span class="tsc-end-l">· ' + esc(bits) + '</span>' : '') + '</div>'
+      + (e.note ? '<div class="xs tsc-end-n">“' + esc(e.note) + '”</div>' : '') + '</div>'
+      + (canRevoke ? '<button class="btn small ghost tsc-rev" type="button" data-action="tsc-revoke" data-id="' + esc(e.id) + '" aria-label="Revoke endorsement: ' + esc(e.skill || '') + '">Revoke</button>' : '') + '</div>';
+  }
+  const thumbHtml = (t) => '<a class="rs-th" href="#/post/' + esc(t.id) + '" aria-label="Open work post">' + photoHtml(t.photo, false) + '</a>';
+  function cohortCard(m, c, d) {
+    const p = liteOf(m.profile) || {}, s = TS.stats[p.id] || {};
+    const role = [p.title || TRADES[p.trade] || '', [p.city, p.region].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || (isSchool(c) ? 'Student' : 'Member');
+    const counts = [s.posts == null ? '' : s.posts + ' Proof post' + (s.posts === 1 ? '' : 's'), s.tools ? s.tools + ' tool' + (s.tools === 1 ? '' : 's') : ''].filter(Boolean).join(' · ');
+    const ends = m.endorsements || [];
+    const canE = !!d.can_endorse && p.id !== meId();
+    return '<article class="card rs-card tsc-card" data-rs-id="' + esc(p.id) + '"><div class="row rs-top" style="gap:12px;align-items:flex-start">' + av(p, 'md')
+      + '<div class="grow" style="min-width:0"><a class="rs-name" href="#/u/' + esc(p.id) + '"><b>' + esc(p.displayName || 'Member') + '</b>' + seal(p.badge?.verified) + '</a>'
+      + (m.is_owner ? ' <span class="pill rs-owner">' + (isSchool(c) ? 'Cohort lead' : 'Crew lead') + '</span>' : '') + (m.is_instructor && !m.is_owner ? ' <span class="pill rs-owner">Instructor</span>' : '')
+      + '<div class="xs muted rs-role ell">' + esc(role) + '</div>' + (counts ? '<div class="xs rs-counts">' + esc(counts) + '</div>' : '<div class="xs muted rs-counts">Building their Passport</div>') + '</div></div>'
+      + (ends.length ? '<div class="tsc-ends">' + ends.map((e) => endChip(e, !!d.can_endorse)).join('') + '</div>' : '')
+      + (s.thumbs?.length ? '<div class="rs-ths">' + s.thumbs.map(thumbHtml).join('') + '</div>' : '')
+      + '<div class="row rs-act" style="gap:8px"><a class="btn small gold grow" href="#/u/' + esc(p.id) + '">' + icon('i-passport') + ' View Passport</a>' + (p.id !== meId() ? messageBtn(p) : '')
+      + (canE ? '<button class="btn small tsc-endorse" type="button" data-action="tsc-endorse" data-id="' + esc(p.id) + '">' + icon('i-seal') + ' Endorse</button>' : '') + '</div></article>';
+  }
+  const hay = (m) => { const p = liteOf(m.profile) || {}; return [p.displayName, p.handle, p.title, TRADES[p.trade], p.trade, p.city, p.region, TS.stats[p.id]?.hay, (m.endorsements || []).map((e) => [e.skill, e.note, e.level].join(' ')).join(' ')].map((x) => String(x || '').toLowerCase()).join(' '); };
+  function cohortList(c, d) {
+    const people = d.members || [], q = String(TS.q[c.id] || '').trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
+    const shown = words.length ? people.filter((m) => { const h = hay(m); return words.every((w) => h.includes(w)); }) : people;
+    const school = isSchool(c);
+    if (!people.length) return '<div class="empty rs-empty"><b>No ' + (school ? 'students' : 'members') + ' yet</b><span class="xs muted">Share the crew’s join link or QR poster to bring people in.</span></div>';
+    if (!shown.length) return '<div class="empty rs-empty"><b>No one matches “' + esc(TS.q[c.id]) + '”</b><span class="xs muted">Try a name, trade, town, skill or tool.</span></div>';
+    return '<p class="xs muted rs-count" id="rs-count" role="status">' + (q ? shown.length + ' of ' + people.length : shown.length) + (school ? (people.length === 1 ? ' student' : ' students') : (people.length === 1 ? ' person' : ' people')) + '</p><div class="rs-grid">' + shown.map((m) => cohortCard(m, c, d)).join('') + '</div>';
+  }
+  function refreshRoster() { const b = document.getElementById('tsc-rs-body'); const c = S.crewPage; if (b && c && TS.roster[c.id]) b.innerHTML = cohortList(c, TS.roster[c.id]); }
+  const useCohortView = (c) => { const d = c && TS.roster[c.id]; return !!d && !!d.full && (isSchool(c) || !!d.can_endorse); };
+  function viewCohortRoster(c) {
+    const d = TS.roster[c.id], people = d.members || [], school = isSchool(c);
+    const stat = (n, l) => '<div class="rs-st"><b>' + n + '</b><span class="xs muted">' + l + '</span></div>';
+    const endorsed = people.filter((m) => (m.endorsements || []).length).length;
+    const url = CONFIG.publicBase + '/#/crews/' + encodeURIComponent(c.slug || c.id) + '/roster';
+    const q = TS.q[c.id] || '';
+    return '<div class="rs tsc-rs" id="rs" data-tsc-cohort="' + (school ? '1' : '0') + '">'
+      + '<a class="uc-back rs-back" href="' + crewHref(c) + '">' + icon('i-back') + '<span>' + esc(c.name) + '</span></a>'
+      + '<section class="card crew-hero rs-hero" style="--cc:' + crewColor(c) + '"><div class="xs rs-k">For employers · ' + (school ? 'Cohort roster' : 'Crew roster') + '</div>'
+      + '<div class="row" style="gap:14px;align-items:flex-start;margin-top:8px">' + crewIcon(c, 'lg') + '<div class="grow" style="min-width:0"><h2 class="rs-h">' + esc(c.name) + '</h2>'
+      + '<div class="xs muted" style="margin-top:2px">' + crewKind(c) + (c.region ? ' · ' + esc(c.region) : '') + '</div>'
+      + (school ? schoolBadge(c) : '')
+      + (school && fld(c, 'instructor_name') ? '<div class="xs tsc-instr">Instructor: <b>' + esc(c.instructor_name) + '</b></div>' : '')
+      + (c.description ? '<p class="sm crew-tagline" style="margin:8px 0 0">' + esc(c.description) + '</p>' : '') + '</div></div>'
+      + '<div class="rs-sts' + (school ? ' four' : '') + '">' + stat(people.length, school ? (people.length === 1 ? 'student' : 'students') : (people.length === 1 ? 'member' : 'members')) + stat(people.filter((m) => liteOf(m.profile)?.badge?.verified).length, 'verified')
+      + (school ? stat(endorsed, 'endorsed') : stat((S.crewPosts || []).length, (S.crewPosts || []).length === 1 ? 'crew post' : 'crew posts')) + '</div>'
+      + '<div class="row wrap" style="gap:8px;margin-top:12px"><button class="btn small gold" type="button" data-action="copy" data-text="' + esc(url) + '">' + icon('i-link') + ' Copy link</button>'
+      + (navigator.share ? '<button class="btn small" type="button" data-action="share-crew" data-url="' + esc(url) + '" data-title="' + esc(c.name + ' roster') + '">Share…</button>' : '')
+      + (canManage(c) ? '<button class="btn small ghost tsc-manage" type="button" data-action="tsc-settings">' + grad + ' Cohort settings</button>' : '')
+      + '<a class="btn small ghost" href="' + crewHref(c) + '">Crew page</a></div>'
+      + '<p class="xs muted" style="margin:10px 0 0">' + (school ? 'Full cohort roster' + (d.is_member ? '' : ' shared by the school') + '. Every card opens that student’s Passport: proof of work, tools, verified credentials and instructor endorsements.' : 'Every card opens that person’s Passport: their proof of work, tools and verified credentials.') + '</p>'
+      + (d.can_endorse ? '<p class="xs tsc-tip">' + icon('i-seal') + ' You’re an instructor for this cohort. Tap <b>Endorse</b> on a student to add a verified skill to their Passport.</p>' : '') + '</section>'
+      + (people.length > 1 ? '<div class="sbar rs-sbar"><span class="sbar-ic">' + icon('i-search') + '</span><label for="tsc-rs-q" class="sr-only">Find a ' + (school ? 'student' : 'member') + '</label><input id="tsc-rs-q" type="search" class="input" value="' + esc(q) + '" placeholder="Name, trade, town, skill or tool" autocomplete="off" maxlength="60"></div>' : '')
+      + '<div id="tsc-rs-body">' + cohortList(c, d) + '</div></div>';
+  }
+  document.addEventListener('input', (e) => { if (e.target?.id !== 'tsc-rs-q' || !S.crewPage) return; TS.q[S.crewPage.id] = e.target.value; refreshRoster(); });
+
+  // ---- sheets ----
+  function settingsSheet() {
+    const c = S.crewPage; if (!c) return sheetHead('Cohort settings');
+    const f = TS.draft && TS.draft.id === c.id ? TS.draft : (TS.draft = { id: c.id, on: isSchool(c), school: fld(c, 'school_name'), program: fld(c, 'program'), term: fld(c, 'cohort_term'), instructor: fld(c, 'instructor_name'), instructorId: c.instructor_id || '', publicRoster: c.public_roster !== false });
+    const mem = (c.members || []).filter((m) => m && m.id);
+    return sheetHead('School cohort settings') + '<form class="stack tsc-form" data-form="tsc-save" id="tsc-form">'
+      + '<label class="card pp-toggle tsc-toggle" for="tsc-on"><span class="grow"><b class="sm">This crew is a trade school cohort</b><span class="xs muted" style="display:block">Shows the school badge and, if you allow it, the full cohort roster to employers.</span></span><span class="switch"><input type="checkbox" id="tsc-on" name="on"' + (f.on ? ' checked' : '') + '><span class="tr"></span></span></label>'
+      + '<div class="stack tsc-fields" id="tsc-fields"' + (f.on ? '' : ' hidden') + '>'
+      + '<div class="field"><label for="tsc-school">School name</label><input id="tsc-school" name="school" class="input" maxlength="120" value="' + esc(f.school) + '" placeholder="Gallatin College" autocomplete="organization"></div>'
+      + '<div class="field"><label for="tsc-program">Program / trade</label><input id="tsc-program" name="program" class="input" maxlength="80" value="' + esc(f.program) + '" placeholder="Welding Technology"></div>'
+      + '<div class="field"><label for="tsc-term">Cohort term / grad year</label><input id="tsc-term" name="term" class="input" maxlength="40" value="' + esc(f.term) + '" placeholder="Class of 2027"></div>'
+      + '<div class="field"><label for="tsc-instr">Instructor name (shown publicly)</label><input id="tsc-instr" name="instructor" class="input" maxlength="80" value="' + esc(f.instructor) + '" placeholder="Instructor J. Ramirez"></div>'
+      + (mem.length && isMock() === false ? '<div class="field"><label for="tsc-instr-id">Instructor account (can endorse students)</label><select id="tsc-instr-id" name="instructorId" class="input"><option value="">Me (crew lead)</option>' + mem.filter((m) => m.id !== c.created_by).map((m) => '<option value="' + esc(m.id) + '"' + (f.instructorId === m.id ? ' selected' : '') + '>' + esc(m.displayName || 'Member') + '</option>').join('') + '</select></div>' : '')
+      + '<label class="card pp-toggle" for="tsc-pub"><span class="grow"><b class="sm">Public cohort roster</b><span class="xs muted" style="display:block">Employers with the roster link see every student in the cohort, not just those who posted.</span></span><span class="switch"><input type="checkbox" id="tsc-pub" name="publicRoster"' + (f.publicRoster ? ' checked' : '') + '><span class="tr"></span></span></label>'
+      + (S.isAdmin ? '<label class="card pp-toggle tsc-adm" for="tsc-ver"><span class="grow"><b class="sm">Verified school (Kallus admin)</b><span class="xs muted" style="display:block">Adds the verified check to the school badge.</span></span><span class="switch"><input type="checkbox" id="tsc-ver" name="verified"' + (c.school_verified ? ' checked' : '') + '><span class="tr"></span></span></label>' : '')
+      + '</div>'
+      + '<p class="xs tsc-err" id="tsc-err" role="alert" hidden></p>'
+      + '<button class="btn gold block" type="submit">Save cohort settings</button><button class="btn ghost block" type="button" data-action="close-sheet">Cancel</button></form>';
+  }
+  function endorseSheet(sh) {
+    const c = S.crewPage; const m = c && (TS.roster[c.id]?.members || []).find((x) => x.profile?.id === sh.id); const p = m ? liteOf(m.profile) : ((c?.members || []).find((x) => x.id === sh.id) || { id: sh.id });
+    const f = TS.draft && TS.draft.sid === sh.id ? TS.draft : {};
+    return sheetHead('Endorse ' + esc(p.displayName || 'student')) + '<form class="stack tsc-form" data-form="tsc-endorse-save" data-id="' + esc(sh.id) + '">'
+      + '<div class="row" style="gap:10px">' + av(p, 'sm') + '<div class="grow" style="min-width:0"><b class="sm" style="color:var(--ink)">' + esc(p.displayName || 'Student') + '</b><div class="xs muted ell">' + esc(fld(c, 'school_name') || c?.name || '') + (fld(c, 'cohort_term') ? ' · ' + esc(c.cohort_term) : '') + '</div></div></div>'
+      + '<div class="field"><label for="tsc-skill">Skill, competency or module</label><input id="tsc-skill" name="skill" class="input" maxlength="80" required value="' + esc(f.skill || '') + '" placeholder="SMAW 3G plate weld"></div>'
+      + '<div class="field"><label for="tsc-note">Endorsement note <span class="muted">(optional)</span></label><textarea id="tsc-note" name="note" class="input" maxlength="280" rows="3" placeholder="Passed the bend test first time. Clean, consistent beads.">' + esc(f.note || '') + '</textarea></div>'
+      + '<div class="row" style="gap:10px;align-items:flex-start"><div class="field grow"><label for="tsc-hours">Hours <span class="muted">(optional)</span></label><input id="tsc-hours" name="hours" class="input" type="number" inputmode="decimal" min="0" max="20000" step="0.5" value="' + esc(f.hours ?? '') + '" placeholder="120"></div>'
+      + '<div class="field grow"><label for="tsc-level">Level / grade <span class="muted">(optional)</span></label><input id="tsc-level" name="level" class="input" maxlength="40" value="' + esc(f.level || '') + '" placeholder="Proficient"></div></div>'
+      + '<p class="xs muted" style="margin:0">' + icon('i-seal') + ' Shows as a verified Instructor Endorsement on ' + esc((p.displayName || 'the student').split(' ')[0]) + '’s Passport and on the cohort roster.</p>'
+      + '<p class="xs tsc-err" id="tsc-err" role="alert" hidden></p>'
+      + '<button class="btn gold block" type="submit">' + icon('i-seal') + ' Add endorsement</button><button class="btn ghost block" type="button" data-action="close-sheet">Cancel</button></form>';
+  }
+  const showErr = (msg) => { const e = document.getElementById('tsc-err'); if (e) { e.textContent = msg; e.hidden = false; } else toast(msg, true); };
+
+  // members sheet: Endorse buttons for instructors
+  function decorateMembers() {
+    const c = S.crewPage; if (!c || S.sheet?.key !== 'crew-members') return;
+    const d = TS.roster[c.id]; if (!d || !d.can_endorse) return;
+    document.querySelectorAll('#sheet .row').forEach((row) => {
+      if (row.querySelector('.tsc-endorse')) return;
+      const a = row.querySelector('a[href^="#/messages/to/"], [data-id]'); const id = a ? (a.dataset.id || decodeURIComponent(a.getAttribute('href').slice('#/messages/to/'.length))) : null; if (!id) return;
+      const m = (d.members || []).find((x) => x.profile?.id === id); if (!m || id === meId()) return;
+      const n = (m.endorsements || []).length;
+      row.insertAdjacentHTML('beforeend', '<button class="btn small tsc-endorse" type="button" data-action="tsc-endorse" data-id="' + esc(id) + '">' + (n ? 'Endorsed · ' + n : 'Endorse') + '</button>');
+    });
+  }
+
+  // ---- Passport endorsements ----
+  function passSection(student) {
+    const list = TS.pass[student]; if (!list || !list.length) return '';
+    const card = (e) => { const bits = [e.level, e.hours != null ? fmtHours(e.hours) : ''].filter(Boolean).join(' · ');
+      const school = [e.school_name || e.crew_name, e.program, e.cohort_term].filter(Boolean).join(' · ');
+      return '<article class="tsc-pcard" data-tsc-end="' + esc(e.id) + '"><div class="tsc-pc-top"><span class="tsc-pc-seal">' + icon('i-seal') + '</span><div class="grow" style="min-width:0"><div class="tsc-end-k">Instructor Endorsement' + (e.school_verified ? ' · Verified school' : '') + '</div>'
+        + '<div class="tsc-pc-s">' + esc(e.skill || e.label || 'Instructor endorsed') + '</div>' + (bits ? '<div class="xs tsc-end-l">' + esc(bits) + '</div>' : '') + '</div>'
+        + (e.can_revoke ? '<button class="btn small ghost tsc-rev" type="button" data-action="tsc-revoke" data-id="' + esc(e.id) + '">Revoke</button>' : '') + '</div>'
+        + (e.note ? '<p class="sm tsc-pc-n">“' + esc(e.note) + '”</p>' : '')
+        + '<div class="xs tsc-pc-f">' + grad + '<span>' + esc(school) + '</span></div>'
+        + '<div class="xs muted tsc-pc-by">' + esc(e.instructor_name ? 'Endorsed by ' + e.instructor_name : 'Endorsed by instructor') + (e.instructor?.display_name && e.instructor.display_name !== e.instructor_name ? ' (' + esc(e.instructor.display_name) + ')' : '') + ' · ' + esc(fmtDate(e.created_at)) + (e.crew_slug ? ' · <a href="#/crews/' + esc(e.crew_slug) + '/roster">Cohort roster</a>' : '') + '</div></article>'; };
+    return '<section class="card tsc-pass" id="tsc-pass" aria-labelledby="tsc-pass-h"><div class="row between" style="gap:8px"><h3 id="tsc-pass-h" class="tsc-pass-h">' + icon('i-seal') + ' Instructor Endorsements</h3><span class="xs muted">' + list.length + '</span></div>'
+      + '<div class="tsc-plist">' + list.map(card).join('') + '</div></section>';
+  }
+  function placePass(student) {
+    const html = passSection(student); const old = document.getElementById('tsc-pass');
+    if (!html) { old?.remove(); return; }
+    if (old) { if (old.dataset.sig !== html) { old.outerHTML = html; const n = document.getElementById('tsc-pass'); if (n) n.dataset.sig = html; } return; }
+    const v = document.getElementById('view'); if (!v) return;
+    const anchor = v.querySelector('.ppx-hero, .igp, section.card');
+    if (anchor) anchor.insertAdjacentHTML('afterend', html); else v.insertAdjacentHTML('beforeend', html);
+    const n = document.getElementById('tsc-pass'); if (n) n.dataset.sig = html;
+  }
+  const passStudent = () => (S.route === 'passport' && meId() ? meId() : S.route === 'u' && S.params[0] && S.params[1] !== 'connections' && S.user?.id ? S.user.id : null);
+  async function loadPass(student, force) {
+    if (!student || TS.passBusy[student]) return; if (!force && TS.pass[student]) { placePass(student); return; }
+    TS.passBusy[student] = true;
+    try { TS.pass[student] = await passportEnds(student); } catch (e) { console.warn('endorsements', e?.message || e); TS.pass[student] = TS.pass[student] || []; }
+    TS.passBusy[student] = false;
+    if (passStudent() === student) placePass(student);
+  }
+  async function reloadAll() {
+    const c = S.crewPage; if (c) { await loadRoster(c, true); }
+    Object.keys(TS.pass).forEach((k) => { TS.pass[k] = null; });
+    const s = passStudent(); if (s) await loadPass(s, true);
+  }
+
+  // ---- hooks ----
+  { const lr = loadRoute; loadRoute = async () => { await lr();
+    try {
+      if (S.route === 'crews' && S.crewPage) { const c = S.crewPage; if (TS.qCrew !== c.id) TS.qCrew = c.id; await loadRoster(c, true); }
+      const s = passStudent(); if (s) loadPass(s, true);
+    } catch (e) { console.warn('v83', e); } }; }
+  { const vc = VIEWS.crews; VIEWS.crews = () => { const c = S.crewPage; if (c && rosterRoute() && useCohortView(c)) return viewCohortRoster(c); return vc(); }; }
+  { const rs = renderSheet; renderSheet = (sh) => { if (sh?.key === 'tsc-settings') return settingsSheet(); if (sh?.key === 'tsc-endorse') return endorseSheet(sh); return rs(sh); }; }
+  { const rd = render; render = function () { const r = rd.apply(this, arguments); try { decorateCrew(); decorateDir(); decorateMembers(); const s = passStudent(); if (s) placePass(s); } catch (e) { console.warn('v83 render', e); } return r; }; }
+  // keep the settings draft while typing / toggling
+  document.addEventListener('input', (e) => { const t = e.target; if (!TS.draft || !t?.closest?.('#tsc-form')) return; const n = t.name; if (n && n in TS.draft) TS.draft[n] = t.type === 'checkbox' ? t.checked : t.value; if (n === 'on') { const f = document.getElementById('tsc-fields'); if (f) f.hidden = !t.checked; } });
+  document.addEventListener('change', (e) => { const t = e.target; if (t?.tagName === 'SELECT' && t.closest?.('#tsc-form') && TS.draft) TS.draft[t.name] = t.value; if (t?.type === 'checkbox' && t.closest?.('#tsc-form')) { TS.draft[t.name] = t.checked; if (t.name === 'on') { const f = document.getElementById('tsc-fields'); if (f) f.hidden = !t.checked; } } });
+
+  Object.assign(ACTIONS, {
+    'tsc-settings': () => { TS.draft = null; S.sheet = { key: 'tsc-settings' }; render(); },
+    'tsc-endorse': (d) => { TS.draft = null; S.sheet = { key: 'tsc-endorse', id: d.id }; render(); },
+    'tsc-revoke': async (d) => {
+      if (!confirm('Revoke this instructor endorsement? It will disappear from the student’s Passport and the cohort roster.')) return;
+      const ok = await run(() => revokeEnd(d.id), 'Endorsement revoked'); if (ok === undefined) return;
+      await reloadAll(); render();
+    },
+  });
+  document.addEventListener('submit', async (e) => {
+    const form = e.target; const kind = form?.dataset?.form; if (kind !== 'tsc-save' && kind !== 'tsc-endorse-save') return;
+    e.preventDefault(); e.stopPropagation();
+    const c = S.crewPage; if (!c) return; const btn = form.querySelector('[type="submit"]'); if (btn) btn.disabled = true;
+    try {
+      const fd = new FormData(form);
+      if (kind === 'tsc-save') {
+        const on = !!form.querySelector('#tsc-on')?.checked;
+        const f = { on, school: fd.get('school'), program: fd.get('program'), term: fd.get('term'), instructor: fd.get('instructor'), instructorId: fd.get('instructorId') || (TS.draft?.instructorId || null), publicRoster: !!form.querySelector('#tsc-pub')?.checked };
+        if (on && !String(f.school || '').trim()) { showErr('Add the school name'); return; }
+        await setSchool(c, f);
+        if (S.isAdmin && on && form.querySelector('#tsc-ver')) await setVerified(c, !!form.querySelector('#tsc-ver').checked);
+        S.sheet = null; TS.draft = null; toast(on ? 'School cohort saved' : 'School cohort turned off');
+      } else {
+        const f = { skill: fd.get('skill'), note: fd.get('note'), hours: fd.get('hours'), level: fd.get('level') };
+        if (!String(f.skill || '').trim()) { showErr('Add the skill, competency or module'); return; }
+        await endorse(c, form.dataset.id, f);
+        S.sheet = null; TS.draft = null; toast('Endorsement added to the student’s Passport');
+      }
+      await refresh({ base: true }).catch(() => {});
+      await reloadAll(); render();
+    } catch (err) { showErr(err?.message || 'Something went wrong'); }
+    finally { if (btn) btn.disabled = false; }
+  }, true);
+
+  window.__ts83 = { TS, cohortRoster, passportEnds, schoolBadge, isSchool, decorateDir };
 }
