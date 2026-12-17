@@ -121,10 +121,27 @@ function crewTextBlocked(t) {
 }
 /** Normalized crew fields from a form/draft. */
 const crewFields = (d) => {
-  const kind = d.kind === 'trade' ? 'trade' : 'passion';
+  const kind = d.kind === 'trade' || d.kind === 'school' ? 'trade' : 'passion';
   return { name: String(d.name || '').replace(/\s+/g, ' ').trim(), description: String(d.description || '').trim() || null, kind, trade: kind === 'trade' ? d.trade || null : null,
     region: String(d.region || '').trim() || null, icon: CREW_ICONS[d.icon] ? d.icon : 'hardhat', color: CREW_PALETTE.includes(String(d.color || '').toLowerCase()) ? String(d.color).toLowerCase() : '#c9a463' };
 };
+const schoolCohortFields = (d) => ({
+  school: String(d?.school_name || '').replace(/\s+/g, ' ').trim(),
+  program: String(d?.program || '').replace(/\s+/g, ' ').trim(),
+  term: String(d?.cohort_term || '').replace(/\s+/g, ' ').trim(),
+  instructor: String(d?.instructor_name || '').replace(/\s+/g, ' ').trim(),
+  publicRoster: d?.public_roster !== false,
+});
+function schoolCohortError(d) {
+  const s = schoolCohortFields(d);
+  if (!s.school) return 'Add the school name';
+  if (s.school.length > 120) return 'Keep the school name under 120 characters';
+  if (s.program.length > 80) return 'Keep the program under 80 characters';
+  if (s.term.length > 40) return 'Keep the grad term under 40 characters';
+  if (s.instructor.length > 80) return 'Keep the instructor name under 80 characters';
+  if (crewTextBlocked(`${s.school} ${s.program} ${s.term} ${s.instructor}`)) return 'That wording isn’t allowed on Kallus. Try something else.';
+  return null;
+}
 function crewInputError(d) {
   const f = crewFields(d);
   if (f.name.length < 2 || f.name.length > 40) return 'Crew names are 2 to 40 characters';
@@ -2458,40 +2475,78 @@ function viewPost() {
 }
 function crewPreviewCard(d) {
   const f = crewFields(d);
+  const isSch = d.kind === 'school';
+  const s = isSch ? schoolCohortFields(d) : null;
+  const sub = isSch
+    ? `${[s.school || 'School cohort', s.program, s.term].filter(Boolean).map(esc).join(' · ')} · 1 member`
+    : `${f.kind === 'trade' ? esc(TRADES[f.trade] || 'Trade crew') : 'Passion crew'}${f.region ? ` · ${esc(f.region)}` : ''} · 1 member`;
   return `<section class="card crew-hero crew-preview" style="--cc:${crewColor(f)}"><div class="xs muted lbl" style="margin-bottom:8px">Preview</div>
     <div class="row" style="gap:14px;align-items:flex-start">${crewIcon(f, 'lg')}
-      <div class="grow" style="min-width:0"><h2 style="margin:0;font-size:21px;word-wrap:break-word">${esc(f.name || 'Your crew name')}</h2>
-      <div class="xs muted" style="margin-top:2px">${f.kind === 'trade' ? esc(TRADES[f.trade] || 'Trade crew') : 'Passion crew'}${f.region ? ` · ${esc(f.region)}` : ''} · 1 member</div>
-      <p class="sm crew-tagline" style="margin:8px 0 0">${esc(f.description || 'A short line about what this crew is about.')}</p></div></div></section>`;
+      <div class="grow" style="min-width:0"><h2 style="margin:0;font-size:21px;word-wrap:break-word">${esc(f.name || (isSch ? 'Your class or cohort name' : 'Your crew name'))}</h2>
+      <div class="xs muted" style="margin-top:2px">${sub}</div>
+      <p class="sm crew-tagline" style="margin:8px 0 0">${esc(f.description || (isSch ? 'Residential & commercial wiring.' : 'A short line about what this crew is about.'))}</p></div></div></section>`;
 }
 function viewCrewForm(c) {
-  if (!S.crewDraft || S.crewDraft.id !== (c?.id || null)) S.crewDraft = c ? { id: c.id, name: c.name, description: c.description || '', kind: c.kind, trade: c.trade || S.me?.trade || 'electrical', region: c.region || '', icon: c.icon || 'hardhat', color: c.color || '#c9a463' }
-    : { id: null, name: '', description: '', kind: 'trade', trade: TRADES[S.me?.trade] ? S.me.trade : Object.keys(TRADES)[0], region: S.me?.city || '', icon: 'hardhat', color: '#ff8a1f' };
-  const d = S.crewDraft, f = crewFields(d);
-  return `<div class="vibe-head" style="margin:2px 2px 12px"><h2 style="font-size:20px;margin:0">${c ? 'Edit crew' : 'Start a crew'}</h2><p class="xs muted" style="margin:2px 0 0">${c ? 'Changes show everywhere right away. The invite link stays the same.' : 'Your own corner of Proof. You run it, you invite people, they post to it.'}</p></div>
+  const wantSchool = !c && S.hashQuery?.get('school') === '1';
+  const freshDraft = !S.crewDraft || S.crewDraft.id !== (c?.id || null) || (!c && S.crewDraft._fromSchool !== wantSchool && !S.crewDraft.name && !S.crewDraft.school_name);
+  if (freshDraft) S.crewDraft = c
+    ? { id: c.id, name: c.name, description: c.description || '', kind: c.kind, trade: c.trade || S.me?.trade || 'electrical', region: c.region || '', icon: c.icon || 'hardhat', color: c.color || '#c9a463' }
+    : { id: null, name: '', description: '', kind: wantSchool ? 'school' : 'trade', trade: TRADES[S.me?.trade] ? S.me.trade : Object.keys(TRADES)[0], region: S.me?.city || '', icon: 'hardhat', color: '#ff8a1f', school_name: '', program: '', cohort_term: '', instructor_name: '', public_roster: true, _fromSchool: wantSchool };
+  const d = S.crewDraft, f = crewFields(d), isSch = !c && d.kind === 'school';
+  return `<div class="vibe-head" style="margin:2px 2px 12px"><h2 id="cf-head-title" style="font-size:20px;margin:0">${c ? 'Edit crew' : isSch ? 'Start a class cohort' : 'Start a crew'}</h2><p id="cf-head-sub" class="xs muted" style="margin:2px 0 0">${c ? 'Changes show everywhere right away. The invite link stays the same.' : isSch ? 'Set up your class in one step. You’ll get a shop-wall QR poster and live employer roster link right away.' : 'Your own corner of Proof. You run it, you invite people, they post to it.'}</p></div>
   <div id="cf-preview">${crewPreviewCard(d)}</div>
   <form data-form="crew-save" data-id="${esc(c?.id || '')}" class="card section stack crew-form" style="--cc:${crewColor(f)}" novalidate>
-    <div class="field"><label for="cf-name">Crew name <span class="xs muted cf-count" data-for="name">${f.name.length}/40</span></label><input id="cf-name" name="name" class="input" value="${esc(d.name)}" required minlength="2" maxlength="40" placeholder="Gallatin Valley Sparkies" autocomplete="off"></div>
-    <div class="field"><label for="cf-desc">Tagline <span class="xs muted cf-count" data-for="description">${(d.description || '').length}/90</span></label><input id="cf-desc" name="description" class="input" value="${esc(d.description)}" maxlength="90" placeholder="Wiring Bozeman one panel at a time." autocomplete="off"></div>
-    <fieldset class="cf-set"><legend class="lbl">Type</legend><div class="seg cf-kind">
-      <label><input type="radio" name="kind" value="trade" ${f.kind === 'trade' ? 'checked' : ''}><span>Trade crew</span></label>
-      <label><input type="radio" name="kind" value="passion" ${f.kind === 'passion' ? 'checked' : ''}><span>Passion crew</span></label></div></fieldset>
-    <div class="g2"><div class="field" id="cf-trade-wrap" ${f.kind === 'trade' ? '' : 'hidden'}><label for="cf-trade">Trade</label><select id="cf-trade" name="trade" class="input">${typeof tradeOptions === 'function' ? tradeOptions(d.trade) : Object.entries(TRADES).map(([k, v]) => `<option value="${k}" ${d.trade === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+    <div class="field"><label for="cf-name"><span id="cf-name-lbl">${isSch ? 'Class / cohort name' : 'Crew name'}</span> <span class="xs muted cf-count" data-for="name">${f.name.length}/40</span></label><input id="cf-name" name="name" class="input" value="${esc(d.name)}" required minlength="2" maxlength="40" placeholder="${isSch ? 'Electrical Tech · Fall 2026' : 'Gallatin Valley Sparkies'}" autocomplete="off"></div>
+    <div class="field"><label for="cf-desc">Tagline <span class="xs muted cf-count" data-for="description">${(d.description || '').length}/90</span></label><input id="cf-desc" name="description" class="input" value="${esc(d.description)}" maxlength="90" placeholder="${isSch ? 'Residential & commercial wiring' : 'Wiring Bozeman one panel at a time.'}" autocomplete="off"></div>
+    <fieldset class="cf-set"><legend class="lbl">Type</legend><div class="seg cf-kind${c ? '' : ' cf-kind-3'}">
+      <label><input type="radio" name="kind" value="trade" ${d.kind === 'trade' ? 'checked' : ''}><span>Trade crew</span></label>
+      <label><input type="radio" name="kind" value="passion" ${d.kind === 'passion' ? 'checked' : ''}><span>Passion crew</span></label>${c ? '' : `
+      <label><input type="radio" name="kind" value="school" ${isSch ? 'checked' : ''}><span>School cohort</span></label>`}</div></fieldset>
+    <div class="g2"><div class="field" id="cf-trade-wrap" ${d.kind === 'passion' ? 'hidden' : ''}><label for="cf-trade">Trade</label><select id="cf-trade" name="trade" class="input">${typeof tradeOptions === 'function' ? tradeOptions(d.trade) : Object.entries(TRADES).map(([k, v]) => `<option value="${k}" ${d.trade === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
       <div class="field"><label for="cf-region">Home town <span class="xs muted">optional</span></label><input id="cf-region" name="region" class="input" value="${esc(d.region)}" maxlength="60" placeholder="Bozeman, MT or Gallatin Valley" autocomplete="off"></div></div>
+    ${c ? '' : `<div id="cf-school-wrap" class="cf-school-box stack" ${isSch ? '' : 'hidden'}>
+      <div class="cf-school-head"><span class="cf-school-k">School cohort details</span><span class="xs muted">Shown on your class page and employer roster</span></div>
+      <div class="field"><label for="cf-school-name">School name</label><input id="cf-school-name" name="school_name" class="input" value="${esc(d.school_name || '')}" maxlength="120" placeholder="Gallatin College MSU" autocomplete="organization"></div>
+      <div class="g2">
+        <div class="field"><label for="cf-program">Program <span class="xs muted">optional</span></label><input id="cf-program" name="program" class="input" value="${esc(d.program || '')}" maxlength="80" placeholder="Electrical Technology" autocomplete="off"></div>
+        <div class="field"><label for="cf-cohort-term">Grad term <span class="xs muted">optional</span></label><input id="cf-cohort-term" name="cohort_term" class="input" value="${esc(d.cohort_term || '')}" maxlength="40" placeholder="Spring 2027" autocomplete="off"></div>
+      </div>
+      <div class="field"><label for="cf-instructor-name">Instructor name <span class="xs muted">optional</span></label><input id="cf-instructor-name" name="instructor_name" class="input" value="${esc(d.instructor_name || '')}" maxlength="80" placeholder="Dave Miller" autocomplete="name"></div>
+      <label class="card pp-toggle cf-roster-toggle" for="cf-public-roster"><span class="grow"><b class="sm">Public employer roster</b><span class="xs muted">Lets visiting contractors view your live class roster via link.</span></span><span class="switch"><input type="checkbox" id="cf-public-roster" name="public_roster" ${d.public_roster !== false ? 'checked' : ''}><span class="tr"></span></span></label>
+    </div>`}
     <fieldset class="cf-set"><legend class="lbl">Icon</legend><div class="icon-grid">${Object.entries(CREW_ICONS).map(([k, g]) => `<label class="ipick" title="${esc(k)}"><input type="radio" name="icon" value="${esc(k)}" ${f.icon === k ? 'checked' : ''} aria-label="${esc(k)} icon"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${g}</svg></span></label>`).join('')}</div></fieldset>
     <fieldset class="cf-set"><legend class="lbl">Color</legend><div class="swatches">${CREW_PALETTE.map((col) => `<label class="swatch"><input type="radio" name="color" value="${col}" ${f.color === col ? 'checked' : ''} aria-label="Color ${col}"><span style="background:${col}"></span></label>`).join('')}</div></fieldset>
     <p class="xs muted" style="margin:0">Real crews, real names. No slurs or adult stuff. You can start up to 5 crews a day.</p>
-    <div class="row wrap" style="gap:8px"><button class="btn gold" type="submit">${c ? 'Save changes' : `${icon('i-plus')} Start crew`}</button><a class="btn ghost" href="${c ? crewHref(c) : '#/proof'}">Cancel</a></div>
+    <div class="row wrap" style="gap:8px"><button id="cf-submit" class="btn gold" type="submit">${c ? 'Save changes' : isSch ? `${icon('i-plus')} Create class cohort` : `${icon('i-plus')} Create crew`}</button><a class="btn ghost" href="${c ? crewHref(c) : '#/proof'}">Cancel</a></div>
   </form>
   ${c ? `<section class="card section danger-zone"><h3 style="margin:0 0 4px">Delete crew</h3><p class="xs muted" style="margin:0 0 10px">Removes the crew and its member list. Posts stay up without the crew tag.</p><button class="btn small bad" type="button" data-action="open-sheet" data-sheet="crew-delete" data-id="${esc(c.id)}">Delete ${esc(c.name)}</button></section>` : ''}`;
 }
 /** Read the crew form into the draft and refresh the live preview without re-rendering the form. */
 function syncCrewForm(form) {
   const fd = new FormData(form);
-  Object.assign(S.crewDraft || (S.crewDraft = { id: form.dataset.id || null }), { name: fd.get('name') || '', description: fd.get('description') || '', kind: fd.get('kind') || 'passion', trade: fd.get('trade') || null, region: fd.get('region') || '', icon: fd.get('icon') || 'hardhat', color: fd.get('color') || '#c9a463' });
-  const d = S.crewDraft, pv = document.getElementById('cf-preview'); if (pv) pv.innerHTML = crewPreviewCard(d);
+  const pubEl = form.querySelector('#cf-public-roster');
+  const draft = S.crewDraft || (S.crewDraft = { id: form.dataset.id || null });
+  Object.assign(draft, {
+    name: fd.get('name') || '', description: fd.get('description') || '', kind: fd.get('kind') || 'passion',
+    trade: fd.get('trade') || null, region: fd.get('region') || '', icon: fd.get('icon') || 'hardhat', color: fd.get('color') || '#c9a463',
+    ...(pubEl ? {
+      school_name: fd.get('school_name') || '', program: fd.get('program') || '', cohort_term: fd.get('cohort_term') || '',
+      instructor_name: fd.get('instructor_name') || '', public_roster: !!pubEl.checked,
+    } : {}),
+  });
+  const d = S.crewDraft, isEdit = !!form.dataset.id, isSch = !isEdit && d.kind === 'school';
+  const pv = document.getElementById('cf-preview'); if (pv) pv.innerHTML = crewPreviewCard(d);
   form.style.setProperty('--cc', crewColor(crewFields(d)));
-  const tw = document.getElementById('cf-trade-wrap'); if (tw) tw.hidden = d.kind !== 'trade';
+  const tw = document.getElementById('cf-trade-wrap'); if (tw) tw.hidden = d.kind === 'passion';
+  const sw = document.getElementById('cf-school-wrap'); if (sw) sw.hidden = !isSch;
+  if (!isEdit) {
+    const ht = document.getElementById('cf-head-title'); if (ht) ht.textContent = isSch ? 'Start a class cohort' : 'Start a crew';
+    const hs = document.getElementById('cf-head-sub'); if (hs) hs.textContent = isSch ? 'Set up your class in one step. You’ll get a shop-wall QR poster and live employer roster link right away.' : 'Your own corner of Proof. You run it, you invite people, they post to it.';
+    const nl = document.getElementById('cf-name-lbl'); if (nl) nl.textContent = isSch ? 'Class / cohort name' : 'Crew name';
+    const ni = document.getElementById('cf-name'); if (ni) ni.placeholder = isSch ? 'Electrical Tech · Fall 2026' : 'Gallatin Valley Sparkies';
+    const di = document.getElementById('cf-desc'); if (di) di.placeholder = isSch ? 'Residential & commercial wiring' : 'Wiring Bozeman one panel at a time.';
+    const sb = document.getElementById('cf-submit'); if (sb) sb.innerHTML = isSch ? `${icon('i-plus')} Create class cohort` : `${icon('i-plus')} Create crew`;
+  }
   form.querySelectorAll('.cf-count').forEach((el) => { const k = el.dataset.for; el.textContent = `${String(d[k] || '').length}/${k === 'name' ? 40 : 90}`; });
 }
 function viewCrewPage() {
@@ -3580,13 +3635,15 @@ const takeNext = () => { try { const v = JSON.parse(localStorage.getItem(NEXT_KE
 // Signed-out visitor holding a crew invite link: show which crew they're joining on the auth screen.
 function loadInvite() {
   let h = null; try { h = JSON.parse(localStorage.getItem(NEXT_KEY) || 'null')?.h; } catch {}
-  const m = /^#\/crews\/([^/]+)/.exec(h || ''); const key = m && decodeURIComponent(m[1]);
+  const m = /^#\/crews\/([^/?]+)/.exec(h || ''); const key = m && decodeURIComponent(m[1]);
   if (!key || key === 'new') { S.invite = null; return; }
   if (S.invite?.key === key) return;
   KallusAPI.crewPreview(key).then((c) => { if (c && c.name) { const first = !S.invite; S.invite = { ...c, key }; if (first && !S.authMsg) S.authTab = 'signup'; if (S.route === 'auth') render(); } }).catch(() => {});
 }
 async function route() {
-  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  const [hashPath, hashQs = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  const parts = hashPath.split('/').filter(Boolean).map(decodeURIComponent);
+  S.hashQuery = new URLSearchParams(hashQs);
   let r = parts[0] || 'crew';
   if (r === 'proof' || r === 'vibe') r = 'crew';   // Proof (was Vibe): #/proof is the feed; #/vibe and #/crew still open it
   if (!VIEWS[r]) r = 'crew';
@@ -3878,6 +3935,9 @@ function splitPlaceInput(el) {
   const reg = q('r') || q('r2'), cty = q('k'); if (reg) reg.value = r.region; if (cty) cty.value = r.country;
 }
 document.addEventListener('input', (e) => { const c = e.target.dataset?.count; if (c) { const o = document.getElementById(c); if (o) o.textContent = `${e.target.value.length}/${e.target.maxLength}`; } });
+document.addEventListener('change', (e) => {
+  const cf = e.target.closest?.('form[data-form="crew-save"]'); if (cf) syncCrewForm(cf);
+});
 document.addEventListener('input', (e) => {
   const cf = e.target.closest?.('form[data-form="crew-save"]'); if (cf) { syncCrewForm(cf); return; }
   const pl = e.target.dataset?.place; if (pl) { if (e.inputType === 'insertReplacementText' || e.inputType == null) splitPlaceInput(e.target); fillPlaceList(e.target.value, pl); return; }
@@ -3954,11 +4014,33 @@ const FORMS = {
     if (ok) { S.me = null; const nx = takeNext(); if (!nx && d.kind === 'worker') S.nearAfter = true; go(nx || '#/proof'); }
   },
   'crew-save': async (fd, form) => {
-    syncCrewForm(form); const d = crewFields(S.crewDraft); const err = crewInputError(d); if (err) { toast(err, true); return; }
+    syncCrewForm(form);
     const id = form.dataset.id || null;
-    const c = await run(() => (id ? KallusAPI.updateCrew(id, meId(), d) : KallusAPI.createCrew(meId(), d)), id ? 'Crew updated' : null);
+    const isSch = !id && S.crewDraft?.kind === 'school';
+    const d = crewFields(S.crewDraft);
+    const err = crewInputError(d); if (err) { toast(err, true); return; }
+    if (isSch) {
+      const sErr = schoolCohortError(S.crewDraft);
+      if (sErr) { toast(sErr, true); if (/school name/i.test(sErr)) document.getElementById('cf-school-name')?.focus(); return; }
+    }
+    const schoolDraft = isSch ? schoolCohortFields(S.crewDraft) : null;
+    const c = await run(async () => {
+      if (id) return KallusAPI.updateCrew(id, meId(), d);
+      const created = await KallusAPI.createCrew(meId(), d);
+      if (isSch && schoolDraft && window.__ts83?.setSchool) {
+        try {
+          const sc = await window.__ts83.setSchool(created, { on: true, ...schoolDraft });
+          if (sc && typeof sc === 'object') Object.assign(created, sc);
+        } catch (e) {
+          await KallusAPI.deleteCrew(created.id, meId()).catch(() => {});
+          throw e;
+        }
+      }
+      return created;
+    }, id ? 'Crew updated' : (isSch ? 'Class cohort created' : null));
     if (!c || c === true) return;
-    S.crewDraft = null; S.crewPage = null; if (!id) S.pendingInvite = c.slug || c.id;
+    S.crewDraft = null; S.crewPage = null;
+    if (!id && !isSch) S.pendingInvite = c.slug || c.id;
     go(`#/crews/${encodeURIComponent(c.slug || c.id)}`);
   },
   'edit-profile': async (fd) => {
@@ -6196,7 +6278,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
 
   // ---- hash query support: #/crews/<slug>?join=1 (and ?view=roster) -> move the query into location.search, keep the hash clean ----
   const hashQuery = () => { const h = location.hash || ''; const i = h.indexOf('?'); return i < 0 ? null : { path: h.slice(0, i), q: h.slice(i + 1) }; };
-  const fixHashQuery = () => { const hq = hashQuery(); if (!hq) return false;
+  const fixHashQuery = () => { const hq = hashQuery(); if (!hq || /^#\/crews\/new$/i.test(hq.path)) return false;
     const sp = new URLSearchParams(location.search); new URLSearchParams(hq.q).forEach((v, k) => sp.set(k, v));
     const qs = sp.toString(); history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + (hq.path || '#/')); return true; };
 
@@ -6857,7 +6939,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
     finally { if (btn) btn.disabled = false; }
   }, true);
 
-  window.__ts83 = { TS, cohortRoster, passportEnds, schoolBadge, isSchool, decorateDir };
+  window.__ts83 = { TS, cohortRoster, passportEnds, schoolBadge, isSchool, decorateDir, setSchool };
 }
 
 // v84: For Trade Schools page at #/schools and kallus.app/schools (schools.html, same app shell with its own share-preview tags).
@@ -6868,7 +6950,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
 // inside the iPhone home-screen app. Cmd/Ctrl+P on desktop still uses the light print styles. No database changes.
 {
   const SCHOOLS_URL = 'https://kallus.app/schools';
-  const START = '#/crews/new';
+  const START = '#/crews/new?school=1';
   const signedOut = () => LIVE && !S.session;
   const ic = (n) => '<svg class="i" aria-hidden="true"><use href="#i-' + n + '"/></svg>';
   const check = '<span class="sch-ck" aria-hidden="true">' + ic('check') + '</span>';
@@ -6907,9 +6989,9 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       + '<article class="card sch-card" aria-labelledby="sch-ins-h"><div class="sch-card-k">In the shop</div><h3 id="sch-ins-h">For Shop Instructors</h3>' + li(instr) + '</article>'
       + '</div></section>';
     const steps = [
-      ['Start a crew', 'Create a crew for your class or program (e.g. <i>Electrical Tech · Fall 2026</i>).'],
-      ['Turn on School Cohort', 'Open <b>Cohort settings</b> to add your school, program, grad term, instructor name, and public roster preference.'],
-      ['Hang the Shop-Wall QR Poster', 'Tap <b>QR poster</b> on your crew page to print or download an 8.5×11" poster. Students scan once on Day 1 and join automatically.'],
+      ['Start a class cohort', 'Enter your class name (e.g. <i>Electrical Tech · Fall 2026</i>), school, program, grad term, and instructor in one step.'],
+      ['Hang the Shop-Wall QR Poster', 'Tap <b>QR poster</b> on your cohort page to print or download an 8.5×11" poster. Students scan once on Day 1 and join automatically.'],
+      ['Build Passports in the shop', 'Students follow the 3-step starter checklist to add real shop build photos, starter tools, and safety certs. Adjust anytime in <b>Cohort settings</b>.'],
       ['Endorse skills &amp; share with employers', 'Tap <b>Endorse</b> on students as they master shop modules, then tap <b>Copy employer link</b> to send visiting contractors your live cohort roster.'],
     ];
     const how = '<section class="sch-sec" id="sch-steps" aria-labelledby="sch-how-h"><h2 class="sch-h2" id="sch-how-h">How to launch a class in 5 minutes</h2>'

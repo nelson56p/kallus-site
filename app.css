@@ -1504,3 +1504,16 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 
 /* v86: handout PDF link styled as the old button (anchors get no button cursor by default) */
 a.sch-print{cursor:pointer;text-decoration:none;-webkit-tap-highlight-color:transparent}
+
+/* v87: School cohort one-step creation on #/crews/new */
+.cf-kind label{display:flex}
+.cf-kind span{flex:1;display:flex;align-items:center;justify-content:center;min-height:44px;padding:6px 8px}
+.cf-kind-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cf-kind-3 span{padding:6px 4px;font-size:12.5px;line-height:1.15;white-space:nowrap}
+@media (max-width:359px){.cf-kind-3 span{font-size:11.5px;padding:6px 2px}}
+.cf-school-box{padding:12px;border-radius:14px;border:1px solid var(--gold-d);background:linear-gradient(180deg,rgba(168,132,63,.09),rgba(168,132,63,.02));gap:10px}
+.cf-school-head{display:flex;flex-direction:column;gap:2px}
+.cf-school-k{font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--gold-t)}
+.cf-roster-toggle{background:var(--card);border:1px solid var(--line);border-radius:12px;min-height:56px}
+.crew-form{margin-bottom:20px}
+.crew-form .btn{min-height:44px}
