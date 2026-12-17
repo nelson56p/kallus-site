@@ -13,6 +13,7 @@ import qrcode from '/vendor/qrcode.mjs?v=e3793ea824';   // qrcode-generator 1.4.
 (() => {
   if (/^\/(proof|vibe)\/?$/.test(location.pathname)) { history.replaceState(null, '', `/${location.search}#/proof`); return; }   // kallus.app/proof (old: /vibe)
   if (/^\/help\/?$/.test(location.pathname)) { history.replaceState(null, '', `/${location.search}#/help`); return; }   // kallus.app/help (public)
+  if (/^\/schools\/?$/.test(location.pathname)) { history.replaceState(null, '', `/${location.search}#/schools`); return; }   // kallus.app/schools (public, v84)
   if (/^\/admin\/?$/.test(location.pathname)) { history.replaceState(null, '', `/${location.search}#/admin`); return; }   // kallus.app/admin (admins only)
   const at = location.pathname.match(/^\/@([A-Za-z0-9._]{3,20})\/?$/);   // kallus.app/@username
   const m = at ? [null, 'u', '@' + at[1].toLowerCase()] : location.pathname.match(/^\/(c|p|post|crews|u)\/([^/]+)\/?$/);
@@ -2008,7 +2009,7 @@ function tabs() {
     isEmployer() ? { r: 'company', l: 'Company', i: 'i-briefcase-plus' } : { r: 'passport', l: 'Passport', i: 'i-passport' }, { r: 'me', l: 'Me', i: 'i-user' }];
 }
 function renderChrome() {
-  const bare = BARE.includes(S.route) || (S.route === 'help' && !meId());   // How Kallus works is public: signed out it gets no app chrome
+  const bare = BARE.includes(S.route) || ((S.route === 'help' || S.route === 'schools') && !meId());   // How Kallus works / For trade schools are public: signed out they get no app chrome
   document.body.classList.toggle('bare', bare);
   ['top', 'tabbar', 'side', 'aside'].forEach((id) => (document.getElementById(id).style.display = bare ? 'none' : ''));
   document.getElementById('view').classList.toggle('bare', bare);
@@ -2954,7 +2955,7 @@ function viewAuth() {
   return `<div style="max-width:420px;margin:0 auto;padding-top:24px">
     <div class="au-head"><svg width="40" height="40" aria-hidden="true"><use href="#i-logo"/></svg><div class="wordmark" style="font-size:24px;margin-top:4px">KALLUS</div><p class="sm muted" style="margin:4px 0 0">Where the trades connect.</p></div>
     ${S.invite ? `<div class="card crew-hero section invite-card" style="--cc:${crewColor(S.invite)}"><div class="row" style="gap:12px">${crewIcon(S.invite, 'md')}<div class="grow" style="min-width:0"><div class="xs muted">You’re invited to join</div><b style="font-size:16px">${esc(S.invite.name)}</b><div class="xs muted">${crewKind(S.invite)}${S.invite.region ? ` · ${esc(S.invite.region)}` : ''} · ${S.invite.memberCount} member${S.invite.memberCount === 1 ? '' : 's'}</div></div></div>${S.invite.description ? `<p class="sm crew-tagline" style="margin:8px 0 0">${esc(S.invite.description)}</p>` : ''}<p class="xs muted" style="margin:8px 0 0">Create an account or sign in and we’ll take you straight to the crew.</p></div>` : ''}
-    <div class="au-pitch" role="group" aria-label="Why Kallus"><ul><li><span class="hp-ic" aria-hidden="true">${icon('i-camera')}</span><span><b>Show your work.</b><span class="xs muted">Post photos of the jobs you’ve done.</span></span></li><li><span class="hp-ic" aria-hidden="true">${icon('i-passport')}</span><span><b>Build your Passport.</b><span class="xs muted">A work record that’s yours to keep.</span></span></li><li><span class="hp-ic" aria-hidden="true">${icon('i-search')}</span><span><b>Get found.</b><span class="xs muted">Crews and companies can find you.</span></span></li></ul><a class="au-how" href="#/help">How Kallus works <span aria-hidden="true">›</span></a></div>
+    <div class="au-pitch" role="group" aria-label="Why Kallus"><ul><li><span class="hp-ic" aria-hidden="true">${icon('i-camera')}</span><span><b>Show your work.</b><span class="xs muted">Post photos of the jobs you’ve done.</span></span></li><li><span class="hp-ic" aria-hidden="true">${icon('i-passport')}</span><span><b>Build your Passport.</b><span class="xs muted">A work record that’s yours to keep.</span></span></li><li><span class="hp-ic" aria-hidden="true">${icon('i-search')}</span><span><b>Get found.</b><span class="xs muted">Crews and companies can find you.</span></span></li></ul><a class="au-how" href="#/help">How Kallus works <span aria-hidden="true">›</span></a><a class="au-schools" href="#/schools">For trade schools <span aria-hidden="true">→</span></a></div>
     <p class="au-line">Your reputation should travel as far as your skills do.</p>
     <div class="seg" role="group" aria-label="Account"><button type="button" data-action="auth-tab" data-tab="signin" aria-pressed="${tab === 'signin'}">Sign in</button><button type="button" data-action="auth-tab" data-tab="signup" aria-pressed="${tab === 'signup'}">Create account</button></div>
     <div class="au-demo" style="display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding:10px 12px;border:1px dashed var(--line);border-radius:14px"><button class="btn small" type="button" data-action="try-demo">Try the demo</button><span class="xs muted" style="flex:1 1 150px;min-width:0;line-height:1.35">Just looking? The demo uses invented people and data and stays in this browser.</span></div>
@@ -3590,7 +3591,7 @@ async function route() {
   if (r === 'proof' || r === 'vibe') r = 'crew';   // Proof (was Vibe): #/proof is the feed; #/vibe and #/crew still open it
   if (!VIEWS[r]) r = 'crew';
   if (LIVE) {   // auth gate: public token pages stay open; everything else needs a session + finished onboarding
-    const pub = ['confirm', 'share', 'help'];
+    const pub = ['confirm', 'share', 'help', 'schools'];
     if (!S.session) { if (!pub.includes(r)) { if (r !== 'auth' && parts.length && parts[0] !== 'crew' && parts[0] !== 'proof' && parts[0] !== 'vibe') rememberNext(location.hash); r = 'auth'; loadInvite(); } }
     else {
       if (!S.me) { try { await loadBase(); } catch (e) { console.warn(e); } }
@@ -6857,4 +6858,96 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   }, true);
 
   window.__ts83 = { TS, cohortRoster, passportEnds, schoolBadge, isSchool, decorateDir };
+}
+
+// v84: For Trade Schools page at #/schools and kallus.app/schools (schools.html, same app shell with its own share-preview tags).
+// Public: signed-out visitors (program directors, deans, shop instructors) read it with no app chrome; signed-in members reach it from the
+// Crews directory link, with the normal app chrome. "Start a class cohort" opens Start a crew (#/crews/new) when signed in or in the demo;
+// signed out it opens Create account and remembers #/crews/new (kallus.next), so after sign-up + onboarding they land on Start a crew.
+// Print / save handout prints the page itself, restyled light on white paper. No database changes.
+{
+  const SCHOOLS_URL = 'https://kallus.app/schools';
+  const START = '#/crews/new';
+  const signedOut = () => LIVE && !S.session;
+  const ic = (n) => '<svg class="i" aria-hidden="true"><use href="#i-' + n + '"/></svg>';
+  const check = '<span class="sch-ck" aria-hidden="true">' + ic('check') + '</span>';
+  const grad = '<svg class="i sch-grad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 9.5 12 5l9.5 4.5L12 14z"/><path d="M6.5 11.6V16c0 1.4 2.5 2.6 5.5 2.6s5.5-1.2 5.5-2.6v-4.4"/><path d="M21.5 9.5v5"/></svg>';
+
+  function viewSchools() {
+    const out = signedOut();
+    const bar = out ? '<div class="hp-bar sch-bar"><a class="hp-logo" href="#/auth" aria-label="Kallus, sign in"><svg width="26" height="26" aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a><span class="sch-bar-r"><a class="sch-bar-l" href="#/help">How Kallus works</a><button class="btn small" type="button" data-action="sch-signin">Sign in</button></span></div>' : '';
+    const hero = '<header class="sch-hero">'
+      + '<span class="sch-eye">' + grad + ' For trade schools</span>'
+      + '<h1 class="sch-h1">Turn every class into a contractor-ready crew.</h1>'
+      + '<p class="sch-motto">Your reputation should travel as far as your skills do.</p>'
+      + '<p class="sch-lead">Give your students a worker-owned record of real builds, tools and instructor endorsements.<br class="sch-br"> Share one employer-ready class roster with visiting contractors.</p>'
+      + '<div class="sch-cta">'
+      + '<button class="btn gold sch-start" type="button" data-action="sch-start">' + ic('plus') + ' Start a class cohort</button>'
+      + '<button class="btn sch-print" type="button" data-action="sch-print">' + ic('print') + ' Print / save handout</button>'
+      + '</div>'
+      + '<p class="sch-hero-sub">' + (out ? 'Free pilot for trade schools. No IT setup or LMS integration.' : '<a href="#/crews">Browse crews <span aria-hidden="true">→</span></a>') + '</p>'
+      + '</header>';
+    const admin = [
+      ['Shareable, employer-ready class rosters.', 'Tap <b>Copy employer link</b> and send visiting contractors your live cohort roster.'],
+      ['Verifiable graduate portfolios.', 'Real build photos, tools, certs and instructor endorsements on every student’s Passport.'],
+      ['Verified School badge', ' on your cohort, shown on the crew page, the Crews directory and the roster.'],
+      ['Zero IT setup or LMS integration.', 'It runs in the browser and on phones. Nothing to install on school systems.'],
+      ['Free pilot', ' for trade schools.'],
+    ];
+    const instr = [
+      ['5-minute setup.', 'Start a crew, turn on School Cohort, and you’re ready for class.'],
+      ['Shop-Wall QR Poster.', 'An auto-generated, printable 8.5×11" poster for Day 1. Students scan once and join.'],
+      ['Student starter checklist.', 'The built-in 3-step “Get contractor-ready” checklist helps students finish their Passport.'],
+      ['One-tap <b>Endorse</b>', ' right from the roster or Members sheet: skill or module, a short note, optional hours and level. Revoke anytime.'],
+    ];
+    const li = (rows) => '<ul class="sch-ul">' + rows.map(([a, b]) => '<li>' + check + '<span>' + a + b + '</span></li>').join('') + '</ul>';
+    const benefits = '<section class="sch-sec" aria-labelledby="sch-ben-h"><h2 class="sch-h2" id="sch-ben-h">Built for the whole program</h2><div class="sch-cols">'
+      + '<article class="card sch-card" aria-labelledby="sch-adm-h"><div class="sch-card-k">Career services</div><h3 id="sch-adm-h">For Admins &amp; Career Services</h3>' + li(admin) + '</article>'
+      + '<article class="card sch-card" aria-labelledby="sch-ins-h"><div class="sch-card-k">In the shop</div><h3 id="sch-ins-h">For Shop Instructors</h3>' + li(instr) + '</article>'
+      + '</div></section>';
+    const steps = [
+      ['Start a crew', 'Create a crew for your class or program (e.g. <i>Electrical Tech · Fall 2026</i>).'],
+      ['Turn on School Cohort', 'Open <b>Cohort settings</b> to add your school, program, grad term, instructor name, and public roster preference.'],
+      ['Hang the Shop-Wall QR Poster', 'Tap <b>QR poster</b> on your crew page to print or download an 8.5×11" poster. Students scan once on Day 1 and join automatically.'],
+      ['Endorse skills &amp; share with employers', 'Tap <b>Endorse</b> on students as they master shop modules, then tap <b>Copy employer link</b> to send visiting contractors your live cohort roster.'],
+    ];
+    const how = '<section class="sch-sec" id="sch-steps" aria-labelledby="sch-how-h"><h2 class="sch-h2" id="sch-how-h">How to launch a class in 5 minutes</h2>'
+      + '<ol class="sch-steps">' + steps.map(([t, d], i) => '<li class="card sch-step"><span class="sch-n" aria-hidden="true">' + (i + 1) + '</span><div class="sch-step-b"><h3>' + t + '</h3><p>' + d + '</p></div></li>').join('') + '</ol></section>';
+    const grads = [
+      ['Worker-owned Passport', 'Stays with them for life, across employers and states.'],
+      ['Proof of real builds', 'Photos of the work they actually did in the shop and on site.'],
+      ['Starter Tools', 'The tools they own, listed on their Passport.'],
+      ['Verified Instructor Endorsements', 'Skills signed off by their instructor, right on the Passport.'],
+    ];
+    const gradSec = '<section class="sch-grad-sec" aria-labelledby="sch-grad-h"><h2 class="sch-h2" id="sch-grad-h">What students graduate with</h2><div class="sch-grads">'
+      + grads.map(([t, d]) => '<div class="sch-g"><span class="sch-g-ic" aria-hidden="true">' + ic('seal').replace('class="i"', 'class="i sch-seal"') + '</span><b>' + t + '</b><span>' + d + '</span></div>').join('') + '</div></section>';
+    const foot = '<section class="card sch-foot" aria-labelledby="sch-pilot-h"><h2 class="sch-h2" id="sch-pilot-h">Bring Kallus to your program</h2>'
+      + '<p class="sch-foot-p">Kallus is piloting with trade schools first. Questions, or want to set up your program? Email <a href="mailto:support@kallus.app">support@kallus.app</a>.</p>'
+      + '<div class="sch-foot-cta"><button class="btn gold" type="button" data-action="sch-start">' + ic('plus') + ' Start a class cohort</button>'
+      + '<button class="btn" type="button" data-action="sch-copy">' + ic('link') + ' <span class="sch-copy-l">Copy link to this page</span></button></div>'
+      + '<p class="sch-url"><a href="' + SCHOOLS_URL + '">kallus.app/schools</a></p>'
+      + (out ? '<p class="sch-foot-links"><a href="#/help">How Kallus works</a><span aria-hidden="true"> · </span><a href="#/auth" data-action="sch-signin">Sign in</a></p>' : '<p class="sch-foot-links"><a href="#/crews">Browse crews</a><span aria-hidden="true"> · </span><a href="#/help">How Kallus works</a></p>')
+      + '<div class="sch-print-foot">Kallus · For trade schools · kallus.app/schools · support@kallus.app</div>'
+      + '</section>';
+    return '<div class="sch" id="sch">' + bar + hero + benefits + how + gradSec + foot + '</div>';
+  }
+  VIEWS.schools = viewSchools;
+  SUB.schools = 'For trade schools';
+
+  Object.assign(ACTIONS, {
+    'sch-start': () => {
+      if (signedOut()) { rememberNext(START); S.authTab = 'signup'; S.authMsg = null; go('#/auth'); return; }
+      S.crewDraft = null; go(START);
+    },
+    'sch-signin': () => { S.authTab = 'signin'; S.authMsg = null; go('#/auth'); },
+    'sch-print': () => { try { window.print(); } catch { toast('Printing isn’t available here. Save this page as a PDF from your browser’s share menu.', true); } },
+    'sch-copy': async () => { await copyText(SCHOOLS_URL); toast('Link copied: kallus.app/schools'); },
+  });
+
+  // mark the page for print styling
+  { const r = render; render = function () { const out = r.apply(this, arguments); document.body.classList.toggle('sch-page', S.route === 'schools'); return out; }; }
+
+  // Crews directory: a subtle "For trade schools" link under the search box.
+  { const v = viewCrewsList; viewCrewsList = () => v().replace('<div id="cl-body">', '<a class="sch-dir-link" href="#/schools">' + grad + ' <span>For trade schools</span> <span aria-hidden="true">\u2192</span></a><div id="cl-body">'); }
+  window.__v84 = { viewSchools };
 }

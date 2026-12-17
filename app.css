@@ -1406,3 +1406,88 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .tsc-pc-by{margin-top:3px;color:#cdbf9f}
 .tsc-pc-by a{color:#d4b06a}
 .tsc-pcard .tsc-rev{color:#f4f1ea;border-color:#6d5c3c;flex:none}
+
+/* v84: For Trade Schools page (#/schools, kallus.app/schools) */
+.sch{display:flex;flex-direction:column;gap:22px;max-width:680px;margin:0 auto;overflow-wrap:anywhere}
+.sch *{min-width:0}
+.sch-bar-r{display:flex;align-items:center;gap:12px}
+.sch-bar-l{font-size:13px;font-weight:700;color:var(--gold-t)}
+.sch-hero{position:relative;overflow:hidden;border-radius:22px;padding:26px 20px 22px;border:1px solid #2a2f3a;color:#e9e3d6;background:radial-gradient(120% 110% at 100% 0%,rgba(201,164,99,.26),transparent 55%),linear-gradient(150deg,#111a29 0%,#0c1018 60%,#16120a 100%)}
+.sch-eye{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;border:1px solid rgba(201,164,99,.55);background:rgba(201,164,99,.12);color:#e2c68c;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+.sch-grad{width:15px;height:15px}
+.sch-h1{margin:16px 0 0;font-family:var(--serif);font-weight:700;font-size:31px;line-height:1.12;letter-spacing:-.01em;color:#f7f2e7;text-wrap:balance}
+.sch-motto{margin:12px 0 0;font-family:var(--serif);font-style:italic;font-size:15.5px;color:#e2c68c}
+.sch-lead{margin:12px 0 0;font-size:15px;line-height:1.5;color:#cfc7b6}
+.sch-cta{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.sch-cta .btn{flex:1 1 200px;height:46px}
+.sch-hero .btn:not(.gold){background:rgba(255,255,255,.06);border-color:#4a4336;color:#f4efe3}
+.sch-hero-sub{margin:12px 0 0;font-size:12.5px;color:#a9a08d;text-align:center}
+.sch-hero-sub a{color:#e2c68c;font-weight:700}
+.sch-h2{margin:0 2px 12px;font-family:var(--serif);font-size:22px;line-height:1.2;color:var(--ink)}
+.sch-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.sch-card{padding:18px 16px}
+.sch-card-k{font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--gold-t)}
+.sch-card h3{margin:4px 0 12px;font-size:18px;color:var(--ink)}
+.sch-ul{list-style:none;margin:0;padding:0;display:grid;gap:11px}
+.sch-ul li{display:flex;gap:10px;align-items:flex-start;font-size:14.5px;line-height:1.45}
+.sch-ul b{color:var(--ink)}
+.sch-ck{flex:none;width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--gold-bg);color:var(--gold-t);margin-top:1px}
+.sch-ck .i{width:12px;height:12px}
+.sch-steps{list-style:none;margin:0;padding:0;display:grid;gap:10px;counter-reset:s}
+.sch-step{display:flex;gap:14px;align-items:flex-start;padding:15px 15px}
+.sch-n{flex:none;width:34px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:#16120a;color:#e2c68c;border:1px solid #3a3326;font-weight:800;font-size:15px}
+.sch-step h3{margin:0 0 3px;font-size:16px;color:var(--ink)}
+.sch-step p{margin:0;font-size:14.5px;line-height:1.45}
+.sch-step b{color:var(--ink)}
+.sch-grad-sec{border-radius:20px;padding:20px 16px;border:1px solid #2a2f3a;background:radial-gradient(120% 120% at 0% 0%,rgba(201,164,99,.18),transparent 55%),linear-gradient(150deg,#111a29 0%,#0c1018 60%,#16120a 100%)}
+.sch-grad-sec .sch-h2{color:#f7f2e7}
+.sch-grads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sch-g{display:flex;flex-direction:column;gap:4px;padding:13px 12px;border-radius:14px;border:1px solid #2f3442;background:rgba(255,255,255,.035)}
+.sch-g b{color:#f4efe3;font-size:14.5px;line-height:1.25}
+.sch-g span:not(.sch-g-ic){color:#bdb4a2;font-size:12.5px;line-height:1.4}
+.sch-g-ic{color:#c9a463}
+.sch-seal{width:20px;height:20px}
+.sch-foot{padding:20px 16px;text-align:center}
+.sch-foot .sch-h2{margin-bottom:8px}
+.sch-foot-p{margin:0 auto;max-width:440px;font-size:14.5px;line-height:1.5}
+.sch-foot-cta{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:16px}
+.sch-foot-cta .btn{flex:1 1 200px}
+.sch-url{margin:12px 0 0;font-family:var(--mono);font-size:13px}
+.sch-foot-links{margin:12px 0 0;font-size:13px;font-weight:700}
+.sch-print-foot{display:none}
+.au-schools{display:flex;align-items:center;justify-content:center;gap:5px;min-height:40px;margin:-2px 0 0;font-size:13px;font-weight:600;color:var(--mute)}
+.au-schools:hover{color:var(--gold-t)}
+.sch-dir-link{display:inline-flex;align-items:center;gap:6px;margin:-2px 2px 10px;padding:6px 11px;border-radius:999px;border:1px solid var(--line2);background:var(--card);color:var(--gold-t);font-size:12.5px;font-weight:700}
+.sch-dir-link .sch-grad{width:14px;height:14px}
+@media (min-width:720px){
+  .sch-hero{padding:38px 36px 30px}
+  .sch-h1{font-size:40px}
+  .sch-cta{justify-content:flex-start}
+  .sch-cta .btn{flex:0 0 auto;min-width:220px}
+  .sch-hero-sub{text-align:left}
+  .sch-cols{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sch-grads{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .sch-foot-cta .btn{flex:0 0 auto;min-width:220px}
+}
+@media (max-width:359px){.sch-h1{font-size:27px}.sch-grads{grid-template-columns:minmax(0,1fr)}}
+@media print{
+  body.sch-page{background:#fff!important;color:#1c1a16!important}
+  body.sch-page .sch{gap:16px;max-width:none}
+  body.sch-page .sch-bar,body.sch-page .sch-cta,body.sch-page .sch-foot-cta,body.sch-page .sch-hero-sub,body.sch-page .sch-foot-links,body.sch-page .sch-dir-link{display:none!important}
+  body.sch-page .sch-hero,body.sch-page .sch-grad-sec{background:#fff!important;border:1.5px solid #a8843f;color:#1c1a16!important;break-inside:avoid}
+  body.sch-page .sch-h1,body.sch-page .sch-grad-sec .sch-h2,body.sch-page .sch-g b{color:#1c1a16!important}
+  body.sch-page .sch-motto,body.sch-page .sch-eye{color:#7a5f28!important}
+  body.sch-page .sch-lead,body.sch-page .sch-g span{color:#3f3a32!important}
+  body.sch-page .sch-g{background:#fff!important;border-color:#d8cfbd}
+  body.sch-page .sch-n{background:#fff;color:#7a5f28;border-color:#a8843f}
+  body.sch-page .card{background:#fff!important;box-shadow:none!important}
+  body.sch-page .sch-card,body.sch-page .sch-step,body.sch-page .sch-foot{break-inside:avoid}
+  body.sch-page .sch-cols{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.sch-page .sch-grads{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.sch-page .sch-print-foot{display:block;margin-top:14px;font-size:11px;color:#6b655b}
+  body.sch-page a{color:#1c1a16!important}
+}
+
+/* v84: signed-out public pages (How Kallus works, For trade schools) on desktop: the side nav is hidden, so keep the view in a full-width centered column instead of the 240px nav track. */
+@media (min-width: 960px){ body.bare .shell, body.bare .shell.no-aside{grid-template-columns:minmax(0,680px)} }
+.sch-dir-link{align-self:flex-start}
