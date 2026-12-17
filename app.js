@@ -6168,3 +6168,351 @@ function crewsDirRefresh() {
 document.addEventListener('input', (e) => { if (e.target?.id !== 'cl-q') return; S.crewsQ = e.target.value; crewsDirRefresh(); });
 document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
 { const lb = loadBase; loadBase = async () => { await lb(); if (S.me) S.crewsReady = true; }; }
+
+// v82: Trade School suite, Drop 1 (frontend only, no database change).
+// 1) One-scan class join: a crew link (kallus.app/crews/<slug>?join=1, #/crews/<slug>?join=1, or any crew invite opened signed out)
+//    is remembered in localStorage kallus.joinCrew; the sign-up screen says "Join <crew> on Kallus"; after sign-up + onboarding the
+//    new member lands on the crew with a one-tap "Join <crew>" sheet. Signed-in visitors land on the crew with Join ready.
+// 2) Shop-wall QR poster: "QR poster" on the crew page (members/owner) opens a sheet with a print-ready 8.5x11 in poster drawn on a
+//    canvas (vendored qrcode lib, error correction H), editable one-line callout, Print / PDF (Letter) / PNG (300 DPI) / Copy join link.
+//    Native (Capacitor) hides Print and shares files, like the v65 stickers.
+// 3) Employer-ready roster: #/crews/<slug>/roster (also ?view=roster) shows the crew as a recruiting board: header stats, filter,
+//    member cards with Passport links, Proof post + tool counts and recent-work thumbnails. Uses only data the viewer may already read
+//    (crew members are private to the crew, migration 044): outsiders see the people who posted to the crew, or a "members are private" note.
+// 4) "Get contractor-ready" 3-step starter card on the owner's Passport for workers still building it (dismissible, per account).
+{
+  const JOIN_KEY = 'kallus.joinCrew', JOIN_TTL = 30 * 864e5;
+  const tsSlug = (c) => encodeURIComponent(c?.slug || c?.id || '');
+  const tsJoinUrl = (c) => CONFIG.publicBase + '/crews/' + tsSlug(c) + '?join=1';
+  const tsRosterUrl = (c) => CONFIG.publicBase + '/#/crews/' + tsSlug(c) + '/roster';
+  const tsRosterHash = (c) => '#/crews/' + tsSlug(c) + '/roster';
+  const isRoster = () => S.route === 'crews' && !!S.params[0] && S.params[0] !== 'new' && (S.params[1] === 'roster' || (() => { try { return new URLSearchParams(location.search).get('view') === 'roster'; } catch { return false; } })());
+  const lsGet = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  const lsDel = (k) => { try { localStorage.removeItem(k); } catch {} };
+  const hasStoredSession = () => { if (S.session) return true; try { return Object.keys(localStorage).some((k) => /^sb-.*-auth-token$/.test(k) && localStorage.getItem(k)); } catch { return false; } };
+
+  // ---- hash query support: #/crews/<slug>?join=1 (and ?view=roster) -> move the query into location.search, keep the hash clean ----
+  const hashQuery = () => { const h = location.hash || ''; const i = h.indexOf('?'); return i < 0 ? null : { path: h.slice(0, i), q: h.slice(i + 1) }; };
+  const fixHashQuery = () => { const hq = hashQuery(); if (!hq) return false;
+    const sp = new URLSearchParams(location.search); new URLSearchParams(hq.q).forEach((v, k) => sp.set(k, v));
+    const qs = sp.toString(); history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + (hq.path || '#/')); return true; };
+
+  // ---- 1) one-scan class join ----
+  const joinGet = () => { const v = lsGet(JOIN_KEY); if (v && v.slug && Date.now() - v.t < JOIN_TTL) return v; if (v) lsDel(JOIN_KEY); return null; };
+  const crewKeyFromHash = () => { let x; try { x = (location.hash || '').split('?')[0].replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent); } catch { return null; }
+    if (x[0] !== 'crews' || !x[1] || x[1] === 'new' || !/^[A-Za-z0-9_-]{1,80}$/.test(x[1])) return null; return x[1]; };
+  const joinFlag = () => { try { return new URLSearchParams(location.search).get('join') === '1'; } catch { return false; } };
+  const joinCapture = () => {
+    const key = crewKeyFromHash(); if (!key) return;
+    const flag = joinFlag(), signedOut = LIVE && !hasStoredSession();
+    if (!flag && !signedOut) return;
+    const cur = joinGet(); if (cur && cur.slug === key && (cur.flag || !flag)) return;
+    lsSet(JOIN_KEY, { slug: key, t: Date.now(), flag: flag || !!cur?.flag });
+  };
+  fixHashQuery(); joinCapture();
+  window.addEventListener('hashchange', () => { const fixed = fixHashQuery(); joinCapture(); if (fixed) route(); });
+  { const rt = route; route = async function () { if (fixHashQuery()) joinCapture(); return rt.apply(this, arguments); }; }
+
+  // sign-up screen: make the crew invite card say "Join <crew> on Kallus"
+  { const va = viewAuth; viewAuth = () => { let h = va(); const j = joinGet(); if (!LIVE || !j || !S.invite) return h;
+    return h.replace('<div class="xs muted">You’re invited to join</div>', '<div class="xs muted ts-join-k">You’re invited</div>').replace('<b style="font-size:16px">' + esc(S.invite.name) + '</b>', '<b style="font-size:16px">Join ' + esc(S.invite.name) + ' on Kallus</b>'); }; VIEWS.auth = viewAuth; }
+
+  const blocked = () => ['auth', 'onboard', 'consent'].includes(S.route);
+  let joinBusy = false;
+  async function maybeJoinOffer() {
+    const j = joinGet(); if (!j || !LIVE || !meId() || !S.me?.onboardedAt || blocked() || joinBusy) return;
+    if (S.sheet && S.sheet.key !== 'ts-join') return;   // let the v64 referral welcome go first
+    if (S.route === 'crews' && S.crewPage && [S.crewPage.slug, S.crewPage.id].includes(j.slug)) {
+      const c = S.crewPage;
+      if (c.isMember || (meId() && c.created_by === meId())) { lsDel(JOIN_KEY); if (j.flag) tsJoinBanner(c, true); return; }
+      if (S.tsJoinOffered === c.id) { tsJoinBanner(c, false); return; }
+      S.tsJoinOffered = c.id; S.sheet = { key: 'ts-join', id: c.id }; render(); return;
+    }
+    // signed in and finished onboarding somewhere else: take them to the crew
+    if (S.tsJoinNav === j.slug) return; S.tsJoinNav = j.slug;
+    joinBusy = true; try { location.hash = '#/crews/' + encodeURIComponent(j.slug); } finally { joinBusy = false; }
+  }
+  function tsJoinBanner(c, joined) {
+    const hero = document.querySelector('#view .crew-hero'); if (!hero || document.getElementById('ts-joinbar')) return;
+    const d = document.createElement('div'); d.id = 'ts-joinbar'; d.className = 'ts-joinbar' + (joined ? ' done' : ''); d.setAttribute('role', 'status');
+    d.innerHTML = joined ? icon('i-check') + '<span class="grow">You’re in <b>' + esc(c.name) + '</b>.</span>'
+      : icon('i-crew') + '<span class="grow">You’re invited to <b>' + esc(c.name) + '</b>. Tap <b>Join crew</b> to get in.</span>';
+    hero.parentNode.insertBefore(d, hero);
+  }
+  { const lr = loadRoute; loadRoute = async () => { await lr(); try { await maybeJoinOffer(); } catch (e) { console.warn('join', e); } }; }
+  { const rs = renderSheet; renderSheet = (sh) => { if (sh?.key === 'ts-poster') return posterSheet(); if (sh?.key !== 'ts-join') return rs(sh); const c = S.crewPage; if (!c) return sheetHead('Join crew');
+    return sheetHead('Join ' + esc(c.name)) + '<div class="stack ref-w ts-jw"><div class="ts-jw-ic" style="--cc:' + crewColor(c) + '">' + crewIcon(c, 'lg') + '</div><h3 class="ref-t">Join ' + esc(c.name) + ' on Kallus</h3>'
+      + '<div class="sm muted">' + crewKind(c) + (c.region ? ' · ' + esc(c.region) : '') + ' · ' + c.memberCount + ' member' + (c.memberCount === 1 ? '' : 's') + '</div>'
+      + '<p class="sm" style="margin:4px 0 6px">Join to see the crew’s posts, share your own work and chat with everyone in it.</p>'
+      + '<button class="btn gold block" type="button" data-action="ts-join-yes" data-id="' + esc(c.id) + '">' + icon('i-plus') + ' Join ' + esc(c.name) + '</button><button class="btn ghost block" type="button" data-action="ts-join-no">Not now</button></div>'; }; }
+  Object.assign(ACTIONS, {
+    'ts-join-yes': async (d) => { const c = S.crewPage; lsDel(JOIN_KEY); S.sheet = null; render(); if (!c || inCrew(c.id)) return;
+      await ACTIONS['crew-join']({ id: d.id || c.id }); },
+    'ts-join-no': () => { lsDel(JOIN_KEY); S.sheet = null; render(); const c = S.crewPage; if (c) tsJoinBanner(c, false); },
+  });
+  // crew page: signed-in visitor arriving with ?join=1 sees the Join button ready, plus a short nudge
+  const crewJoinHint = () => { const c = S.crewPage; if (!c || S.route !== 'crews' || isRoster() || !joinFlag()) return; if (!LIVE && !joinGet()) return;
+    const member = c.isMember || (meId() && c.created_by === meId()); tsJoinBanner(c, !!member);
+    if (!member) { const b = document.querySelector('#view .crew-hero [data-action="crew-join"]'); if (b) b.classList.add('ts-join-ready'); } };
+  { const cj = ACTIONS['crew-join']; ACTIONS['crew-join'] = async (d) => { const j = joinGet(); if (j && S.crewPage && S.crewPage.id === d.id) lsDel(JOIN_KEY); return cj(d); }; }
+
+  // ---- 2) shop-wall QR poster ----
+  const DPI = 300, PW = 8.5, PH = 11;
+  const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif', SERIF = 'Georgia, "Times New Roman", serif';
+  const DEF_CALLOUT = 'Scan to join our crew & build your Passport';
+  const POS = { callout: {}, crewId: null, note: '', img: '' };
+  const isNative = () => { try { const C = window.Capacitor; return !!(C && ((typeof C.isNativePlatform === 'function' && C.isNativePlatform()) || (typeof C.getPlatform === 'function' && C.getPlatform() !== 'web') || C.isNative === true)); } catch { return false; } };
+  const coarse = () => { try { return matchMedia('(pointer: coarse)').matches; } catch { return false; } };
+  const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const calloutOf = (c) => { const v = POS.callout[c.id]; return v == null ? DEF_CALLOUT : v; };
+  const rrect = (c, x, y, w, h, r) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); };
+  const plainKind = (c) => (c.kind === 'passion' ? 'Passion crew' : (TRADES[c.trade] || 'Trade crew'));
+  function fit(c, text, weight, family, size, max, x, y, min) { let f = size; const set = () => { c.font = weight + ' ' + f + 'px ' + family; }; set();
+    let w = c.measureText(text).width; if (w > max) { f = Math.max(size * (min || 0.5), size * max / w); set(); }
+    let t = text; while (t.length > 1 && c.measureText(t).width > max) t = t.slice(0, -1).replace(/\s+$/, ''); if (t !== text) t = t.replace(/[\s,.;:]+$/, '') + '…'; c.fillText(t, x, y); return f; }
+  /** Word-wrap into at most maxLines lines, shrinking until it fits. Returns lines + font size. */
+  function wrap(c, text, weight, family, size, max, maxLines, min) {
+    for (let f = size; f >= size * (min || 0.55); f -= size * 0.04) {
+      c.font = weight + ' ' + f + 'px ' + family; const words = String(text).split(/\s+/).filter(Boolean), lines = []; let cur = '';
+      for (const w of words) { const t = cur ? cur + ' ' + w : w; if (c.measureText(t).width <= max || !cur) cur = t; else { lines.push(cur); cur = w; } }
+      if (cur) lines.push(cur);
+      if (lines.length <= maxLines && lines.every((l) => c.measureText(l).width <= max)) return { lines, f };
+    }
+    c.font = weight + ' ' + size * (min || 0.55) + 'px ' + family; return { lines: [String(text)], f: size * (min || 0.55), clip: true };
+  }
+  function logo(c, cx, cy, s, gold, snow) {
+    const k = s / 1024, X = (x) => cx + (x - 512) * k, Y = (y) => cy + (y - 512) * k;
+    const poly = (pts) => { c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(X(p[0]), Y(p[1])) : c.moveTo(X(p[0]), Y(p[1])))); c.closePath(); };
+    c.save(); c.lineJoin = 'miter'; c.strokeStyle = gold; c.fillStyle = gold;
+    c.lineWidth = Math.max(22 * k, 1); poly([[512, 36], [988, 512], [512, 988], [36, 512]]); c.stroke();
+    c.lineWidth = Math.max(10 * k, 0.7); poly([[512, 92], [932, 512], [512, 932], [92, 512]]); c.stroke();
+    poly([[292.4, 667.2], [391.4, 514.2], [477.8, 667.2]]); c.fill(); poly([[546.2, 667.2], [636.2, 521.4], [731.6, 667.2]]); c.fill(); poly([[353.6, 667.2], [512, 368.4], [670.4, 667.2]]); c.fill();
+    c.fillRect(X(278), Y(661.8), 468 * k, 12 * k);
+    c.fillStyle = snow; poly([[512, 368.4], [567.8, 451.2], [548, 433.2], [533.6, 462], [513.8, 436.8], [495.8, 458.4], [481.4, 440.4], [463.4, 453]]); c.fill(); c.restore();
+  }
+  /** US Letter poster, cv sized w x h px (ratio 8.5:11). Layout in page fractions. */
+  function drawPoster(cv, w, c, callout) {
+    const h = Math.round(w * PH / PW); cv.width = w; cv.height = h; const g = cv.getContext('2d'), u = w / 100;
+    const BG = '#14110d', BG2 = '#1e1913', CREAM = '#f4f1ea', GOLD = '#d4b06a', GOLDL = '#c9a463', MUTE = '#cdbf9f';
+    const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, BG2); grd.addColorStop(1, BG); g.fillStyle = grd; g.fillRect(0, 0, w, h);
+    g.strokeStyle = GOLDL; g.lineWidth = 0.55 * u; rrect(g, 3.2 * u, 3.2 * u, 93.6 * u, h - 6.4 * u, 2.2 * u); g.stroke();
+    g.lineWidth = 0.18 * u; rrect(g, 4.6 * u, 4.6 * u, 90.8 * u, h - 9.2 * u, 1.5 * u); g.stroke();
+    g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+    // wordmark
+    const hs = 6.2 * u, gap = 1.8 * u; g.font = '700 ' + 4.4 * u + 'px ' + SERIF; const tw = g.measureText('KALLUS').width; let x0 = (w - (hs + gap + tw)) / 2;
+    logo(g, x0 + hs / 2, 9.6 * u, hs, GOLDL, CREAM); g.fillStyle = CREAM; g.fillText('KALLUS', x0 + hs + gap, 11.1 * u);
+    g.textAlign = 'center'; g.fillStyle = GOLD; g.font = '600 ' + 2.1 * u + 'px ' + SANS; g.fillText('YOUR REPUTATION SHOULD TRAVEL AS FAR AS YOUR SKILLS DO', w / 2, 14.6 * u);
+    // crew name (up to 2 lines)
+    const name = String(c.name || 'Crew').trim(); const wr = wrap(g, name, '700', SERIF, 9.6 * u, 84 * u, 2, 0.45);
+    g.fillStyle = CREAM; g.font = '700 ' + wr.f + 'px ' + SERIF; let y = 23.2 * u; const lh = wr.f * 1.08;
+    wr.lines.slice(0, 2).forEach((l, i) => { if (wr.clip) fit(g, l, '700', SERIF, wr.f, 84 * u, w / 2, y + i * lh); else g.fillText(l, w / 2, y + i * lh); });
+    const afterName = 23.2 * u + (Math.min(wr.lines.length, 2) - 1) * lh;
+    const sub = [plainKind(c), c.region || ''].filter(Boolean).join('  ·  ');
+    g.fillStyle = GOLD; fit(g, sub, '600', SANS, 3.5 * u, 84 * u, w / 2, afterName + 4.6 * u);
+    // callout
+    const co = String(callout == null ? DEF_CALLOUT : callout).trim();
+    let qTop = afterName + 7.2 * u;
+    if (co) { const cw = wrap(g, co, '500', SANS, 3.6 * u, 80 * u, 2, 0.6); g.fillStyle = CREAM; g.font = 'italic 500 ' + cw.f + 'px ' + SERIF;
+      cw.lines.slice(0, 2).forEach((l, i) => fit(g, l, 'italic 500', SERIF, cw.f, 80 * u, w / 2, afterName + 9.4 * u + i * cw.f * 1.2));
+      qTop = afterName + 9.4 * u + (Math.min(cw.lines.length, 2) - 1) * cw.f * 1.2 + 3.2 * u; }
+    // QR (error correction H: survives shop dust, tape and glare), 4-module quiet zone, on a white panel
+    const url = tsJoinUrl(c); const q = qrcode(0, 'H'); q.addData(url); q.make();
+    const footTop = h - 24.5 * u; const avail = Math.min(footTop - qTop - 5.6 * u, 60 * u);
+    const n = q.getModuleCount(), tot = n + 8, m = Math.max(1, Math.floor(avail / tot)), pan = m * tot;
+    const qx = Math.round((w - pan) / 2), qy = Math.round(qTop + Math.max(0, (footTop - qTop - 5.6 * u - pan) / 2));
+    g.fillStyle = GOLDL; rrect(g, qx - 1.1 * u, qy - 1.1 * u, pan + 2.2 * u, pan + 2.2 * u, 2 * u); g.fill();
+    g.fillStyle = '#ffffff'; rrect(g, qx - 0.6 * u, qy - 0.6 * u, pan + 1.2 * u, pan + 1.2 * u, 1.6 * u); g.fill();
+    g.fillStyle = '#0d0b08'; for (let yy = 0; yy < n; yy++) for (let xx = 0; xx < n; xx++) if (q.isDark(yy, xx)) g.fillRect(qx + (xx + 4) * m, qy + (yy + 4) * m, m + 0.3, m + 0.3);
+    const show = 'kallus.app/crews/' + (c.slug || c.id || '');
+    g.fillStyle = CREAM; fit(g, show, '600', SANS, 3 * u, 84 * u, w / 2, qy + pan + 4.3 * u);
+    // 3-step footer
+    const fy = h - 15.6 * u; g.strokeStyle = GOLDL; g.lineWidth = 0.14 * u; g.beginPath(); g.moveTo(10 * u, fy - 4.2 * u); g.lineTo(90 * u, fy - 4.2 * u); g.stroke();
+    const steps = [['1', 'Scan'], ['2', 'Build your Passport'], ['3', 'Get seen by contractors']];
+    const widths = [22, 32, 34]; let sx = 6 * u;
+    steps.forEach((s, i) => { const cw2 = widths[i] * u, cx = sx + cw2 / 2; sx += cw2;
+      g.fillStyle = GOLD; g.beginPath(); g.arc(cx, fy - 0.2 * u, 2.5 * u, 0, Math.PI * 2); g.fill();
+      g.fillStyle = BG; g.font = '700 ' + 2.9 * u + 'px ' + SANS; g.fillText(s[0], cx, fy + 0.85 * u);
+      g.fillStyle = CREAM; fit(g, s[1], '600', SANS, 2.7 * u, cw2 - 1.5 * u, cx, fy + 5.2 * u);
+      if (i < 2) { g.fillStyle = GOLD; g.font = '600 ' + 3 * u + 'px ' + SANS; g.fillText('›', sx, fy + 0.8 * u); } });
+    g.fillStyle = MUTE; g.font = '500 ' + 1.9 * u + 'px ' + SANS; g.fillText('Free for tradespeople and students · kallus.app', w / 2, h - 5.9 * u);
+    cv.dataset.qrModules = String(n); cv.dataset.joinUrl = url;
+    return cv;
+  }
+  const toBlob = (cv, type, qual) => new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error('Couldn’t make the file'))), type, qual));
+  const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  async function png300(cv) { const u8 = new Uint8Array(await (await toBlob(cv, 'image/png')).arrayBuffer()), ch = new Uint8Array(21), dv = new DataView(ch.buffer);
+    dv.setUint32(0, 9); ch.set([0x70, 0x48, 0x59, 0x73], 4); dv.setUint32(8, 11811); dv.setUint32(12, 11811); ch[16] = 1; dv.setUint32(17, crc32(ch.subarray(4, 17)));
+    const at = 33, out = new Uint8Array(u8.length + 21); out.set(u8.subarray(0, at)); out.set(ch, at); out.set(u8.subarray(at), at + 21); return new Blob([out], { type: 'image/png' }); }
+  function pdfOf(jpg, w, h) {
+    const enc = new TextEncoder(), parts = [], offs = []; let len = 0; const push = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+    const obj = (n, body) => { offs[n] = len; push(n + ' 0 obj\n' + body + '\nendobj\n'); };
+    push('%PDF-1.4\n'); obj(1, '<</Type/Catalog/Pages 2 0 R>>'); obj(2, '<</Type/Pages/Kids[3 0 R]/Count 1>>');
+    obj(3, '<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</XObject<</Im0 4 0 R>>>>/Contents 5 0 R>>');
+    offs[4] = len; push('4 0 obj\n<</Type/XObject/Subtype/Image/Width ' + w + '/Height ' + h + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + jpg.length + '>>\nstream\n'); push(jpg); push('\nendstream\nendobj\n');
+    const cs = 'q 612 0 0 792 0 0 cm /Im0 Do Q'; obj(5, '<</Length ' + cs.length + '>>\nstream\n' + cs + '\nendstream');
+    const xr = len; push('xref\n0 6\n0000000000 65535 f \n'); for (let i = 1; i <= 5; i++) push(String(offs[i]).padStart(10, '0') + ' 00000 n \n'); push('trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n' + xr + '\n%%EOF');
+    const out = new Uint8Array(len); let p = 0; parts.forEach((b) => { out.set(b, p); p += b.length; }); return new Blob([out], { type: 'application/pdf' });
+  }
+  async function deliver(blob, name, title) {
+    const file = new File([blob], name, { type: blob.type });
+    if ((isNative() || coarse()) && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title }); return 'shared'; } catch (e) { if (e && e.name === 'AbortError') return 'cancelled'; }
+    }
+    if (isNative() && blob.type === 'image/png') { POS.img = URL.createObjectURL(blob); POS.note = 'Press and hold the poster to save it.'; rerenderSheet(); return 'shown'; }
+    if (isNative()) { POS.note = 'Saving a PDF isn’t available inside the app on this phone. Open kallus.app in Safari to save the PDF.'; rerenderSheet(); return 'blocked'; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); return 'downloaded';
+  }
+  const fileSlug = (c) => String(c.slug || c.name || 'crew').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'crew';
+  const fullPoster = (c) => drawPoster(document.createElement('canvas'), PW * DPI, c, calloutOf(c));
+  // print root
+  const proot = () => { let r = document.getElementById('ts-print'); if (!r) { r = document.createElement('div'); r.id = 'ts-print'; r.setAttribute('aria-hidden', 'true'); document.body.appendChild(r); } return r; };
+  const endPrint = () => document.body.classList.remove('ts-printing');
+  window.addEventListener('afterprint', endPrint);
+  function buildPrint(c) { const r = proot(); r.textContent = ''; const cv = fullPoster(c); cv.className = 'ts-print-page'; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', c.name + ' shop-wall QR poster'); r.appendChild(cv); }
+  const paintPrev = () => { const cv = document.querySelector('#sheet canvas[data-ts-poster]'); const c = S.crewPage; if (!cv || !c) return; try { drawPoster(cv, 680, c, calloutOf(c)); } catch (e) { console.warn('poster preview', e); } };
+  new MutationObserver(paintPrev).observe(document.getElementById('sheet'), { childList: true });
+  document.addEventListener('input', (e) => { const el = e.target; if (el?.id !== 'ts-callout' || !S.crewPage) return; POS.callout[S.crewPage.id] = String(el.value || '').slice(0, 90); paintPrev(); });
+  function posterSheet() {
+    const c = S.crewPage; if (!c) return sheetHead('QR poster'); const nat = isNative(), url = tsJoinUrl(c);
+    const btns = nat
+      ? '<button class="btn gold block" type="button" data-action="ts-pdf">' + icon('i-print') + ' Share or save the poster (PDF)</button><button class="btn block" type="button" data-action="ts-png">' + icon('i-link') + ' Save poster as a picture</button>'
+      : '<button class="btn gold block" type="button" data-action="ts-print">' + icon('i-print') + ' Print poster</button><div class="g2"><button class="btn" type="button" data-action="ts-pdf">Download PDF</button><button class="btn" type="button" data-action="ts-png">Download PNG</button></div>';
+    return sheetHead('Shop-wall QR poster') + '<div class="stack ts-pos"><p class="sm muted" style="margin:0">Print it for the shop wall. Anyone who scans it lands on <b>' + esc(c.name) + '</b> and can join in one tap, even if they’re new to Kallus.</p>'
+      + '<div class="ts-prev"><canvas data-ts-poster width="680" height="880" role="img" aria-label="Preview of the ' + esc(c.name) + ' shop-wall QR poster"></canvas></div>'
+      + '<div class="field ts-co"><label for="ts-callout">Callout line <span class="xs muted">(optional)</span></label><input id="ts-callout" class="input" maxlength="90" value="' + esc(calloutOf(c)) + '" placeholder="' + esc(DEF_CALLOUT) + '" autocomplete="off"></div>'
+      + (POS.img ? '<div class="ts-save"><img src="' + POS.img + '" alt="Your poster. Press and hold to save."></div>' : '')
+      + (POS.note ? '<p class="sm ts-note" role="status">' + esc(POS.note) + '</p>' : '')
+      + btns
+      + '<button class="btn ghost block" type="button" data-action="copy" data-text="' + esc(url) + '">' + icon('i-link') + ' Copy join link</button>'
+      + '<div class="xs muted ts-url">' + esc(url) + '</div>'
+      + '<p class="xs muted" style="margin:0">8.5 × 11 in (US Letter). ' + (nat ? 'Share the PDF and choose Print.' : 'Print at 100% (Actual size), not Fit to page.' + (isIOS() ? ' On iPhone, Download PDF then Share → Print is the most exact.' : '')) + ' Card stock or lamination holds up in the shop.</p></div>';
+  }
+  Object.assign(ACTIONS, {
+    'ts-poster': () => { const c = S.crewPage; if (!c) return; POS.note = ''; if (POS.img) { try { URL.revokeObjectURL(POS.img); } catch {} POS.img = ''; } sheetKey = null; setState((s) => { s.sheet = { key: 'ts-poster', id: c.id }; }); },
+    'ts-print': () => { const c = S.crewPage; if (!c) return; try { buildPrint(c); } catch (e) { toast('Couldn’t build the poster', true); return; } document.body.classList.add('ts-printing');
+      setTimeout(() => { try { window.print(); } catch { toast('Printing isn’t available here. Use Download PDF.', true); endPrint(); } }, 120); },
+    'ts-png': async () => { const c = S.crewPage; if (!c) return; await run(async () => { const b = await png300(fullPoster(c)); const r = await deliver(b, 'kallus-' + fileSlug(c) + '-qr-poster-letter.png', c.name + ' QR poster'); if (r === 'downloaded') toast('Poster saved (' + PW * DPI + ' × ' + PH * DPI + ' px, 300 DPI)'); return true; }); },
+    'ts-pdf': async () => { const c = S.crewPage; if (!c) return; await run(async () => { const pc = fullPoster(c), jb = await toBlob(pc, 'image/jpeg', 0.95), pdf = pdfOf(new Uint8Array(await jb.arrayBuffer()), pc.width, pc.height);
+      const r = await deliver(pdf, 'kallus-' + fileSlug(c) + '-qr-poster-letter.pdf', c.name + ' QR poster'); if (r === 'downloaded') toast('Poster PDF saved. Print it at 100% (Actual size).'); return true; }); },
+  });
+
+  // ---- 3) employer-ready roster ----
+  const RS = { key: null, busy: false, stats: {}, q: '' };
+  const rosterPeople = (c) => {
+    const mem = (c.members || []).filter(Boolean);
+    if (mem.length) return { people: mem, fromPosts: false };
+    const seen = new Map(); (S.crewPosts || []).forEach((p) => { const a = p.author; if (a && a.id && !seen.has(a.id)) seen.set(a.id, a); });
+    return { people: [...seen.values()], fromPosts: true };
+  };
+  async function loadRosterStats(c) {
+    const key = c.id; if (RS.key === key && !RS.busy) { /* refresh quietly */ }
+    RS.key = key; RS.busy = true; const { people } = rosterPeople(c);
+    await Promise.all(people.slice(0, 60).map(async (m) => {
+      if (RS.stats[m.id]?.done) return;
+      const [posts, tools] = await Promise.all([
+        KallusAPI.listUserPosts(m.id, meId()).catch(() => null),
+        KallusAPI.adapter.tlList ? KallusAPI.adapter.tlList(m.id, meId()).catch(() => null) : Promise.resolve(null),
+      ]);
+      const list = (posts || []).filter((p) => !p.hidden);
+      RS.stats[m.id] = { done: true, posts: posts ? list.length : null, tools: tools ? (tools.items || []).filter((t) => t.visible !== false || tools.own).length : null,
+        thumbs: list.filter((p) => p.photos?.[0]).slice(0, 4).map((p) => ({ id: p.id, photo: p.photos[0] })), hay: list.map((p) => [p.body, (p.tags || []).join(' ')].join(' ')).join(' ') + ' ' + (tools?.items || []).map((t) => [t.brand, t.model, t.type].join(' ')).join(' ') };
+    }));
+    RS.busy = false;
+    if (S.route === 'crews' && isRoster() && S.crewPage?.id === key) rosterRefresh();
+  }
+  const thumbHtml = (t) => '<a class="rs-th" href="#/post/' + esc(t.id) + '" aria-label="Open work post">' + photoHtml(t.photo, false) + '</a>';
+  function rosterCard(m, c) {
+    const s = RS.stats[m.id] || {}, crewPosts = (S.crewPosts || []).filter((p) => p.author?.id === m.id).length;
+    const role = [m.title || TRADES[m.trade] || '', [m.city, m.region].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || 'Member';
+    const counts = [s.posts == null ? (crewPosts ? crewPosts + ' crew post' + (crewPosts === 1 ? '' : 's') : '') : s.posts + ' Proof post' + (s.posts === 1 ? '' : 's'), s.tools ? s.tools + ' tool' + (s.tools === 1 ? '' : 's') : ''].filter(Boolean).join(' · ');
+    const owner = m.id === c.created_by;
+    return '<article class="card rs-card" data-rs-id="' + esc(m.id) + '"><div class="row rs-top" style="gap:12px;align-items:flex-start">' + av(m, 'md')
+      + '<div class="grow" style="min-width:0"><a class="rs-name" href="#/u/' + esc(m.id) + '"><b>' + esc(m.displayName || 'Member') + '</b>' + seal(m.badge?.verified) + '</a>'
+      + (owner ? ' <span class="pill rs-owner">Crew lead</span>' : '')
+      + '<div class="xs muted rs-role ell">' + esc(role) + '</div>' + (counts ? '<div class="xs rs-counts">' + esc(counts) + '</div>' : '<div class="xs muted rs-counts">Building their Passport</div>') + '</div></div>'
+      + (s.thumbs?.length ? '<div class="rs-ths">' + s.thumbs.map(thumbHtml).join('') + '</div>' : '')
+      + '<div class="row rs-act" style="gap:8px"><a class="btn small gold grow" href="#/u/' + esc(m.id) + '">' + icon('i-passport') + ' View Passport</a>' + (m.id !== meId() ? messageBtn(m) : '') + '</div></article>';
+  }
+  const rosterHay = (m) => [m.displayName, m.handle, m.title, TRADES[m.trade], m.trade, m.city, m.region, RS.stats[m.id]?.hay].map((x) => String(x || '').toLowerCase()).join(' ');
+  function rosterList(c) {
+    const { people, fromPosts } = rosterPeople(c), q = String(RS.q || '').trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
+    const shown = words.length ? people.filter((m) => { const h = rosterHay(m); return words.every((w) => h.includes(w)); }) : people;
+    if (!people.length) return '<div class="empty rs-empty"><b>' + (c.membersHidden ? 'Members are private to this crew' : 'No members yet') + '</b><span class="xs muted">' + (c.membersHidden ? 'Join ' + esc(c.name) + ' to see who’s in it, or ask the crew lead for the roster.' : 'Share the crew’s join link or QR poster to bring people in.') + '</span>'
+      + (!c.isMember && meId() ? '<button class="btn small gold" type="button" data-action="crew-join" data-id="' + esc(c.id) + '">' + icon('i-plus') + ' Join crew</button>' : '') + '</div>';
+    const note = fromPosts ? '<p class="xs muted rs-note">' + icon('i-lock') + ' Crew members are private to the crew, so this shows the people who posted to ' + esc(c.name) + '.</p>' : '';
+    if (!shown.length) return note + '<div class="empty rs-empty"><b>No one matches “' + esc(RS.q) + '”</b><span class="xs muted">Try a name, trade, town or tool.</span></div>';
+    return note + '<p class="xs muted rs-count" id="rs-count" role="status">' + (q ? shown.length + ' of ' + people.length : shown.length) + (people.length === 1 ? ' person' : ' people') + '</p><div class="rs-grid">' + shown.map((m) => rosterCard(m, c)).join('') + '</div>';
+  }
+  function rosterRefresh() { const b = document.getElementById('rs-body'); if (b && S.crewPage) b.innerHTML = rosterList(S.crewPage); }
+  function viewRoster(c) {
+    const { people } = rosterPeople(c), locked = crewPostsLocked(c, !!(meId() && c.created_by === meId()));
+    const posts = locked ? null : (S.crewPosts || []).length;
+    const stat = (n, l) => '<div class="rs-st"><b>' + n + '</b><span class="xs muted">' + l + '</span></div>';
+    return '<div class="rs" id="rs">'
+      + '<a class="uc-back rs-back" href="' + crewHref(c) + '">' + icon('i-back') + '<span>' + esc(c.name) + '</span></a>'
+      + '<section class="card crew-hero rs-hero" style="--cc:' + crewColor(c) + '"><div class="xs rs-k">For employers · Crew roster</div>'
+      + '<div class="row" style="gap:14px;align-items:flex-start;margin-top:8px">' + crewIcon(c, 'lg') + '<div class="grow" style="min-width:0"><h2 class="rs-h">' + esc(c.name) + '</h2>'
+      + '<div class="xs muted" style="margin-top:2px">' + crewKind(c) + (c.region ? ' · ' + esc(c.region) : '') + '</div>'
+      + (c.description ? '<p class="sm crew-tagline" style="margin:8px 0 0">' + esc(c.description) + '</p>' : '') + '</div></div>'
+      + '<div class="rs-sts">' + stat(c.memberCount ?? people.length, (c.memberCount ?? people.length) === 1 ? 'member' : 'members') + (posts == null ? '' : stat(posts, posts === 1 ? 'crew post' : 'crew posts')) + stat(people.filter((m) => m.badge?.verified).length, 'verified') + '</div>'
+      + '<div class="row wrap" style="gap:8px;margin-top:12px"><button class="btn small gold" type="button" data-action="copy" data-text="' + esc(tsRosterUrl(c)) + '">' + icon('i-link') + ' Copy link</button>'
+      + (navigator.share ? '<button class="btn small" type="button" data-action="share-crew" data-url="' + esc(tsRosterUrl(c)) + '" data-title="' + esc(c.name + ' roster') + '">Share…</button>' : '')
+      + '<a class="btn small ghost" href="' + crewHref(c) + '">Crew page</a></div>'
+      + '<p class="xs muted" style="margin:10px 0 0">Every card opens that person’s Passport: their proof of work, tools and verified credentials.</p></section>'
+      + (people.length > 1 ? '<div class="sbar rs-sbar"><span class="sbar-ic">' + icon('i-search') + '</span><label for="rs-q" class="sr-only">Find a member</label><input id="rs-q" type="search" class="input" value="' + esc(RS.q) + '" placeholder="Name, trade, town or tool" autocomplete="off" maxlength="60"></div>' : '')
+      + '<div id="rs-body">' + rosterList(c) + '</div></div>';
+  }
+  document.addEventListener('input', (e) => { if (e.target?.id !== 'rs-q') return; RS.q = e.target.value; rosterRefresh(); });
+  { const lr = loadRoute; loadRoute = async () => { await lr(); if (S.route !== 'crews' || !S.crewPage) return;
+    if (RS.crew !== S.crewPage.id) { RS.crew = S.crewPage.id; RS.q = ''; }
+    if (isRoster()) loadRosterStats(S.crewPage).catch((e) => console.warn('roster', e)); }; }
+
+  // ---- crew page buttons ----
+  { const vc = viewCrewPage; viewCrewPage = () => {
+    const c = S.crewPage;
+    if (c && isRoster() && S.params[1] !== 'edit') return viewRoster(c);
+    let h = vc(); if (!c || S.params[0] === 'new' || S.params[1] === 'edit') return h;
+    const own = !!(meId() && c.created_by === meId()), member = !!(c.isMember || own);
+    const extra = (member ? '<button class="btn small ghost" type="button" data-action="ts-poster">' + icon('i-print') + ' QR poster</button>' : '')
+      + '<a class="btn small ghost" href="' + tsRosterHash(c) + '">' + icon('i-passport') + ' Roster</a>'
+      + '<button class="btn small ghost" type="button" data-action="copy" data-text="' + esc(tsRosterUrl(c)) + '">' + icon('i-link') + ' Copy employer link</button>';
+    const anchor = 'data-action="copy" data-text="' + esc(crewInvite(c)) + '">' + icon('i-link') + ' Copy invite</button>';
+    const i = h.indexOf(anchor); if (i < 0) return h;
+    return h.slice(0, i + anchor.length) + extra + h.slice(i + anchor.length);
+  }; VIEWS.crews = viewCrewPage; }
+
+  // ---- 4) starter checklist ----
+  const ST = { posts: {}, busy: false };
+  const stKey = () => 'kallus.starter.' + meId();
+  async function loadMyPosts() { const id = meId(); if (!id || ST.busy) return; ST.busy = true; try { const l = await KallusAPI.listUserPosts(id, id); ST.posts[id] = (l || []).filter((p) => !p.hidden).length; } catch {} ST.busy = false;
+    if (S.route === 'passport') { const el = document.getElementById('ts-start'); const html = starterHtml(); if (el && !html) el.remove(); else if (el && html) el.outerHTML = html; else if (!el && html) { const v = document.querySelector('#view .ppx-hero'); if (v) v.insertAdjacentHTML('beforebegin', html); } } }
+  function starterHtml() {
+    if (!S.me || !meId() || isEmployer() || !S.pp) return '';
+    let dis = false; try { dis = !!localStorage.getItem(stKey()); } catch {}
+    if (dis) return '';
+    const posts = Math.max(ST.posts[meId()] ?? 0, (S.pp.work || []).length, Number(S.me.stats?.workEntriesWithPhotos || 0));
+    const tl = S.tl && S.tl.uid === meId() ? (S.tl.items || []).length : null;
+    const crews = (S.me.crews || []).length;
+    const s1 = posts >= 3, s2 = tl != null && tl >= 1, s3 = crews >= 1;
+    if (s1 && s2 && s3) return '';
+    const done = [s1, s2, s3].filter(Boolean).length;
+    const step = (ok, n, title, sub, act) => '<li class="ts-step' + (ok ? ' done' : '') + '"><span class="ts-ck" aria-hidden="true">' + (ok ? '✓' : n) + '</span><div class="grow" style="min-width:0"><b class="sm">' + title + '</b><div class="xs muted">' + sub + '</div></div>' + (ok ? '<span class="xs ts-ok">Done</span>' : act) + '</li>';
+    return '<section class="card ts-start" id="ts-start" aria-labelledby="ts-start-h"><div class="row between" style="gap:8px"><div class="grow" style="min-width:0"><div class="xs ts-k">Starter checklist · ' + done + '/3</div><h3 id="ts-start-h" class="ts-h">Get contractor-ready</h3></div>'
+      + '<button class="iconbtn" type="button" data-action="ts-start-x" aria-label="Dismiss starter checklist">' + icon('i-x') + '</button></div>'
+      + '<div class="ts-bar" aria-hidden="true"><span style="width:' + Math.round(done / 3 * 100) + '%"></span></div>'
+      + '<ol class="ts-steps">'
+      + step(s1, 1, 'Post 3 shop or jobsite builds', Math.min(posts, 3) + '/3 posted · photos of your work are your proof', '<a class="btn small gold" href="#/compose">Post</a>')
+      + step(s2, 2, 'Add your starter tools', tl == null ? 'Show contractors what you run' : tl + ' added · show contractors what you run', '<button class="btn small gold" type="button" data-action="tl-add">Add</button>')
+      + step(s3, 3, 'Join a crew & share your Passport', 'Crews get your work seen by classmates and contractors', '<a class="btn small gold" href="#/crews">Find a crew</a>')
+      + '</ol></section>';
+  }
+  { const v = VIEWS.passport; VIEWS.passport = () => { const h = v(); const s = starterHtml(); return s ? s + h : h; }; }
+  { const lr = loadRoute; loadRoute = async () => { await lr(); if (S.route === 'passport' && meId() && !isEmployer()) loadMyPosts(); }; }
+  Object.assign(ACTIONS, { 'ts-start-x': () => { try { localStorage.setItem(stKey(), '1'); } catch {} document.getElementById('ts-start')?.remove(); } });
+
+  // after each render: join hint on the crew page
+  { const rd = render; render = function () { const r = rd.apply(this, arguments); try { crewJoinHint(); } catch (e) { console.warn(e); } return r; }; }
+  window.__ts82 = { drawPoster, tsJoinUrl, tsRosterUrl, joinGet };
+}
