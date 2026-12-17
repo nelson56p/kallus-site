@@ -1491,3 +1491,13 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 /* v84: signed-out public pages (How Kallus works, For trade schools) on desktop: the side nav is hidden, so keep the view in a full-width centered column instead of the 240px nav track. */
 @media (min-width: 960px){ body.bare .shell, body.bare .shell.no-aside{grid-template-columns:minmax(0,680px)} }
 .sch-dir-link{align-self:flex-start}
+
+/* v85: Search > Crews action strip + Me rows for Crews / For trade schools */
+.sc-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 -2px}
+.sc-actions .sc-start{min-height:44px;padding:0 16px;font-size:14px;border-radius:12px;flex:none}
+.sc-actions .sc-schools{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line2);background:var(--card);color:var(--gold-t);font-size:13.5px;font-weight:700;text-decoration:none;flex:none}
+.sc-actions .sc-schools .sch-grad{width:16px;height:16px}
+#sc-actions+.stack{margin-top:10px!important}
+.sres .tsc-badge.sm{margin-top:5px;white-space:normal}
+.me-schools .sch-grad{width:18px;height:18px;color:var(--gold-t)}
+@media (max-width:359px){.sc-actions .sc-start,.sc-actions .sc-schools{flex:1 1 auto;justify-content:center}}

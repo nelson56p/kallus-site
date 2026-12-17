@@ -6951,3 +6951,38 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   { const v = viewCrewsList; viewCrewsList = () => v().replace('<div id="cl-body">', '<a class="sch-dir-link" href="#/schools">' + grad + ' <span>For trade schools</span> <span aria-hidden="true">\u2192</span></a><div id="cl-body">'); }
   window.__v84 = { viewSchools };
 }
+
+// v85: Crew and trade school tools one tap away, no hunting.
+// Search > Crews: an action strip right above the crew list with "Start a crew" (#/crews/new) and "For trade schools" (#/schools).
+// It sits outside the results area in its own wrapper, so typing in the search box (which re-renders results) never moves or hides it,
+// and it only exists on the Crews tab. School cohort rows in Search > Crews get the same school / verified badge as the Crews directory.
+// Me: one-tap "Crews" and "For trade schools" rows near the top, in the existing Me row style. No database changes.
+{
+  const grad = '<svg class="i sch-grad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 9.5 12 5l9.5 4.5L12 14z"/><path d="M6.5 11.6V16c0 1.4 2.5 2.6 5.5 2.6s5.5-1.2 5.5-2.6v-4.4"/><path d="M21.5 9.5v5"/></svg>';
+  const strip = () => '<div class="sc-actions" id="sc-actions" role="group" aria-label="Crew actions"><a class="btn gold sc-start" href="#/crews/new">' + icon('i-plus') + ' Start a crew</a><a class="sc-schools" href="#/schools">' + grad + ' <span>For trade schools</span> <span aria-hidden="true">\u2192</span></a></div>';
+  const STACK = '<div class="stack" style="margin-top:12px">';
+  { const vs = viewSearch; viewSearch = () => { const h = vs(); if (S.search?.tab !== 'crews') return h; const i = h.indexOf(STACK); return i < 0 ? h : h.slice(0, i) + strip() + h.slice(i); }; VIEWS.search = viewSearch; }
+
+  function decorateSearchCrews() {
+    if (S.route !== 'search' || S.search?.tab !== 'crews') return;
+    const T = window.__ts83; if (!T) return;
+    document.querySelectorAll('#view .sres').forEach((row) => {
+      const a = row.querySelector('a[href^="#/crews/"]'); if (!a) return;
+      const key = decodeURIComponent((a.getAttribute('href') || '').replace(/^#\/crews\//, '').split(/[?/]/)[0]);
+      const c = (S.crews || []).find((x) => x.slug === key || x.id === key); const old = a.querySelector('.tsc-badge');
+      if (!c || !T.isSchool(c)) { old?.remove(); return; }
+      if (old) return; (a.querySelector('.grow') || a).insertAdjacentHTML('beforeend', T.schoolBadge(c, 'sm'));
+    });
+  }
+  { const r = render; render = function () { const out = r.apply(this, arguments); try { decorateSearchCrews(); } catch {} return out; }; }
+
+  const meRows = () => !S.me ? '' :
+    '<a class="card section me-jobs me-crews" href="#/crews">' + '<span class="cicon sm">' + icon('i-crew') + '</span><span class="grow"><b class="sm">Crews</b><span class="xs muted">Your crews, find a crew, or start one</span></span><span aria-hidden="true">\u203a</span></a>'
+    + '<a class="card section me-jobs me-schools" href="#/schools"><span class="cicon sm">' + grad + '</span><span class="grow"><b class="sm">For trade schools</b><span class="xs muted">Class cohorts, QR posters &amp; endorsements</span></span><span aria-hidden="true">\u203a</span></a>';
+  { const vm = viewMe; viewMe = () => { let h = vm(); const rows = meRows(); if (!rows || h.includes('me-schools')) return h;
+      const help = 'data-action="go-help">'; const i = h.indexOf(help);
+      if (i >= 0) { const end = h.indexOf('</button>', i); if (end >= 0) return h.slice(0, end + 9) + rows + h.slice(end + 9); }
+      const m = '</section>'; const j = h.indexOf(m); return j < 0 ? h + rows : h.slice(0, j + m.length) + rows + h.slice(j + m.length); };
+    VIEWS.me = viewMe; }
+  window.__v85 = { decorateSearchCrews };
+}
