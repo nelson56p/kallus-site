@@ -1501,3 +1501,6 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .sres .tsc-badge.sm{margin-top:5px;white-space:normal}
 .me-schools .sch-grad{width:18px;height:18px;color:var(--gold-t)}
 @media (max-width:359px){.sc-actions .sc-start,.sc-actions .sc-schools{flex:1 1 auto;justify-content:center}}
+
+/* v86: handout PDF link styled as the old button (anchors get no button cursor by default) */
+a.sch-print{cursor:pointer;text-decoration:none;-webkit-tap-highlight-color:transparent}

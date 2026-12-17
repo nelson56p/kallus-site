@@ -6864,7 +6864,8 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
 // Public: signed-out visitors (program directors, deans, shop instructors) read it with no app chrome; signed-in members reach it from the
 // Crews directory link, with the normal app chrome. "Start a class cohort" opens Start a crew (#/crews/new) when signed in or in the demo;
 // signed out it opens Create account and remembers #/crews/new (kallus.next), so after sign-up + onboarding they land on Start a crew.
-// Print / save handout prints the page itself, restyled light on white paper. No database changes.
+// v86: the handout button is a real link to the hosted 2-page PDF (/kallus-trade-school-handout.pdf, new tab), because window.print() does nothing
+// inside the iPhone home-screen app. Cmd/Ctrl+P on desktop still uses the light print styles. No database changes.
 {
   const SCHOOLS_URL = 'https://kallus.app/schools';
   const START = '#/crews/new';
@@ -6883,21 +6884,21 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       + '<p class="sch-lead">Give your students a worker-owned record of real builds, tools and instructor endorsements.<br class="sch-br"> Share one employer-ready class roster with visiting contractors.</p>'
       + '<div class="sch-cta">'
       + '<button class="btn gold sch-start" type="button" data-action="sch-start">' + ic('plus') + ' Start a class cohort</button>'
-      + '<button class="btn sch-print" type="button" data-action="sch-print">' + ic('print') + ' Print / save handout</button>'
+      + '<a class="btn sch-print" href="/kallus-trade-school-handout.pdf" target="_blank" rel="noopener">' + ic('print') + ' Open handout (PDF)</a>'
       + '</div>'
       + '<p class="sch-hero-sub">' + (out ? 'Free pilot for trade schools. No IT setup or LMS integration.' : '<a href="#/crews">Browse crews <span aria-hidden="true">→</span></a>') + '</p>'
       + '</header>';
     const admin = [
-      ['Shareable, employer-ready class rosters.', 'Tap <b>Copy employer link</b> and send visiting contractors your live cohort roster.'],
-      ['Verifiable graduate portfolios.', 'Real build photos, tools, certs and instructor endorsements on every student’s Passport.'],
+      ['Shareable, employer-ready class rosters.', ' Tap <b>Copy employer link</b> and send visiting contractors your live cohort roster.'],
+      ['Verifiable graduate portfolios.', ' Real build photos, tools, certs and instructor endorsements on every student’s Passport.'],
       ['Verified School badge', ' on your cohort, shown on the crew page, the Crews directory and the roster.'],
-      ['Zero IT setup or LMS integration.', 'It runs in the browser and on phones. Nothing to install on school systems.'],
+      ['Zero IT setup or LMS integration.', ' It runs in the browser and on phones. Nothing to install on school systems.'],
       ['Free pilot', ' for trade schools.'],
     ];
     const instr = [
-      ['5-minute setup.', 'Start a crew, turn on School Cohort, and you’re ready for class.'],
-      ['Shop-Wall QR Poster.', 'An auto-generated, printable 8.5×11" poster for Day 1. Students scan once and join.'],
-      ['Student starter checklist.', 'The built-in 3-step “Get contractor-ready” checklist helps students finish their Passport.'],
+      ['5-minute setup.', ' Start a crew, turn on School Cohort, and you’re ready for class.'],
+      ['Shop-Wall QR Poster.', ' An auto-generated, printable 8.5×11" poster for Day 1. Students scan once and join.'],
+      ['Student starter checklist.', ' The built-in 3-step “Get contractor-ready” checklist helps students finish their Passport.'],
       ['One-tap <b>Endorse</b>', ' right from the roster or Members sheet: skill or module, a short note, optional hours and level. Revoke anytime.'],
     ];
     const li = (rows) => '<ul class="sch-ul">' + rows.map(([a, b]) => '<li>' + check + '<span>' + a + b + '</span></li>').join('') + '</ul>';
@@ -6940,7 +6941,6 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       S.crewDraft = null; go(START);
     },
     'sch-signin': () => { S.authTab = 'signin'; S.authMsg = null; go('#/auth'); },
-    'sch-print': () => { try { window.print(); } catch { toast('Printing isn’t available here. Save this page as a PDF from your browser’s share menu.', true); } },
     'sch-copy': async () => { await copyText(SCHOOLS_URL); toast('Link copied: kallus.app/schools'); },
   });
 
