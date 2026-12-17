@@ -2496,7 +2496,7 @@ function syncCrewForm(form) {
 function viewCrewPage() {
   if (S.params[0] === 'new') return viewCrewForm(null);
   const c = S.crewPage;
-  if (!c && S.crewMiss && S.crewMiss === S.params[0]) return `<div class="empty crew-missing"><h3 style="margin:0 0 6px;color:var(--ink)">Crew not found</h3><p class="sm" style="margin:0 0 14px">It may have been deleted, or the link is wrong.</p><button class="btn small gold" type="button" data-action="back">Back</button></div>`;
+  if (!c && (!S.params[0] || (S.crewMiss && S.crewMiss === S.params[0]))) return `<div class="empty crew-missing"><h3 style="margin:0 0 6px;color:var(--ink)">Crew not found</h3><p class="sm" style="margin:0 0 14px">It may have been deleted, or the link is wrong.</p><button class="btn small gold" type="button" data-action="back">Back</button></div>`;
   if (!c) return skel(2);
   const own = !!(meId() && c.created_by === meId());
   if (S.params[1] === 'edit') return own ? viewCrewForm(c) : empty('Only the person who started this crew can edit it.');
