@@ -1517,3 +1517,49 @@ a.sch-print{cursor:pointer;text-decoration:none;-webkit-tap-highlight-color:tran
 .cf-roster-toggle{background:var(--card);border:1px solid var(--line);border-radius:12px;min-height:56px}
 .crew-form{margin-bottom:20px}
 .crew-form .btn{min-height:44px}
+
+/* ===== v88: Crews rail redesign + crew photo / logo ===== */
+.cicon.coin{border-radius:999px;border:0;position:relative;overflow:visible;box-shadow:inset 0 0 0 1px rgba(243,213,144,.22),0 1px 2px rgba(28,25,23,.18)}
+.cicon.coin .coin-in{position:absolute;inset:0;border-radius:999px;overflow:hidden;display:grid;place-items:center}
+.cicon.coin svg{width:56%;height:56%}
+.cicon.coin.sm svg{width:58%;height:58%}
+.cicon.coin .cr-img{width:100%;height:100%;object-fit:cover;display:block}
+.cicon.coin .cglyph{font-size:1em;line-height:1}
+.cicon.coin.sm{width:36px;height:36px}
+.cicon.coin.md{width:44px;height:44px}
+.cicon.coin.lg{width:68px;height:68px}
+.cr-sb{position:absolute;right:-3px;bottom:-3px;width:20px;height:20px;border-radius:999px;background:#1C1917;color:#F3D590;display:grid;place-items:center;box-shadow:0 0 0 2px var(--bg,#f3f1ec)}
+.cr-sb svg{width:12px!important;height:12px!important}
+.cr-sb.v{background:linear-gradient(135deg,#E7C472,#B87D24);color:#1C1917}
+.cicon.coin.lg .cr-sb{width:24px;height:24px;right:-2px;bottom:-2px}
+.cicon.coin.lg .cr-sb svg{width:14px!important;height:14px!important}
+
+/* rail */
+.stories.cr88{gap:10px;padding-top:8px;padding-bottom:12px}
+.stories.cr88 .st{width:76px;gap:6px;align-content:start}
+.stories.cr88 .st-r{position:relative;width:68px;height:68px;padding:0;background:none;display:grid;place-items:center;border-radius:999px}
+.stories.cr88 .st-r{background:#D6CFC2;padding:2.5px}
+.stories.cr88 .st.crew.is-active .st-r,.stories.cr88 .st.person .st-r{background:linear-gradient(135deg,#D9A441 0%,#B87D24 50%,#E7C472 100%)}
+.stories.cr88 .st-r>.st-in{width:58px!important;height:58px!important;border:0!important;border-radius:999px;display:grid;place-items:center;position:relative;background:var(--bg,#f3f1ec);padding:2.5px;box-sizing:border-box}
+.stories.cr88 .st-in>.cicon,.stories.cr88 .st-in>.av,.stories.cr88 .st-in>.st-new{width:53px!important;height:53px!important;border-radius:999px!important;border:0!important;font-size:17px}
+.stories.cr88 .st-in>.cicon .cr-sb{right:-2px;bottom:-2px;width:20px;height:20px;box-shadow:0 0 0 2px var(--bg,#f3f1ec)}
+.stories.cr88 .st.new .st-r{background:transparent;padding:0;border:2px dashed #B3AA9A}
+.stories.cr88 .st-new.cr-new{background:var(--card,#fff);color:var(--ink,#1c1a16);display:grid;place-items:center;box-shadow:0 1px 2px rgba(28,25,23,.06)}
+.stories.cr88 .st-new.cr-new svg{width:24px;height:24px;stroke-width:2.4}
+.stories.cr88 .st-l{font-size:11.5px;line-height:1.18;max-width:76px;width:76px;white-space:normal;overflow:hidden;text-overflow:clip;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-align:center;overflow-wrap:anywhere;word-break:normal;font-weight:500;color:var(--body)}
+.stories.cr88 .st:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:12px}
+
+/* picker */
+.cr-pick{display:flex;gap:14px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--card2,#f6f4ef)}
+.cr-pick-coin{flex:none;width:74px;height:74px;border-radius:999px;display:grid;place-items:center;background:var(--bg);box-shadow:0 0 0 2.5px var(--bg),0 0 0 5px #D6CFC2}
+.cr-pick-coin .cicon{width:74px!important;height:74px!important}
+.cr-pick-t{font-weight:700}
+.cr-pick-d{margin:2px 0 8px}
+.cr-pick-b{gap:6px}
+.cr-pick .btn{min-height:44px}
+.cr-pick label.btn{cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.cr-pick label.btn:focus-within{outline:2px solid var(--gold);outline-offset:2px}
+.cr-pick-s{margin-top:6px;color:var(--gold-t)}
+.cr-pick-s:empty{display:none}
+.cicon.coin.sm .cr-sb{width:16px;height:16px;right:-3px;bottom:-3px}
+.cicon.coin.sm .cr-sb svg{width:10px!important;height:10px!important}
