@@ -12,6 +12,7 @@ import qrcode from '/vendor/qrcode.mjs?v=e3793ea824';   // qrcode-generator 1.4.
 // Map them onto the hash router before anything else reads the URL.
 (() => {
   if (/^\/(proof|vibe)\/?$/.test(location.pathname)) { history.replaceState(null, '', `/${location.search}#/proof`); return; }   // kallus.app/proof (old: /vibe)
+  if (/^\/landing\/?$/.test(location.pathname)) { history.replaceState(null, '', `/${location.search}#/landing`); return; }   // v95: kallus.app/landing (landing preview, also when signed in)
   if (/^\/help\/?$/.test(location.pathname)) { history.replaceState(null, '', `/${location.search}#/help`); return; }   // kallus.app/help (public)
   if (/^\/schools\/?$/.test(location.pathname)) { history.replaceState(null, '', `/${location.search}#/schools`); return; }   // kallus.app/schools (public, v84)
   if (/^\/admin\/?$/.test(location.pathname)) { history.replaceState(null, '', `/${location.search}#/admin`); return; }   // kallus.app/admin (admins only)
@@ -3657,10 +3658,11 @@ async function route() {
   S.hashQuery = new URLSearchParams(hashQs);
   let r = parts[0] || 'crew';
   if (r === 'proof' || r === 'vibe') r = 'crew';   // Proof (was Vibe): #/proof is the feed; #/vibe and #/crew still open it
+  const landingPreview = parts[0] === 'landing';   // v95: #/landing shows the flagship landing page in any state (signed in, signed out, demo) without touching the session
   if (!VIEWS[r]) r = 'crew';
   if (LIVE) {   // auth gate: public token pages stay open; everything else needs a session + finished onboarding
     const pub = ['confirm', 'share', 'help', 'schools'];
-    if (!S.session) { if (!pub.includes(r)) { if (r !== 'auth' && parts.length && parts[0] !== 'crew' && parts[0] !== 'proof' && parts[0] !== 'vibe') rememberNext(location.hash); r = 'auth'; loadInvite();
+    if (!S.session) { if (!pub.includes(r)) { if (r !== 'auth' && parts.length && parts[0] !== 'crew' && parts[0] !== 'proof' && parts[0] !== 'vibe' && parts[0] !== 'landing') rememberNext(location.hash); r = 'auth'; loadInvite();
       // v91: plain / (no deep link, not #/auth) shows the flagship landing page; #/auth and every remembered deep link keep the sign-in / invite screen.
       if ((!parts.length && !/^#\/?auth/.test(location.hash || '')) || parts[0] === 'how' || parts[0] === 'who' || parts[0] === 'showcase' || parts[0] === 'passport') r = 'landing'; } }   // v94: in-page landing anchors #showcase / #passport
     else {
@@ -3673,6 +3675,7 @@ async function route() {
       else if (!incomplete && (r === 'auth' || r === 'onboard')) { const nx = takeNext(); if (nx) { location.replace(nx); return; } r = 'crew'; }
     }
   }
+  if (landingPreview) r = 'landing';   // v95: after the auth gate, so a signed-in or demo visitor sees the landing preview instead of being sent to Proof / sign-in
   if (r === 'u' && String(parts[1] || '').startsWith('@') && (!LIVE || S.session)) {   // #/u/@username (from kallus.app/@username)
     const id = await KallusAPI.profileByHandle(parts[1]).catch(() => null);
     if (id) { location.replace(`#/u/${encodeURIComponent(id)}${parts[2] === 'connections' ? '/connections' : ''}`); return; }
@@ -7342,7 +7345,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
     const nav = '<header class="lx-nav"><div class="lx-nav-in">'
       + '<a class="lp-brand lx-brand" href="/" aria-label="Kallus home">' + LP_LOGO + '<span class="wordmark">KALLUS</span></a>'
       + '<nav class="lx-nav-l" aria-label="Landing"><a href="#showcase">Showcase</a><a href="/#/schools">Trade schools</a></nav>'
-      + '<a class="lx-signin" href="#/auth" data-action="lp-signin">Sign in</a>'
+      + ((LIVE && S.session) ? '<a class="lx-signin" href="#/proof">Back to app</a>' : '<a class="lx-signin" href="#/auth" data-action="lp-signin">Sign in</a>')
       + '</div></header>';
 
     const hero = '<section class="lx-hero">'
