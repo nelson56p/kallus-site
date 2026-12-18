@@ -7269,7 +7269,8 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
 // public pages (#/help, #/schools, confirm, share) still open directly, Demo Mode (?demo=1) and signed-in sessions never see it.
 {
   const LP_STORE = 'https://apps.apple.com/us/app/kallus/id6762303525';
-  const LP_LOGO = '<svg class="lp-logo-i" aria-hidden="true"><use href="#i-logo"/></svg>';
+  // v93: full mountain-diamond Kallus emblem (same artwork as /icon.svg, without the black app-icon tile) replaces the empty diamond outline on the landing page.
+  const LP_LOGO = '<svg class="lp-logo-i" aria-hidden="true"><use href="#i-emblem"/></svg>';
   const lpIc = (n) => '<svg class="lp-i" aria-hidden="true"><use href="#i-' + n + '"/></svg>';
   const LP_APPLE = '<svg class="lp-apple" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.37 12.63c.02 2.6 2.28 3.47 2.3 3.48-.02.06-.36 1.23-1.19 2.44-.72 1.05-1.46 2.09-2.64 2.11-1.15.02-1.52-.68-2.84-.68-1.31 0-1.72.66-2.81.7-1.13.04-1.99-1.13-2.71-2.17-1.48-2.14-2.61-6.05-1.09-8.69.75-1.31 2.1-2.14 3.56-2.16 1.11-.02 2.16.75 2.84.75.68 0 1.96-.93 3.3-.79.56.02 2.14.23 3.15 1.71-.08.05-1.88 1.1-1.87 3.3zM14.2 5.36c.6-.73 1.01-1.74.9-2.75-.87.04-1.92.58-2.54 1.31-.56.64-1.05 1.67-.92 2.66.97.07 1.96-.49 2.56-1.22z"/></svg>';
   const lpStore = (cls) => '<a class="lp-btn lp-btn-gold ' + cls + '" href="' + LP_STORE + '" target="_blank" rel="noopener noreferrer">' + LP_APPLE + '<span>Get Kallus on the App Store</span></a>';
@@ -7289,7 +7290,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       +   '<div class="lp-pass-top"><span class="lp-pass-k">Work Passport</span><span class="lp-pass-id">' + LP_LOGO + '</span></div>'
       +   '<div class="lp-who"><span class="lp-av">CL</span><div class="lp-who-t"><div class="lp-name">Cody Larsen ' + seal + '</div><div class="lp-sub">@cody · Journeyman Electrician · Bozeman, MT</div><div class="lp-open"><span></span>Open to work</div></div></div>'
       +   '<div class="lp-sec"><span>Highlights</span><span class="lp-sec-n">3</span></div>'
-      +   '<div class="lp-hl"><span class="lp-hl-p">' + sceneSvg('panel', false) + '</span><span class="lp-hl-p">' + sceneSvg('conduit', false) + '</span><span class="lp-hl-p">' + sceneSvg('solar', false) + '</span></div>'
+      +   '<div class="lp-hl"><span class="lp-hl-p">' + '<img src="/demo/work/panel.webp" alt="" width="600" height="450" decoding="async">' + '</span><span class="lp-hl-p">' + '<img src="/demo/work/conduit.webp" alt="" width="600" height="450" decoding="async">' + '</span><span class="lp-hl-p">' + '<img src="/demo/work/solar.webp" alt="" width="600" height="450" decoding="async">' + '</span></div>'
       +   '<div class="lp-sec"><span>Tools</span><span class="lp-sec-n">4</span></div>'
       +   '<div class="lp-tools"><span><img src="/demo/tools/milwaukee-hammer-drill.webp" alt="" loading="lazy" decoding="async"></span><span><img src="/demo/tools/klein-clamp-meter.webp" alt="" loading="lazy" decoding="async"></span><span><img src="/demo/tools/dewalt-impact-driver.webp" alt="" loading="lazy" decoding="async"></span><span><img src="/demo/tools/greenlee-bender.webp" alt="" loading="lazy" decoding="async"></span></div>'
       +   '<div class="lp-vouch">' + seal + '<span><b>Endorsed by Ben Hartley</b> · “Clean landings. Textbook work.”</span></div>'
@@ -7305,7 +7306,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       +   '</div>'
       + '</div>'
       + '<div class="lp-proof">'
-      +   '<span class="lp-proof-p">' + sceneSvg('weld', false) + '</span>'
+      +   '<span class="lp-proof-p">' + '<img src="/demo/work/weld.webp" alt="" width="600" height="450" decoding="async">' + '</span>'
       +   '<div class="lp-proof-t"><span class="lp-proof-k">Proof of work</span><b>Structural weld, shop fab</b><span class="lp-proof-s">' + lpIc('check') + ' Confirmed by crew lead</span></div>'
       + '</div>'
       + '<div class="lp-demo-note">Preview uses demo content</div>'
