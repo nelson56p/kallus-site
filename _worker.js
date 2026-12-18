@@ -1,4 +1,4 @@
-// Kallus AI helpers (Pages advanced-mode worker). Only /api/* reaches this code (_routes.json); everything else is static.
+// Kallus AI helpers (Pages advanced-mode worker). Only /api/* and /crews/* reach this code (_routes.json); everything else is static. /crews/* serves index.html with per-crew link-preview tags (v92).
 // Privacy: photos are passed to Workers AI and never stored; no prompts, photos, names or AI output are logged by this worker.
 // Members' own outcome rows (what they kept, edited or discarded) are written by the app to public.ai_events (migration 022).
 const SB = 'https://vkqntqdywdkfgtxuqvez.supabase.co';
@@ -276,10 +276,106 @@ async function media(req, url, ctx) {
   return res;
 }
 
+
+// Crew invite link previews (v92) ------------------------------------------------------------------------------------
+// /crews/<slug> is served by this worker so iMessage / Open Graph crawlers see "Join <crew> on Kallus", a one-line summary and the
+// crew photo. The page body is the normal index.html (same SRI hashes); only <head> meta tags change. Any miss, timeout or error
+// returns index.html unchanged, so the SPA always loads. /crews/<slug>/card.jpg streams the crew photo with HTTP 200 (the /api/m
+// route answers 302 to a signed URL, which link-preview crawlers may not treat as an image). Data comes from the public, rate-limited
+// crew_invite_preview RPC with the publishable key; no secret is used here.
+const CREW_PAGE_RE = /^\/crews\/([^/]{1,240})\/?$/;
+const CREW_CARD_RE = /^\/crews\/([^/]{1,240})\/card\.jpg$/;
+const CREW_PHOTO_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/crew\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/;
+const CREW_MS = 2500;
+const CREW_TRADES = { electrical: 'Electrical', lineman: 'Lineman', plumbing: 'Plumbing', pipefitting: 'Pipefitting', hvac: 'HVAC', solar: 'Solar', elevator: 'Elevator', carpentry: 'Carpentry', timber_frame: 'Timber framing', roofing: 'Roofing', drywall_paint: 'Drywall & paint', masonry: 'Masonry', concrete: 'Concrete', flooring: 'Flooring', insulation: 'Insulation', glazing: 'Glazing', heavy_equipment: 'Heavy equipment', diesel_mechanic: 'Diesel / heavy mechanic', welding: 'Welding', ironwork: 'Ironwork', millwright: 'Millwright', landscaping: 'Landscaping', apprentice: 'Apprentice / new', other: 'Other trade' };
+
+async function crewPreviewFor(key) {
+  if (!key || key.length > 80 || key === 'new') return null;
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), CREW_MS);
+  try {
+    const r = await fetch(SB + '/rest/v1/rpc/crew_invite_preview', { method: 'POST', signal: ctl.signal, headers: { apikey: ANON, authorization: 'Bearer ' + ANON, 'content-type': 'application/json' }, body: JSON.stringify({ p_key: key }) });
+    if (!r.ok) return null;
+    const c = await r.json().catch(() => null);
+    return c && typeof c === 'object' && typeof c.name === 'string' && c.name.trim() ? c : null;
+  } catch { return null; } finally { clearTimeout(t); }
+}
+const crewKeyOf = (raw) => { try { return decodeURIComponent(raw).trim().toLowerCase(); } catch { return null; } };
+const oneLine = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
+function crewSummary(c) {
+  const school = c.is_school_cohort === true || c.crew_type === 'school_cohort';
+  const lead = school ? (oneLine(c.school_name, 80) ? 'School cohort \u00b7 ' + oneLine(c.school_name, 80) : 'School cohort') : (c.kind === 'passion' ? 'Passion crew' : (CREW_TRADES[c.trade] || 'Trade crew'));
+  const n = Number(c.memberCount);
+  const bits = [lead, oneLine(c.region, 60), Number.isFinite(n) && n >= 0 ? n + (n === 1 ? ' member' : ' members') : ''].filter(Boolean);
+  const desc = oneLine(c.description, 140);
+  return bits.join(' \u00b7 ') + (desc ? ' \u2014 ' + desc : '');
+}
+const crewHasPhoto = (c) => typeof c?.avatar_url === 'string' && CREW_PHOTO_RE.test(c.avatar_url);
+
+async function crewPage(req, env, url, rawKey) {
+  const base = await env.ASSETS.fetch(new URL('/index.html', url.origin));
+  try {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return base;
+    if (!base.ok || !/text\/html/i.test(base.headers.get('content-type') || '')) return base;
+    const key = crewKeyOf(rawKey);
+    const c = await crewPreviewFor(key);
+    if (!c) return base;
+    const slug = encodeURIComponent(String(c.slug || key));
+    const title = 'Join ' + oneLine(c.name, 80) + ' on Kallus';
+    const desc = crewSummary(c);
+    const photo = crewHasPhoto(c);
+    const img = photo ? url.origin + '/crews/' + slug + '/card.jpg' : null;
+    const meta = (attr, name, value) => ({ element(el) { el.setAttribute('content', value); } , attr, name });
+    let rw = new HTMLRewriter()
+      .on('title', { element(el) { el.setInnerContent(title); } })
+      .on('meta[name="description"]', { element(el) { el.setAttribute('content', desc); } })
+      .on('meta[property="og:title"]', { element(el) { el.setAttribute('content', title); } })
+      .on('meta[property="og:description"]', { element(el) { el.setAttribute('content', desc); } })
+      .on('meta[property="og:url"]', { element(el) { el.setAttribute('content', 'https://kallus.app/crews/' + slug); } })
+      .on('meta[name="twitter:title"]', { element(el) { el.setAttribute('content', title); } })
+      .on('meta[name="twitter:description"]', { element(el) { el.setAttribute('content', desc); } })
+      .on('link[rel="canonical"]', { element(el) { el.setAttribute('href', 'https://kallus.app/crews/' + slug); } });
+    if (photo) rw = rw
+      .on('meta[property="og:image"]', { element(el) { el.setAttribute('content', img); } })
+      .on('meta[name="twitter:image"]', { element(el) { el.setAttribute('content', img); } })
+      .on('meta[property="og:image:type"]', { element(el) { el.setAttribute('content', 'image/jpeg'); } })
+      .on('meta[property="og:image:width"]', { element(el) { el.remove(); } })
+      .on('meta[property="og:image:height"]', { element(el) { el.remove(); } });
+    rw = rw
+      .on('meta[property="og:image:alt"]', { element(el) { el.setAttribute('content', title); } });
+    const out = rw.transform(base);
+    const h = new Headers(out.headers); h.set('cache-control', 'public, max-age=0, must-revalidate');
+    return new Response(req.method === 'HEAD' ? null : out.body, { status: 200, headers: h });
+  } catch { return base; }
+}
+
+async function crewCard(req, env, rawKey) {
+  const fallback = () => env.ASSETS.fetch(new URL('/share-card.png', req.url));
+  if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('GET only', { status: 405 });
+  try {
+    const c = await crewPreviewFor(crewKeyOf(rawKey));
+    if (!crewHasPhoto(c)) return fallback();
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), CREW_MS + 1500);
+    try {
+      const s = await fetch(SB + '/storage/v1/object/sign/post-photos/' + c.avatar_url, { method: 'POST', signal: ctl.signal, headers: { apikey: ANON, 'content-type': 'application/json' }, body: JSON.stringify({ expiresIn: 600 }) });
+      const j = await s.json().catch(() => null), p = j && (j.signedURL || j.signedUrl);
+      if (!s.ok || !p) return fallback();
+      const img = await fetch(SB + '/storage/v1' + p, { signal: ctl.signal });
+      const ct = img.headers.get('content-type') || '';
+      if (!img.ok || !/^image\//.test(ct)) return fallback();
+      const body = await img.arrayBuffer();
+      return new Response(req.method === 'HEAD' ? null : body, { status: 200, headers: { 'content-type': ct, 'content-length': String(body.byteLength), 'cache-control': 'public, max-age=600', 'x-content-type-options': 'nosniff' } });
+    } finally { clearTimeout(t); }
+  } catch { return fallback(); }
+}
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
-    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+    if (!url.pathname.startsWith('/api/')) {
+      const card = url.pathname.match(CREW_CARD_RE); if (card) return crewCard(req, env, card[1]);
+      const page = url.pathname.match(CREW_PAGE_RE); if (page) return crewPage(req, env, url, page[1]);
+      return env.ASSETS.fetch(req);
+    }
     if (url.pathname.startsWith('/api/m/')) return media(req, url, ctx);
     if (req.method !== 'POST') return fail(405, 'POST only');
     const o = req.headers.get('origin'); if (o && o !== url.origin) return fail(403, 'Wrong origin');
