@@ -7354,7 +7354,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       + '<div class="lx-hero-scrim" aria-hidden="true"></div>'
       + '<div class="lx-hero-in"><div class="lx-hero-copy">'
       +   '<p class="lx-kicker"><span class="lx-kicker-d" aria-hidden="true"></span>Kallus · The Work Passport for the trades</p>'
-      +   '<h1 class="lx-h1"><span>Built by hand.</span> <em>Proven forever.</em></h1>'
+      +   '<h1 class="lx-h1"><span>The work speaks.</span> <em>Keep the receipts.</em></h1>'
       +   '<p class="lx-motto">Your reputation should travel as far as your skills do.</p>'
       +   '<div class="lx-cta">' + lpStore('lx-cta-main')
       +     '<div class="lx-cta-2"><a class="lp-btn lx-btn-glass" href="#/auth" data-action="lp-join">Sign in / Join free</a><a class="lx-demo" href="/?demo=1">Explore live demo <span aria-hidden="true">→</span></a></div>'
