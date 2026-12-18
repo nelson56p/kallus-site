@@ -6974,7 +6974,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       ['Shareable, employer-ready class rosters.', ' Tap <b>Copy employer link</b> and send visiting contractors your live cohort roster.'],
       ['Verifiable graduate portfolios.', ' Real build photos, tools, certs and instructor endorsements on every student’s Passport.'],
       ['Verified School badge', ' on your cohort, shown on the crew page, the Crews directory and the roster.'],
-      ['Zero IT setup or LMS integration.', ' It runs in the browser and on phones. Nothing to install on school systems.'],
+      ['Zero IT setup or LMS integration.', ' Available on the Apple App Store, and runs in any phone browser on Android. Nothing to install on school systems.'],
       ['Free pilot', ' for trade schools.'],
     ];
     const instr = [
