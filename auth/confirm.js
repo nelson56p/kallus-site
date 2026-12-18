@@ -8,6 +8,8 @@ const OK_TYPES = ['email', 'signup', 'magiclink', 'email_change', 'recovery', 'i
 const $ = (id) => document.getElementById(id);
 const fail = (h, p) => { $('busy').hidden = true; $('ask').hidden = true; if (h) $('badh').textContent = h; if (p) $('badp').textContent = p; $('bad').hidden = false; };
 (async () => {
+  // v90: an email confirmation link is a real Kallus link; leave Demo Mode if this browser saved it from an earlier ?demo=1 visit.
+  try { localStorage.removeItem('kallus.mode'); } catch {}
   const q = new URLSearchParams(location.search);
   const token_hash = q.get('token_hash'); const type = q.get('type') || 'email';
   if (!token_hash || !OK_TYPES.includes(type)) return fail('This link is incomplete', 'Open the newest email from Kallus and tap its button again, or open Kallus and sign in.');

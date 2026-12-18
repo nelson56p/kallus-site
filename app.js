@@ -30,6 +30,17 @@ import qrcode from '/vendor/qrcode.mjs?v=e3793ea824';   // qrcode-generator 1.4.
 // Demo mode (invented data, this browser only) is opt-in: "Try the demo" button or ?demo=1. Exit from Me.
 const DEMO_KEY = 'kallus.mode';
 (() => { try { const q = new URLSearchParams(location.search); if (q.get('demo') === '1') localStorage.setItem(DEMO_KEY, 'demo'); if (q.get('demo') === '0') localStorage.removeItem(DEMO_KEY); } catch {} })();
+// v90: a real invite / share / deep link (crew invite from a text, Passport share, confirm link, profile, post, email confirm)
+// always opens the real Kallus, even if this browser visited ?demo=1 earlier and Demo Mode is still saved. Only an explicit ?demo=1
+// keeps Demo Mode. Runs after pretty links are mapped to the hash router and before the adapter (MockAdapter vs SupabaseAdapter) is chosen.
+(() => { try {
+  if (new URLSearchParams(location.search).get('demo') === '1' || new URLSearchParams((location.hash.split('?')[1] || '')).get('demo') === '1') return;
+  const deep = /^\/(crews|c|p|u|post|auth)\/[^/]+/i.test(location.pathname) || /^\/@[A-Za-z0-9._]{3,20}\/?$/.test(location.pathname)
+    || /^#\/(crews|c|p|u|post|confirm|share|auth)\/[^/?]+/i.test(location.hash || '');
+  if (!deep) return;
+  localStorage.removeItem(DEMO_KEY);
+  try { sessionStorage.removeItem('kallus.adminPreview'); } catch {}
+} catch {} })();
 // v78: admin "Preview the demo". A per-tab sessionStorage flag swaps the API layer to the demo stub for this tab only.
 // The real Supabase session and the signed-out demo flag (localStorage) are left untouched. Only honored when a real session is stored.
 const PREVIEW_KEY = 'kallus.adminPreview';
