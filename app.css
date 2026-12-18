@@ -1773,7 +1773,7 @@ body.lp-on .skip{color:#f3f1ec}
 .lx-hero-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:36% 42%}
 .lx-hero-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,10,9,.62) 0%,rgba(11,10,9,.12) 18%,rgba(11,10,9,0) 34%,rgba(11,10,9,.28) 52%,rgba(11,10,9,.86) 76%,#0b0a09 100%),linear-gradient(90deg,rgba(11,10,9,.55) 0%,rgba(11,10,9,.1) 55%,rgba(11,10,9,0) 100%)}
 .lx-hero-in{position:relative;z-index:2;width:100%;max-width:1240px;margin:0 auto;padding:0 20px calc(34px + var(--safe-b, 0px))}
-.lx-h1{margin:0;font-family:var(--serif);font-weight:600;font-size:clamp(40px,10.8vw,48px);line-height:.98;letter-spacing:-.018em;color:#fff;text-shadow:0 2px 30px rgba(0,0,0,.45)}
+.lx-h1{margin:0;font-family:var(--serif);font-weight:600;font-size:clamp(44px,13.2vw,56px);line-height:.98;letter-spacing:-.018em;color:#fff;text-shadow:0 2px 30px rgba(0,0,0,.45)}
 .lx-h1 span,.lx-h1 em{display:block}
 .lx-h1 em{padding-bottom:.04em}
 .lx-motto{margin:18px 0 0;font-family:var(--serif);font-style:italic;font-size:17.5px;line-height:1.4;color:rgba(246,241,231,.9)}
@@ -1888,7 +1888,7 @@ body.lp-on .skip{color:#f3f1ec}
 .lx .lp-foot-l a{min-height:40px;display:inline-flex;align-items:center}
 
 @media (max-width: 380px){
-  .lx-h1{font-size:38px}
+  .lx-h1{font-size:42px}
   .lx-kicker{font-size:9.5px;letter-spacing:.18em}
   .lx-med-r{width:60px;height:60px}
   .lx-h2{font-size:33px}
