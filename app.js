@@ -3660,7 +3660,9 @@ async function route() {
   if (!VIEWS[r]) r = 'crew';
   if (LIVE) {   // auth gate: public token pages stay open; everything else needs a session + finished onboarding
     const pub = ['confirm', 'share', 'help', 'schools'];
-    if (!S.session) { if (!pub.includes(r)) { if (r !== 'auth' && parts.length && parts[0] !== 'crew' && parts[0] !== 'proof' && parts[0] !== 'vibe') rememberNext(location.hash); r = 'auth'; loadInvite(); } }
+    if (!S.session) { if (!pub.includes(r)) { if (r !== 'auth' && parts.length && parts[0] !== 'crew' && parts[0] !== 'proof' && parts[0] !== 'vibe') rememberNext(location.hash); r = 'auth'; loadInvite();
+      // v91: plain / (no deep link, not #/auth) shows the flagship landing page; #/auth and every remembered deep link keep the sign-in / invite screen.
+      if ((!parts.length && !/^#\/?auth/.test(location.hash || '')) || parts[0] === 'how' || parts[0] === 'who') r = 'landing'; } }
     else {
       if (!S.me) { try { await loadBase(); } catch (e) { console.warn(e); } }
       if (S.me && S.consentOk === undefined) S.consentOk = await hasConsent();   // true / false; undefined (check failed) lets this visit through and re-checks next time
@@ -7259,4 +7261,133 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   window.addEventListener('hashchange', () => { if (!/^#\/crews\/new/.test(location.hash) && S.crewPhotoDraft?.key === 'new' && !/^#\/crews\//.test(location.hash)) S.crewPhotoDraft = null; if (/^#\/crews\/new/.test(location.hash) && S.crewPhotoDraft?.key !== 'new') S.crewPhotoDraft = null; });
 
   window.__v88 = { coinFill, crewPhotoSrc, recentCrew, isSchoolCrew };
+}
+
+// ---- v91: flagship landing page for signed-out visitors on plain / ----
+// Signed-out visitors who open kallus.app with no deep link see the landing page. Everything else is unchanged:
+// #/auth (and every signed-out deep link, which the auth gate turns into #/auth) still shows the sign-in / invite screen,
+// public pages (#/help, #/schools, confirm, share) still open directly, Demo Mode (?demo=1) and signed-in sessions never see it.
+{
+  const LP_STORE = 'https://apps.apple.com/us/app/kallus/id6762303525';
+  const LP_LOGO = '<svg class="lp-logo-i" aria-hidden="true"><use href="#i-logo"/></svg>';
+  const lpIc = (n) => '<svg class="lp-i" aria-hidden="true"><use href="#i-' + n + '"/></svg>';
+  const LP_APPLE = '<svg class="lp-apple" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.37 12.63c.02 2.6 2.28 3.47 2.3 3.48-.02.06-.36 1.23-1.19 2.44-.72 1.05-1.46 2.09-2.64 2.11-1.15.02-1.52-.68-2.84-.68-1.31 0-1.72.66-2.81.7-1.13.04-1.99-1.13-2.71-2.17-1.48-2.14-2.61-6.05-1.09-8.69.75-1.31 2.1-2.14 3.56-2.16 1.11-.02 2.16.75 2.84.75.68 0 1.96-.93 3.3-.79.56.02 2.14.23 3.15 1.71-.08.05-1.88 1.1-1.87 3.3zM14.2 5.36c.6-.73 1.01-1.74.9-2.75-.87.04-1.92.58-2.54 1.31-.56.64-1.05 1.67-.92 2.66.97.07 1.96-.49 2.56-1.22z"/></svg>';
+  const lpStore = (cls) => '<a class="lp-btn lp-btn-gold ' + cls + '" href="' + LP_STORE + '" target="_blank" rel="noopener noreferrer">' + LP_APPLE + '<span>Get Kallus on the App Store</span></a>';
+  const glyph = (k) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (CREW_ICONS[k] || '') + '</svg>';
+  const grad = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 9.5 12 5l9.5 4.5L12 14z"/><path d="M6.5 11.6V16c0 1.4 2.5 2.6 5.5 2.6s5.5-1.2 5.5-2.6v-4.4"/><path d="M21.5 9.5v5"/></svg>';
+  const seal = '<svg class="lp-seal" aria-hidden="true"><use href="#i-seal"/></svg>';
+
+  // Crews rail preview, drawn with the same emblem-coin, gold-ring and school-badge styles as the app (v88). Demo crew names.
+  const coin = (k, bg, ring, label, school) => '<div class="lp-st' + (ring ? ' gold' : '') + '"><span class="lp-st-r"><span class="lp-st-in"><span class="cicon coin md" style="color:#F3D590;background:' + bg + '"><span class="coin-in">' + glyph(k) + '</span>'
+    + (school ? '<span class="cr-sb' + (school === 'v' ? ' v' : '') + '">' + (school === 'v' ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>' : grad) + '</span>' : '')
+    + '</span></span></span><span class="lp-st-l">' + label + '</span></div>';
+
+  function lpVisual() {
+    return '<div class="lp-visual" role="img" aria-label="Preview of a Kallus Work Passport with Highlights, Tools and a Proof post, next to the Crews rail with school cohort badges">'
+      + '<div class="lp-glow" aria-hidden="true"></div>'
+      + '<div class="lp-pass">'
+      +   '<div class="lp-pass-top"><span class="lp-pass-k">Work Passport</span><span class="lp-pass-id">' + LP_LOGO + '</span></div>'
+      +   '<div class="lp-who"><span class="lp-av">CL</span><div class="lp-who-t"><div class="lp-name">Cody Larsen ' + seal + '</div><div class="lp-sub">@cody · Journeyman Electrician · Bozeman, MT</div><div class="lp-open"><span></span>Open to work</div></div></div>'
+      +   '<div class="lp-sec"><span>Highlights</span><span class="lp-sec-n">3</span></div>'
+      +   '<div class="lp-hl"><span class="lp-hl-p">' + sceneSvg('panel', false) + '</span><span class="lp-hl-p">' + sceneSvg('conduit', false) + '</span><span class="lp-hl-p">' + sceneSvg('solar', false) + '</span></div>'
+      +   '<div class="lp-sec"><span>Tools</span><span class="lp-sec-n">4</span></div>'
+      +   '<div class="lp-tools"><span><img src="/demo/tools/milwaukee-hammer-drill.webp" alt="" loading="lazy" decoding="async"></span><span><img src="/demo/tools/klein-clamp-meter.webp" alt="" loading="lazy" decoding="async"></span><span><img src="/demo/tools/dewalt-impact-driver.webp" alt="" loading="lazy" decoding="async"></span><span><img src="/demo/tools/greenlee-bender.webp" alt="" loading="lazy" decoding="async"></span></div>'
+      +   '<div class="lp-vouch">' + seal + '<span><b>Endorsed by Ben Hartley</b> · “Clean landings. Textbook work.”</span></div>'
+      + '</div>'
+      + '<div class="lp-crews">'
+      +   '<div class="lp-crews-h"><span>Crews</span><span class="lp-crews-k">Jobsite crews &amp; school cohorts</span></div>'
+      +   '<div class="lp-rail">'
+      +     '<div class="lp-st new"><span class="lp-st-r"><span class="lp-st-new">' + lpIc('plus') + '</span></span><span class="lp-st-l">New crew</span></div>'
+      +     coin('bolt', '#1E293B', true, 'Live Wire')
+      +     coin('framing', '#3B2414', false, 'Framed Up')
+      +     coin('wrench', '#143326', true, 'Cohort', 'v')
+      +     coin('flame', '#4A1D15', false, 'Hot Beads')
+      +   '</div>'
+      + '</div>'
+      + '<div class="lp-proof">'
+      +   '<span class="lp-proof-p">' + sceneSvg('weld', false) + '</span>'
+      +   '<div class="lp-proof-t"><span class="lp-proof-k">Proof of work</span><b>Structural weld, shop fab</b><span class="lp-proof-s">' + lpIc('check') + ' Confirmed by crew lead</span></div>'
+      + '</div>'
+      + '<div class="lp-demo-note">Preview uses demo content</div>'
+      + '</div>';
+  }
+
+  function viewLanding() {
+    const nav = '<header class="lp-nav"><div class="lp-wrap lp-nav-in">'
+      + '<a class="lp-brand" href="/" aria-label="Kallus home">' + LP_LOGO + '<span class="wordmark">KALLUS</span></a>'
+      + '<nav class="lp-nav-l" aria-label="Landing"><a href="#how">How it works</a><a href="/#/schools">For trade schools</a></nav>'
+      + '<a class="lp-btn lp-btn-line lp-nav-signin" href="#/auth" data-action="lp-signin">Sign in</a>'
+      + '</div></header>';
+
+    const hero = '<section class="lp-hero"><div class="lp-wrap lp-hero-in">'
+      + '<div class="lp-copy">'
+      +   '<p class="lp-eye"><span class="lp-eye-d" aria-hidden="true"></span>The social network for the trades</p>'
+      +   '<h1 class="lp-h1">Proof of work <em>for the trades.</em></h1>'
+      +   '<p class="lp-lead">Post the jobs you’ve done, build a Work Passport you own, and carry your crews and endorsements wherever the work takes you.</p>'
+      +   '<p class="lp-motto">Your reputation should travel as far as your skills do.</p>'
+      +   '<div class="lp-cta">' + lpStore('lp-cta-main')
+      +     '<div class="lp-cta-2"><a class="lp-btn lp-btn-line" href="#/auth" data-action="lp-join">Sign in / Join free</a><a class="lp-btn lp-btn-ghost" href="/?demo=1">Explore live demo</a></div>'
+      +   '</div>'
+      +   '<p class="lp-fine">Free for tradespeople. The demo uses invented people and data and stays in this browser.</p>'
+      + '</div>'
+      + lpVisual()
+      + '</div></section>';
+
+    const pillars = '<section class="lp-sec-w lp-light" id="how"><div class="lp-wrap">'
+      + '<div class="lp-head"><p class="lp-k">How Kallus works</p><h2 class="lp-h2">Show your work. Build your Passport. Get found.</h2></div>'
+      + '<div class="lp-grid3">'
+      +   '<article class="lp-card"><div class="lp-card-n">01</div><div class="lp-card-i">' + lpIc('camera') + '</div><h3>Proof of Work</h3><p>Post photos and video of real jobs, from the shop floor to the jobsite. Your crew can vouch for the work.</p></article>'
+      +   '<article class="lp-card"><div class="lp-card-n">02</div><div class="lp-card-i">' + lpIc('passport') + '</div><h3>Work Passport</h3><p>A portable record that’s yours to keep: Highlights of your best work, your tool locker, licenses and certs, and endorsements from instructors and crew leads.</p></article>'
+      +   '<article class="lp-card"><div class="lp-card-n">03</div><div class="lp-card-i">' + lpIc('crew') + '</div><h3>Crews &amp; Cohorts</h3><p>Private jobsite crews for the people you work with, and verified School Cohorts that follow a trade school class from shop to graduation.</p></article>'
+      + '</div></div></section>';
+
+    const aud = '<section class="lp-sec-w lp-dark" id="who"><div class="lp-wrap">'
+      + '<div class="lp-head"><p class="lp-k">Built for the whole industry</p><h2 class="lp-h2">One record of real work, useful to everyone who relies on it.</h2></div>'
+      + '<div class="lp-grid3">'
+      +   '<article class="lp-aud"><div class="lp-aud-i">' + lpIc('user') + '</div><h3>Tradespeople</h3><p>Own your proof, carry your Passport anywhere, and keep track of your tools.</p><ul><li>Your work stays yours</li><li>Endorsements from people who saw the work</li><li>A tool locker in your pocket</li></ul><a class="lp-link" href="#/auth" data-action="lp-join">Create your Passport <span aria-hidden="true">→</span></a></article>'
+      +   '<article class="lp-aud"><div class="lp-aud-i">' + grad + '</div><h3>Trade Schools</h3><p>Verified School Cohorts, instructor endorsements, and graduates who show up job-ready.</p><ul><li>One-scan class join with a shop-wall QR poster</li><li>Instructor endorsements on student Passports</li><li>An employer-ready cohort roster</li></ul><div class="lp-aud-l"><a class="lp-link" href="/#/schools">For trade schools <span aria-hidden="true">→</span></a><a class="lp-link lp-link-2" href="/kallus-trade-school-handout.pdf" target="_blank" rel="noopener">Open handout (PDF)</a></div></article>'
+      +   '<article class="lp-aud"><div class="lp-aud-i">' + lpIc('jobs') + '</div><h3>Employers &amp; Contractors</h3><p>See verified work proof and endorsements in seconds instead of guessing from a resume.</p><ul><li>Photos of real jobs, not just job titles</li><li>Endorsements from instructors and crew leads</li><li>Crew rosters built for hiring</li></ul><a class="lp-link" href="#/auth" data-action="lp-signin">Sign in <span aria-hidden="true">→</span></a></article>'
+      + '</div></div></section>';
+
+    const close = '<section class="lp-close"><div class="lp-wrap"><div class="lp-close-in">'
+      + '<p class="lp-k">Start today</p><h2 class="lp-h2">Let your work speak for you.</h2><p class="lp-close-m">Your reputation should travel as far as your skills do.</p>'
+      + '<div class="lp-cta lp-cta-c">' + lpStore('') + '<div class="lp-cta-2"><a class="lp-btn lp-btn-line" href="#/auth" data-action="lp-join">Sign in / Create your Passport</a><a class="lp-btn lp-btn-ghost" href="/?demo=1">Try Demo Mode</a></div></div>'
+      + '</div></div></section>';
+
+    const foot = '<footer class="lp-foot"><div class="lp-wrap lp-foot-in">'
+      + '<a class="lp-brand" href="/" aria-label="Kallus home">' + LP_LOGO + '<span class="wordmark">KALLUS</span></a>'
+      + '<nav class="lp-foot-l" aria-label="Footer"><a href="/#/schools">For trade schools</a><a href="#/help">How Kallus works</a><a href="/support">Help</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>'
+      + '<p class="lp-foot-c">Kallus · The social network for the trades</p>'
+      + '</div></footer>';
+
+    return '<div class="lp">' + nav + '<main class="lp-main">' + hero + pillars + aud + close + '</main>' + foot + '</div>';
+  }
+
+  VIEWS.landing = viewLanding;
+  BARE.push('landing');
+
+  const baseChrome = renderChrome;
+  renderChrome = function () {
+    baseChrome();
+    const on = S.route === 'landing';
+    document.body.classList.toggle('lp-on', on);
+    if (on) { document.body.classList.add('bare'); ['top', 'tabbar', 'side', 'aside'].forEach((id) => (document.getElementById(id).style.display = 'none')); document.getElementById('view').classList.add('bare'); }
+  };
+
+  Object.assign(ACTIONS, {
+    'lp-signin': () => { S.authTab = 'signin'; S.authMsg = null; go('#/auth'); },
+    'lp-join': () => { S.authTab = 'signup'; S.authMsg = null; go('#/auth'); },
+  });
+
+  // Signed-out auth screen: a way back to the landing page (not on invite screens, which should stay focused on the crew).
+  const baseAuth = viewAuth;
+  viewAuth = function () {
+    const h = baseAuth();
+    if (S.invite || S.refPv) return h;
+    return '<div class="lp-back"><a href="/">' + lpIc('back') + ' Back to Kallus</a></div>' + h;
+  };
+  VIEWS.auth = viewAuth;
+
+  // In-page anchors on the landing page (#how) are not app routes.
+  window.addEventListener('hashchange', () => { if (S.route === 'landing' && /^#[a-z]+$/.test(location.hash)) { const el = document.getElementById(location.hash.slice(1)); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
 }
