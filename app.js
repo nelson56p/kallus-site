@@ -8285,3 +8285,46 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     return r;
   } catch { return null; }
 }
+
+// v103: admin "Share Kallus" card. Lives only inside the admin view (#/admin opens only when LIVE && S.isAdmin), and is
+// re-checked here, so non-admins and Demo Mode never see it. Canonical links are always https://kallus.app.
+{
+  const KS_HOME = 'https://kallus.app';
+  const KS_TITLE = 'Kallus — For the ones who build it.';
+  const KS_TEXT = 'Check out Kallus — the work passport and network for the trades.';
+  const KS_LINKS = {
+    home: { url: KS_HOME, title: KS_TITLE, text: KS_TEXT },
+    schools: { url: KS_HOME + '/schools', title: 'Kallus for trade schools', text: 'Kallus for trade schools: give every student a work passport.' },
+    appstore: { url: 'https://apps.apple.com/us/app/kallus/id6762303525', title: 'Kallus on the App Store', text: 'Get Kallus on the iPhone App Store.' },
+  };
+  const KS_QR_ICON = '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.2"/><path d="M13.5 13.5h3v3h-3zM20.5 13.5v.01M13.5 20.5v.01M17 20.5h3.5V17"/></svg>';
+  const KS_EYE_ICON = '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
+  const ksShareBtn = (k, cls) => '<button class="btn ' + cls + '" type="button" data-action="share-kallus" data-link="' + k + '" aria-label="Share ' + esc(KS_LINKS[k].url.replace(/^https?:\/\//, '')) + '">' + icon('i-send') + ' Share…</button>';
+  const ksCopyBtn = (k, cls, label) => '<button class="btn ' + cls + '" type="button" data-action="copy" data-text="' + esc(KS_LINKS[k].url) + '" aria-label="Copy ' + esc(KS_LINKS[k].url) + '">' + icon('i-link') + ' ' + (label || 'Copy link') + '</button>';
+  const ksRow = (k, name, shown) => '<div class="ks-row"><div class="ks-row-t"><b class="sm">' + name + '</b><span class="xs muted ks-url">' + shown + '</span></div><div class="ks-row-b">' + ksCopyBtn(k, 'small ghost', 'Copy') + ksShareBtn(k, 'small ghost') + '</div></div>';
+  const ksCard = () => '<section class="card section adm-share" id="adm-share" aria-labelledby="adm-share-h">'
+    + '<div class="row ks-head"><span class="cicon sm" aria-hidden="true">' + icon('i-send') + '</span><div class="grow" style="min-width:0"><h3 id="adm-share-h" style="margin:0">Share Kallus</h3><p class="xs muted" style="margin:2px 0 0">Share the Kallus website anytime. Only admins see this.</p></div></div>'
+    + '<div class="ks-main"><div class="xs muted ks-lbl">Main website</div><div class="ks-home">kallus.app</div>'
+    + '<div class="ks-grid">' + ksShareBtn('home', 'gold') + ksCopyBtn('home', '')
+    + '<button class="btn" type="button" data-action="open-sheet" data-sheet="kallus-qr">' + KS_QR_ICON + ' QR code</button>'
+    + '<a class="btn ghost" href="#/landing">' + KS_EYE_ICON + ' Preview</a></div></div>'
+    + '<div class="ks-more">' + ksRow('schools', 'Trade schools', 'kallus.app/schools') + ksRow('appstore', 'iPhone App Store', 'apps.apple.com · Kallus') + '</div>'
+    + '</section>';
+  { const va = VIEWS.admin; VIEWS.admin = () => { const h = va(); if (!LIVE || !S.isAdmin) return h; const card = ksCard(); const i = h.indexOf('<div class="adm'); return i >= 0 ? h.slice(0, i) + card + h.slice(i) : card + h; }; }
+  { const rs = renderSheet; renderSheet = (sh) => {
+      if (sh && sh.key === 'kallus-qr') {
+        if (!LIVE || !S.isAdmin) return '';
+        return sheetHead('Share Kallus') + '<div class="stack" style="align-items:center;text-align:center">'
+          + '<p class="sm muted" style="margin:0">Show this QR in person. Anyone can scan it with their phone camera to open the Kallus website.</p>'
+          + '<div style="display:flex;justify-content:center">' + qr(KS_HOME, 'QR code that opens kallus.app', 'share-qr big') + '</div>'
+          + '<div class="xs" style="font-family:var(--mono);word-break:break-all">' + KS_HOME + '</div>'
+          + '<div class="row wrap" style="justify-content:center;gap:8px">' + ksCopyBtn('home', 'gold') + ksShareBtn('home', '') + '</div></div>';
+      }
+      return rs(sh);
+    }; }
+  ACTIONS['share-kallus'] = async (d) => {
+    const l = KS_LINKS[d.link] || KS_LINKS.home;
+    if (typeof navigator.share === 'function') { try { await navigator.share({ title: l.title, text: l.text, url: l.url }); } catch { /* dismissed */ } return; }
+    await copyText(l.url);   // no Web Share: copy the link and toast "Copied"
+  };
+}

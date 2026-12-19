@@ -2014,3 +2014,19 @@ dialog.sheet > .sheet-toasts.toast-wrap{position:absolute;top:auto;bottom:calc(1
 dialog.sheet > .sheet-toasts .toast{pointer-events:auto}
 dialog.sheet > .sheet-toasts .toast{box-shadow:0 12px 34px rgba(0,0,0,.45)}
 button.is-copied{white-space:nowrap}
+
+/* v103: admin "Share Kallus" card */
+.adm-share{display:flex;flex-direction:column;gap:12px}
+.adm-share .ks-head{gap:12px;align-items:center}
+.adm-share h3{font-size:16px;color:var(--ink)}
+.ks-main{border:1px solid var(--line);border-radius:var(--r-s,10px);padding:12px;background:var(--card2)}
+.ks-lbl{text-transform:uppercase;letter-spacing:.06em;font-weight:700;font-size:11px}
+.ks-home{font-family:var(--serif);font-weight:700;font-size:24px;color:var(--ink);line-height:1.2;margin:2px 0 10px}
+.ks-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ks-grid .btn{width:100%;min-width:0;padding:0 8px}
+.ks-more{display:flex;flex-direction:column}
+.ks-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.ks-row-t{display:flex;flex-direction:column;min-width:0}
+.ks-url{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ks-row-b{display:flex;gap:6px;flex:none}
+.ks-row-b .btn{padding:0 10px;min-height:38px;height:38px}
