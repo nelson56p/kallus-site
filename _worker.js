@@ -286,6 +286,7 @@ async function media(req, url, ctx) {
 const CREW_PAGE_RE = /^\/crews\/([^/]{1,240})\/?$/;
 const CREW_CARD_RE = /^\/crews\/([^/]{1,240})\/card\.jpg$/;
 const CREW_PHOTO_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/crew\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/;
+const CREW_CARD_PATH_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/crew\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-card\.jpg$/;
 const CREW_MS = 2500;
 const CREW_TRADES = { electrical: 'Electrical', lineman: 'Lineman', plumbing: 'Plumbing', pipefitting: 'Pipefitting', hvac: 'HVAC', solar: 'Solar', elevator: 'Elevator', carpentry: 'Carpentry', timber_frame: 'Timber framing', roofing: 'Roofing', drywall_paint: 'Drywall & paint', masonry: 'Masonry', concrete: 'Concrete', flooring: 'Flooring', insulation: 'Insulation', glazing: 'Glazing', heavy_equipment: 'Heavy equipment', diesel_mechanic: 'Diesel / heavy mechanic', welding: 'Welding', ironwork: 'Ironwork', millwright: 'Millwright', landscaping: 'Landscaping', apprentice: 'Apprentice / new', other: 'Other trade' };
 
@@ -303,13 +304,20 @@ const crewKeyOf = (raw) => { try { return decodeURIComponent(raw).trim().toLower
 const oneLine = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n).trim();
 function crewSummary(c) {
   const school = c.is_school_cohort === true || c.crew_type === 'school_cohort';
-  const lead = school ? (oneLine(c.school_name, 80) ? 'School cohort \u00b7 ' + oneLine(c.school_name, 80) : 'School cohort') : (c.kind === 'passion' ? 'Passion crew' : (CREW_TRADES[c.trade] || 'Trade crew'));
+  const lead = school ? (oneLine(c.school_name, 80) ? 'School cohort \u00b7 ' + oneLine(c.school_name, 80) : 'School cohort') : (c.kind === 'passion' ? 'Passion crew' : (CREW_TRADES[c.trade] || oneLine(c.trade, 40) || 'Trade crew'));
   const n = Number(c.memberCount);
   const bits = [lead, oneLine(c.region, 60), Number.isFinite(n) && n >= 0 ? n + (n === 1 ? ' member' : ' members') : ''].filter(Boolean);
   const desc = oneLine(c.description, 140);
   return bits.join(' \u00b7 ') + (desc ? ' \u2014 ' + desc : '');
 }
 const crewHasPhoto = (c) => typeof c?.avatar_url === 'string' && CREW_PHOTO_RE.test(c.avatar_url);
+const crewHasCard = (c) => typeof c?.card_url === 'string' && CREW_CARD_PATH_RE.test(c.card_url);
+function crewCardVer(c) {
+  const s = [c.card_url || '', c.avatar_url || '', c.name || '', c.description || '', c.school_name || '', c.region || '', c.trade || ''].join('|');
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36);
+}
 
 async function crewPage(req, env, url, rawKey) {
   const base = await env.ASSETS.fetch(new URL('/index.html', url.origin));
@@ -322,8 +330,8 @@ async function crewPage(req, env, url, rawKey) {
     const slug = encodeURIComponent(String(c.slug || key));
     const title = 'Join ' + oneLine(c.name, 80) + ' on Kallus';
     const desc = crewSummary(c);
-    const photo = crewHasPhoto(c);
-    const img = photo ? url.origin + '/crews/' + slug + '/card.jpg' : null;
+    const photo = crewHasCard(c) || crewHasPhoto(c);
+    const img = photo ? url.origin + '/crews/' + slug + '/card.jpg?v=' + crewCardVer(c) : null;
     const meta = (attr, name, value) => ({ element(el) { el.setAttribute('content', value); } , attr, name });
     let rw = new HTMLRewriter()
       .on('title', { element(el) { el.setInnerContent(title); } })
@@ -352,6 +360,8 @@ async function crewCard(req, env, rawKey) {
   const fallback = () => env.ASSETS.fetch(new URL('/share-card.png', req.url));
   if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('GET only', { status: 405 });
   const key = crewKeyOf(rawKey);
+  const reqUrl = new URL(req.url);
+  const cacheCtl = reqUrl.searchParams.has('v') ? 'public, max-age=86400' : 'public, max-age=300, must-revalidate';
   const signFetch = async (objPath, signal) => {
     const s = await fetch(SB + '/storage/v1/object/sign/post-photos/' + objPath, { method: 'POST', signal, headers: { apikey: ANON, 'content-type': 'application/json' }, body: JSON.stringify({ expiresIn: 600 }) });
     const j = await s.json().catch(() => null), p = j && (j.signedURL || j.signedUrl);
@@ -360,28 +370,17 @@ async function crewCard(req, env, rawKey) {
     const ct = img.headers.get('content-type') || '';
     if (!img.ok || !/^image\//.test(ct)) return null;
     const body = await img.arrayBuffer();
-    return new Response(req.method === 'HEAD' ? null : body, { status: 200, headers: { 'content-type': ct, 'content-length': String(body.byteLength), 'cache-control': 'public, max-age=600', 'x-content-type-options': 'nosniff' } });
+    return new Response(req.method === 'HEAD' ? null : body, { status: 200, headers: { 'content-type': ct, 'content-length': String(body.byteLength), 'cache-control': cacheCtl, 'x-content-type-options': 'nosniff' } });
   };
   try {
     const c = await crewPreviewFor(key);
-    const slug = String((c && c.slug) || key || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
-    if (crewHasPhoto(c)) {
+    // 1) v102+: prefer crew's dedicated 1200x630 share card (auto-regenerated on every create/edit/photo change)
+    if (crewHasCard(c)) {
       const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), CREW_MS + 1500);
       try {
-        // 1) v99+: prefer dedicated 1200x630 share card uploaded alongside the crew avatar
-        const cardPath = c.avatar_url.replace(/\.jpg$/, '-card.jpg');
-        const framed = await signFetch(cardPath, ctl.signal);
+        const framed = await signFetch(c.card_url, ctl.signal);
         if (framed) return framed;
       } catch {} finally { clearTimeout(t); }
-    }
-    // 2) Static 1200x630 pre-rendered crew card (e.g. /og/crews/eaglets.jpg)
-    if (slug) {
-      const st = await env.ASSETS.fetch(new URL('/og/crews/' + slug + '.jpg', req.url));
-      const ct = st.headers.get('content-type') || '';
-      if (st.ok && /^image\//.test(ct)) {
-        const body = await st.arrayBuffer();
-        return new Response(req.method === 'HEAD' ? null : body, { status: 200, headers: { 'content-type': ct, 'content-length': String(body.byteLength), 'cache-control': 'public, max-age=600', 'x-content-type-options': 'nosniff' } });
-      }
     }
     if (!crewHasPhoto(c)) return fallback();
     const ctl2 = new AbortController(); const t2 = setTimeout(() => ctl2.abort(), CREW_MS + 1500);

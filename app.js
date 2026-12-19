@@ -1366,7 +1366,7 @@ const mUrl = (k, path) => msigGet(k, path) || MBASE + '/api/m/' + k + '/' + path
 const pubUrl = (path) => (path ? (/^(https?:|data:|blob:|\/)/.test(path) ? path : mUrl('p', path)) : null);
 const pubClip = (path) => (path ? { url: mUrl('c', path), path } : null);
 const pubPhoto = (path) => ({ type: 'upload', src: mUrl('p', path), alt: 'Work photo' });
-const CREW_COLS = 'id, name, emoji, kind, trade, description, created_at, slug, icon, color, sort_order, is_system, region, member_count, crew_only, crew_type, is_school_cohort, school_name, program, cohort_term, instructor_name, school_verified, public_roster, avatar_url';
+const CREW_COLS = 'id, name, emoji, kind, trade, description, created_at, slug, icon, color, sort_order, is_system, region, member_count, crew_only, crew_type, is_school_cohort, school_name, program, cohort_term, instructor_name, school_verified, public_roster, avatar_url, card_url';
 const WORK_COLS = 'id, worker_id, description, trade, town, region, work_date, tags, photo_paths, crew_id, post_id, vouched_by, vouched_name, vouch_note, vouched_at, created_at, media_type, video_path, video_duration, company_id, company_name, company_status, company_confirmed_at, crew:crews(id, name, icon, color), company:employers(id, name, created_by)';
 const Row = {
   lite: (r) => r && ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, title: r.title, trade: r.trade, city: r.city, color: r.color, avatarUrl: pubUrl(r.avatar_url), employerId: r.employer_id ?? null, workStatus: r.work_status || null, businessName: r.business_name || null, hiring: !!r.hiring, badge: { verified: !!r.verified, identity: !!r.identity_verified } }),
@@ -4162,6 +4162,10 @@ const FORMS = {
       return created;
     }, id ? 'Crew updated' : (isSch ? 'Class cohort created' : null));
     if (!c || c === true) return;
+    const hasPendingNewPhoto = !id && S.crewPhotoDraft && S.crewPhotoDraft.key === 'new' && S.crewPhotoDraft.src;
+    if (!hasPendingNewPhoto && typeof refreshCrewShareCard === 'function') {
+      await refreshCrewShareCard(c).catch(() => {});
+    }
     S.crewDraft = null; S.crewPage = null;
     if (!id && !isSch) S.pendingInvite = c.slug || c.id;
     go(`#/crews/${encodeURIComponent(c.slug || c.id)}`);
@@ -7049,8 +7053,12 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
         const on = !!form.querySelector('#tsc-on')?.checked;
         const f = { on, school: fd.get('school'), program: fd.get('program'), term: fd.get('term'), instructor: fd.get('instructor'), instructorId: fd.get('instructorId') || (TS.draft?.instructorId || null), publicRoster: !!form.querySelector('#tsc-pub')?.checked };
         if (on && !String(f.school || '').trim()) { showErr('Add the school name'); return; }
-        await setSchool(c, f);
+        const scRes = await setSchool(c, f);
         if (S.isAdmin && on && form.querySelector('#tsc-ver')) await setVerified(c, !!form.querySelector('#tsc-ver').checked);
+        if (typeof refreshCrewShareCard === 'function') {
+          const merged = { ...c, ...(scRes && typeof scRes === 'object' ? scRes : {}), is_school_cohort: on, crew_type: on ? 'school_cohort' : (c.kind === 'passion' ? 'passion' : 'trade'), school_name: on ? String(f.school || '').trim() || null : null, program: on ? String(f.program || '').trim() || null : null, cohort_term: on ? String(f.term || '').trim() || null : null };
+          await refreshCrewShareCard(merged).catch(() => {});
+        }
         S.sheet = null; TS.draft = null; toast(on ? 'School cohort saved' : 'School cohort turned off');
       } else {
         const f = { skill: fd.get('skill'), note: fd.get('note'), hours: fd.get('hours'), level: fd.get('level') };
@@ -7196,13 +7204,20 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
 
 // ===== v88: Crews rail redesign + crew photo / logo =====
 {
-  API_METHODS.push('setCrewAvatar');
+  API_METHODS.push('setCrewAvatar', 'setCrewCard');
   const CREW_PATH = /^[0-9a-f-]{36}\/crew\/[0-9a-f-]{36}\.jpg$/;
+  const CREW_CARD_PATH = /^[0-9a-f-]{36}\/crew\/[0-9a-f-]{36}-card\.jpg$/;
   MockAdapter.prototype.setCrewAvatar = function (crewId, userId, src) { return this._io(() => {
     const c = this.db.crews.find((x) => x.id === crewId); if (!c) throw new Error('Crew not found');
     const mine = c.created_by === userId || this._leadsCrew(c.id, userId) || (!c.created_by && !isSystemCrew(c) && this.db.crewMembers.some((m) => m.crewId === c.id && m.userId === userId));
     if (!mine && !S.isAdmin) throw new Error('Only the crew lead or a Kallus admin can change the crew photo');
     c.avatar_url = src || null; return { id: c.id, avatar_url: c.avatar_url };
+  }); };
+  MockAdapter.prototype.setCrewCard = function (crewId, userId, cardSrc) { return this._io(() => {
+    const c = this.db.crews.find((x) => x.id === crewId); if (!c) throw new Error('Crew not found');
+    const mine = c.created_by === userId || this._leadsCrew(c.id, userId) || (!c.created_by && !isSystemCrew(c) && this.db.crewMembers.some((m) => m.crewId === c.id && m.userId === userId));
+    if (!mine && !S.isAdmin) throw new Error('Only the crew lead or a Kallus admin can update the crew share card');
+    c.card_url = cardSrc || null; return { id: c.id, card_url: c.card_url };
   }); };
   SupabaseAdapter.prototype.setCrewAvatar = async function (crewId, userId, src) {
     const { data: { user } } = await this.sb.auth.getUser(); if (!user || user.id !== userId) throw new Error('Sign in to change the crew photo');
@@ -7210,13 +7225,6 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
     if (src) {
       path = user.id + '/crew/' + crypto.randomUUID() + '.jpg';
       await this._q(this.sb.storage.from('post-photos').upload(path, dataUrlToBlob(src), { contentType: 'image/jpeg', cacheControl: '31536000' }));
-      try {
-        const crewObj = (S.crewPage && S.crewPage.id === crewId ? S.crewPage : (S.crews || []).find((x) => x.id === crewId)) || null;
-        if (crewObj && typeof buildCrewShareCardBlob === 'function') {
-          const cardBlob = await buildCrewShareCardBlob(crewObj, src);
-          if (cardBlob) await this.sb.storage.from('post-photos').upload(path.replace(/\.jpg$/, '-card.jpg'), cardBlob, { contentType: 'image/jpeg', cacheControl: '31536000' }).catch(() => {});
-        }
-      } catch {}
     }
     let r;
     try { r = await this._q(this.sb.rpc('set_crew_avatar', { p_crew: crewId, p_avatar_url: path })); }
@@ -7224,6 +7232,20 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
     const prev = r && r.previous;
     if (prev && prev !== path && CREW_PATH.test(prev)) await this.sb.storage.from('post-photos').remove([prev]).catch(() => {});   // only succeeds for the uploader's own file
     return { id: crewId, avatar_url: path };
+  };
+  SupabaseAdapter.prototype.setCrewCard = async function (crewId, userId, cardBlob) {
+    const { data: { user } } = await this.sb.auth.getUser(); if (!user || user.id !== userId) throw new Error('Sign in to update the crew share card');
+    let path = null;
+    if (cardBlob) {
+      path = user.id + '/crew/' + crypto.randomUUID() + '-card.jpg';
+      await this._q(this.sb.storage.from('post-photos').upload(path, cardBlob, { contentType: 'image/jpeg', cacheControl: '31536000' }));
+    }
+    let r;
+    try { r = await this._q(this.sb.rpc('set_crew_card', { p_crew: crewId, p_card_url: path })); }
+    catch (e) { if (path) await this.sb.storage.from('post-photos').remove([path]).catch(() => {}); throw e; }
+    const prev = r && r.previous;
+    if (prev && prev !== path && CREW_CARD_PATH.test(prev)) await this.sb.storage.from('post-photos').remove([prev]).catch(() => {});   // only succeeds for the uploader's own file
+    return { id: crewId, card_url: path };
   };
 
   // ---- high-contrast emblem coins ----
@@ -7331,6 +7353,8 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
     const r = await run(() => KallusAPI.setCrewAvatar(st.id, meId(), src), src ? 'Crew photo saved' : 'Crew photo removed');
     if (r === undefined) { setStatus(''); return false; }
     applyLocal(st.id, src ? (LIVE ? r.avatar_url : src) : null);
+    const crewObj = (S.crewPage && S.crewPage.id === st.id ? S.crewPage : (S.crews || []).find((x) => x.id === st.id)) || { id: st.id, ...(S.crewDraft || {}) };
+    if (typeof refreshCrewShareCard === 'function') await refreshCrewShareCard(crewObj, src || null).catch(() => {});
     S.crewPhotoDraft = null; setStatus('');
     return true;
   }
@@ -7371,7 +7395,11 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       if (c && c.created_by === meId() && !before.has(c.id)) {
         S.crewPhotoDraft = null;
         const r = await run(() => KallusAPI.setCrewAvatar(c.id, meId(), src));
-        if (r !== undefined) { applyLocal(c.id, LIVE ? r.avatar_url : src); S.crewPage = null; render(); toast('Crew photo saved'); }
+        if (r !== undefined) {
+          applyLocal(c.id, LIVE ? r.avatar_url : src);
+          if (typeof refreshCrewShareCard === 'function') await refreshCrewShareCard({ ...c, avatar_url: LIVE ? r.avatar_url : src }, src).catch(() => {});
+          S.crewPage = null; render(); toast('Crew photo saved');
+        }
         else toast('The crew was created, but the photo didn’t save. Add it from Edit crew.', true);
         return;
       }
@@ -8111,8 +8139,38 @@ async function exportPassportPdf() {
   toast('Passport PDF saved (' + totalPages + (totalPages === 1 ? ' page)' : ' pages)'));
 }
 
+async function loadCardImageSafe(src) {
+  if (!src) return null;
+  let objUrl = null;
+  try {
+    let target = src;
+    if (!/^data:|^blob:/.test(src)) {
+      const resp = await fetch(src, { credentials: 'omit' });
+      if (!resp.ok) return null;
+      const blob = await resp.blob();
+      objUrl = URL.createObjectURL(blob);
+      target = objUrl;
+    }
+    return await new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => res(im);
+      im.onerror = rej;
+      im.src = target;
+    });
+  } catch { return null; }
+  finally { if (objUrl) URL.revokeObjectURL(objUrl); }
+}
+
+function fitCardLine(ctx, text, maxW) {
+  let s = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  if (ctx.measureText(s).width <= maxW) return s;
+  while (s.length > 2 && ctx.measureText(s + '…').width > maxW) s = s.slice(0, -1).trimEnd();
+  return s + '…';
+}
+
 async function buildCrewShareCardBlob(crew, photoSrc) {
-  const img = await new Promise((res, rej) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = rej; im.src = photoSrc; });
+  const img = await loadCardImageSafe(photoSrc);
   const W = 1200, H = 630;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const c = cv.getContext('2d');
@@ -8127,37 +8185,103 @@ async function buildCrewShareCardBlob(crew, photoSrc) {
   c.strokeStyle = '#342c1e'; c.lineWidth = 2;
   c.beginPath(); c.roundRect(24, 24, W - 48, H - 48, 24); c.stroke();
   c.fillStyle = '#c9a45c'; c.fillRect(64, 24, 240, 5);
-  // Circular photo medallion with 8% inset crop so edge artifacts are trimmed cleanly
+  // Circular photo or Kallus emblem medallion
   const r = 194;
-  c.save();
-  c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.closePath(); c.clip();
-  const side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
-  const inset = Math.round(side * 0.06);
-  const sx = Math.round(((img.naturalWidth || img.width) - side) / 2) + inset;
-  const sy = Math.round(((img.naturalHeight || img.height) - side) / 2) + inset;
-  c.drawImage(img, sx, sy, side - inset * 2, side - inset * 2, cx - r, cy - r, r * 2, r * 2);
-  c.restore();
+  if (img && (img.naturalWidth || img.width) > 0) {
+    c.save();
+    c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.closePath(); c.clip();
+    const side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+    const inset = Math.round(side * 0.06);
+    const sx = Math.round(((img.naturalWidth || img.width) - side) / 2) + inset;
+    const sy = Math.round(((img.naturalHeight || img.height) - side) / 2) + inset;
+    c.drawImage(img, sx, sy, side - inset * 2, side - inset * 2, cx - r, cy - r, r * 2, r * 2);
+    c.restore();
+  } else {
+    const mg = c.createRadialGradient(cx, cy - 30, 20, cx, cy, r);
+    mg.addColorStop(0, '#2a2215'); mg.addColorStop(1, '#120f0a');
+    c.fillStyle = mg;
+    c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = 'rgba(201,164,92,0.32)'; c.lineWidth = 2;
+    c.beginPath(); c.arc(cx, cy, r - 18, 0, Math.PI * 2); c.stroke();
+    const initial = (String(crew.name || 'K').trim().charAt(0) || 'K').toUpperCase();
+    c.fillStyle = '#e5c176'; c.font = '800 148px ' + SANS; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(initial, cx, cy - 6);
+    c.fillStyle = '#a88c52'; c.font = '700 18px ' + SANS;
+    c.fillText('K A L L U S', cx, cy + 104);
+    c.textAlign = 'left';
+  }
   c.strokeStyle = '#c9a45c'; c.lineWidth = 4;
   c.beginPath(); c.arc(cx, cy, r + 7, 0, Math.PI * 2); c.stroke();
   // Text right column
-  const rx = 540;
+  const rx = 540, maxW = W - 76 - rx;
   c.fillStyle = '#d6b26c'; c.font = '800 26px ' + SANS; c.textBaseline = 'top';
   c.fillText('K A L L U S', rx, 102);
-  const pill = (crew.is_school_cohort || crew.crew_type === 'school_cohort') ? 'SCHOOL COHORT' : 'CREW';
+  const isSchool = !!(crew.is_school_cohort || crew.crew_type === 'school_cohort');
+  const pill = isSchool ? 'SCHOOL COHORT' : (crew.kind === 'passion' ? 'PASSION CREW' : 'CREW');
   c.font = '700 15px ' + SANS;
   const pw = c.measureText(pill).width + 26;
   c.fillStyle = '#261f13'; c.beginPath(); c.roundRect(rx + 188, 100, pw, 30, 15); c.fill();
   c.strokeStyle = '#c9a45c'; c.lineWidth = 1; c.stroke();
   c.fillStyle = '#ebcc8c'; c.textBaseline = 'middle'; c.fillText(pill, rx + 201, 115);
-  c.textBaseline = 'top'; c.fillStyle = '#faf8f3'; c.font = '800 68px ' + SANS;
-  c.fillText(String(crew.name || 'Crew').slice(0, 22), rx, 174);
-  const sub = [crew.school_name, crew.region].filter(Boolean).join('  ·  ');
-  if (sub) { c.fillStyle = '#c6c0b4'; c.font = '500 26px ' + SANS; c.fillText(sub.slice(0, 44), rx, 268); }
-  if (crew.description) { c.fillStyle = '#d6b26c'; c.font = '600 29px ' + SANS; c.fillText('“' + String(crew.description).slice(0, 40) + '”', rx, 326); }
+  // Crew name with automatic font scaling so it never clips
+  const rawName = String(crew.name || 'Crew').replace(/\s+/g, ' ').trim();
+  let nameSize = 68;
+  for (const sz of [68, 60, 52, 46, 40]) {
+    c.font = '800 ' + sz + 'px ' + SANS;
+    nameSize = sz;
+    if (c.measureText(rawName).width <= maxW) break;
+  }
+  c.textBaseline = 'top'; c.fillStyle = '#faf8f3'; c.font = '800 ' + nameSize + 'px ' + SANS;
+  c.fillText(fitCardLine(c, rawName, maxW), rx, 174 + Math.round((68 - nameSize) * 0.45));
+  const tLbl = !isSchool && crew.trade && typeof tradeLabel === 'function' ? tradeLabel(crew.trade) : '';
+  const sub = [crew.school_name, tLbl, crew.region].filter(Boolean).join('  ·  ');
+  if (sub) {
+    c.fillStyle = '#c6c0b4'; c.font = '500 26px ' + SANS;
+    c.fillText(fitCardLine(c, sub, maxW), rx, 268);
+  }
+  if (crew.description) {
+    c.fillStyle = '#d6b26c'; c.font = '600 28px ' + SANS;
+    c.fillText(fitCardLine(c, '“' + String(crew.description).replace(/\s+/g, ' ').trim() + '”', maxW), rx, 326);
+  }
   c.strokeStyle = '#342c1e'; c.lineWidth = 2; c.beginPath(); c.moveTo(rx, 420); c.lineTo(W - 76, 420); c.stroke();
   c.fillStyle = '#a59e91'; c.font = '500 20px ' + SANS;
-  c.fillText('Join this crew on Kallus', rx, 448);
+  c.fillText(isSchool ? 'Join this cohort on Kallus' : 'Join this crew on Kallus', rx, 448);
   c.fillStyle = '#d6b26c'; c.font = '600 21px ' + SANS;
-  c.fillText('kallus.app/crews/' + String(crew.slug || '').toLowerCase(), rx, 486);
+  c.fillText(fitCardLine(c, 'kallus.app/crews/' + String(crew.slug || '').toLowerCase(), maxW), rx, 486);
   return new Promise((res) => cv.toBlob((b) => res(b), 'image/jpeg', 0.90));
+}
+
+async function resolveCrewAvatarForCard(crew) {
+  const av = crew && (crew.avatar_url || crew.avatarUrl);
+  if (!av) return null;
+  if (/^data:image\//.test(av) || /^blob:/.test(av) || /^https?:\/\//.test(av)) return av;
+  try {
+    const sbClient = KallusAPI.adapter && KallusAPI.adapter.sb;
+    if (LIVE && sbClient) {
+      const { data } = await sbClient.storage.from('post-photos').createSignedUrl(av, 120);
+      if (data && data.signedUrl) return data.signedUrl;
+    }
+  } catch {}
+  return typeof pubUrl === 'function' ? pubUrl(av) : null;
+}
+
+async function refreshCrewShareCard(crew, explicitPhotoSrc) {
+  if (!crew || !crew.id || !meId()) return null;
+  try {
+    const photoSrc = explicitPhotoSrc !== undefined ? explicitPhotoSrc : await resolveCrewAvatarForCard(crew);
+    const blob = await buildCrewShareCardBlob(crew, photoSrc);
+    if (!blob) return null;
+    let payload = blob;
+    if (!LIVE) {
+      payload = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
+    }
+    const r = await KallusAPI.setCrewCard(crew.id, meId(), payload);
+    const cardUrl = r && r.card_url ? r.card_url : null;
+    if (cardUrl) {
+      crew.card_url = cardUrl;
+      for (const x of (S.crews || [])) if (x.id === crew.id) x.card_url = cardUrl;
+      if (S.crewPage && S.crewPage.id === crew.id) S.crewPage.card_url = cardUrl;
+    }
+    return r;
+  } catch { return null; }
 }
