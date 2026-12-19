@@ -3838,7 +3838,7 @@ const ACTIONS = {
   'cp-photo-rm': (d) => { const a = [...(S.compose.photos || [])]; a.splice(Number(d.i), 1); composeSetPhotos(a); updateComposePreview(); },
   resend: async (d) => { const e = await run(() => KallusAPI.resendConfirm(d.id, meId())); if (e) { await refresh(); setState((s) => { s.sheet = { key: 'link', token: e.token, hours: e.hours, workDate: e.workDate, foreman: e.foremanName, contact: e.foremanContact || '' }; }); } },
   revoke: async (d) => { await run(() => KallusAPI.revokeShareGrant(d.id, meId()), 'Link revoked. It stops working right away.'); refresh(); },
-  print: () => window.print(),
+  print: () => exportPassportPdf(),
   export: () => download(`kallus-passport-${S.me.handle}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), profile: S.me, ...S.pp }, null, 2)),
   'job-tab': (d) => { S.jobTab[isEmployer() ? 'employer' : 'worker'] = d.tab; render(); },
   'goto-jobtab': (d) => { S.jobTab.employer = d.tab; go('#/jobs'); },
@@ -7098,7 +7098,17 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   SupabaseAdapter.prototype.setCrewAvatar = async function (crewId, userId, src) {
     const { data: { user } } = await this.sb.auth.getUser(); if (!user || user.id !== userId) throw new Error('Sign in to change the crew photo');
     let path = null;
-    if (src) { path = user.id + '/crew/' + crypto.randomUUID() + '.jpg'; await this._q(this.sb.storage.from('post-photos').upload(path, dataUrlToBlob(src), { contentType: 'image/jpeg', cacheControl: '31536000' })); }
+    if (src) {
+      path = user.id + '/crew/' + crypto.randomUUID() + '.jpg';
+      await this._q(this.sb.storage.from('post-photos').upload(path, dataUrlToBlob(src), { contentType: 'image/jpeg', cacheControl: '31536000' }));
+      try {
+        const crewObj = (S.crewPage && S.crewPage.id === crewId ? S.crewPage : (S.crews || []).find((x) => x.id === crewId)) || null;
+        if (crewObj && typeof buildCrewShareCardBlob === 'function') {
+          const cardBlob = await buildCrewShareCardBlob(crewObj, src);
+          if (cardBlob) await this.sb.storage.from('post-photos').upload(path.replace(/\.jpg$/, '-card.jpg'), cardBlob, { contentType: 'image/jpeg', cacheControl: '31536000' }).catch(() => {});
+        }
+      } catch {}
+    }
     let r;
     try { r = await this._q(this.sb.rpc('set_crew_avatar', { p_crew: crewId, p_avatar_url: path })); }
     catch (e) { if (path) await this.sb.storage.from('post-photos').remove([path]).catch(() => {}); throw e; }
@@ -7429,4 +7439,616 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   const lxScrollToHash = () => { if (S.route !== 'landing' || !/^#[a-z]+$/.test(location.hash)) return; const el = document.getElementById(location.hash.slice(1)); if (el) requestAnimationFrame(() => el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })); };
   window.addEventListener('load', () => setTimeout(lxScrollToHash, 80));
   if (document.readyState === 'complete') setTimeout(lxScrollToHash, 80);
+}
+
+
+// v99: Real client-side Passport PDF generator (iOS standalone PWA safe — never calls window.print())
+// and 1200x630 crew OG share card builder for new crew photo uploads.
+function buildMultiPagePdf(jpegs) {
+  const enc = new TextEncoder(), parts = [], offs = [];
+  let len = 0;
+  const push = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const obj = (n, body) => { offs[n] = len; push(n + ' 0 obj\n' + body + '\nendobj\n'); };
+  const nPages = jpegs.length;
+  // Objects: 1=Catalog, 2=Pages, then for each page i (0..nPages-1): pageObj=3+i*3, imgObj=4+i*3, contentObj=5+i*3
+  const kids = [];
+  for (let i = 0; i < nPages; i++) kids.push((3 + i * 3) + ' 0 R');
+  push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj(1, '<</Type/Catalog/Pages 2 0 R>>');
+  obj(2, '<</Type/Pages/Kids[' + kids.join(' ') + ']/Count ' + nPages + '>>');
+  for (let i = 0; i < nPages; i++) {
+    const { bytes, w, h } = jpegs[i];
+    const pId = 3 + i * 3, imId = 4 + i * 3, cId = 5 + i * 3;
+    obj(pId, '<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</XObject<</Im0 ' + imId + ' 0 R>>>>/Contents ' + cId + ' 0 R>>');
+    offs[imId] = len;
+    push(imId + ' 0 obj\n<</Type/XObject/Subtype/Image/Width ' + w + '/Height ' + h + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + bytes.length + '>>\nstream\n');
+    push(bytes);
+    push('\nendstream\nendobj\n');
+    const cs = 'q 612 0 0 792 0 0 cm /Im0 Do Q';
+    obj(cId, '<</Length ' + cs.length + '>>\nstream\n' + cs + '\nendstream');
+  }
+  const total = 3 + nPages * 3;
+  const xr = len;
+  push('xref\n0 ' + total + '\n0000000000 65535 f \n');
+  for (let i = 1; i < total; i++) push(String(offs[i]).padStart(10, '0') + ' 00000 n \n');
+  push('trailer\n<</Size ' + total + '/Root 1 0 R>>\nstartxref\n' + xr + '\n%%EOF');
+  const out = new Uint8Array(len);
+  let pos = 0;
+  parts.forEach((b) => { out.set(b, pos); pos += b.length; });
+  return new Blob([out], { type: 'application/pdf' });
+}
+
+async function exportPassportPdf() {
+  const isShared = S.route === 'share' && S.shared && S.shared.state === 'ok';
+  if (!isShared && (!S.me || !S.pp)) { toast('Open your Passport first to save as PDF', true); return; }
+
+  const p = isShared ? (S.shared.profile || {}) : S.me;
+  const pp = isShared ? null : S.pp;
+  const vis = isShared ? null : (pp.visibility || {});
+  const showWork = isShared ? !!(S.shared.work && S.shared.work.entries?.length) : vis.work !== false;
+  const showCreds = isShared ? !!(S.shared.credentials && S.shared.credentials.length) : vis.credentials !== false;
+  const showHist = isShared ? !!(S.shared.history && S.shared.history.length) : vis.work_history !== false;
+  const showContact = isShared ? !!S.shared.contact : vis.contact === true;
+
+  const workList = showWork ? (isShared ? (S.shared.work?.entries || []) : (pp.work || [])) : [];
+  const credList = showCreds ? (isShared ? (S.shared.credentials || []) : (pp.credentials || [])) : [];
+  const histList = showHist ? (isShared ? (S.shared.history || []) : (pp.engagements || []).map((g) => {
+    const ents = (pp.entries || []).filter((e) => e.engagementId === g.id);
+    const confirmed = ents.filter((e) => e.status === 'confirmed').reduce((n, e) => n + Number(e.hours || 0), 0);
+    const logged = ents.reduce((n, e) => n + Number(e.hours || 0), 0);
+    const foremen = [...new Set(ents.filter((e) => e.status === 'confirmed' && e.confirmedByName).map((e) => e.confirmedByName))];
+    return { ...g, confirmed, logged, foremen };
+  })) : [];
+
+  let toolList = [];
+  if (!isShared) {
+    if (S.tl && Array.isArray(S.tl.items)) toolList = S.tl.items.filter((t) => t.visible !== false);
+    else if (KallusAPI?.adapter?.tlList && meId()) {
+      const td = await KallusAPI.adapter.tlList(meId(), meId()).catch(() => null);
+      if (td && Array.isArray(td.items)) toolList = td.items.filter((t) => t.visible !== false);
+    }
+  }
+
+  const contact = showContact
+    ? (isShared ? S.shared.contact : { email: S.session?.user?.email || p.email || '', phone: p.phone || '' })
+    : null;
+
+  const stats = isShared
+    ? (S.shared.work?.stats || Domain.portfolio(workList, p.joinedAt))
+    : Domain.portfolio(pp.work || [], p.joinedAt);
+  const verified = !!(p.badge && p.badge.verified);
+  const shareUrl = isShared ? location.href : profileLink(p.id || meId(), p.handle);
+  const shortUrl = isShared
+    ? ('kallus.app' + (p.handle ? '/@' + p.handle : ''))
+    : (p.handle && HANDLE_OK.test(p.handle) ? 'kallus.app/@' + p.handle : 'kallus.app/u/' + String(p.id || meId() || '').slice(0, 8));
+
+  const W = 1700, H = 2200, M = 96, CW = W - M * 2, FOOTER_Y = H - 108, SAFE_BOT = H - 154;
+  const SANS = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+  const DARK = '#11100d', INK = '#181612', MUTED = '#5e584d', GOLD = '#b58d3d', GOLD_LT = '#d4b064', LINE = '#e5dfd2', CARD = '#faf8f3', OK_BG = '#e8f5ee', OK_TX = '#1d6b43';
+
+  const pages = [];
+  let cv, c, y = 0;
+
+  const rrect = (ctx, x, ry, w, h, r) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r, ry);
+    ctx.arcTo(x + w, ry, x + w, ry + h, r);
+    ctx.arcTo(x + w, ry + h, x, ry + h, r);
+    ctx.arcTo(x, ry + h, x, ry, r);
+    ctx.arcTo(x, ry, x + w, ry, r);
+    ctx.closePath();
+  };
+
+  const drawEmblem = (ctx, cx, cy, r) => {
+    ctx.save();
+    ctx.strokeStyle = GOLD_LT;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r, cy); ctx.lineTo(cx, cy + r); ctx.lineTo(cx - r, cy);
+    ctx.closePath(); ctx.stroke();
+    ctx.fillStyle = GOLD_LT;
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.52, cy + r * 0.34); ctx.lineTo(cx - r * 0.08, cy - r * 0.38); ctx.lineTo(cx + r * 0.38, cy + r * 0.34);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.24, cy - r * 0.12); ctx.lineTo(cx - r * 0.08, cy - r * 0.38); ctx.lineTo(cx + r * 0.08, cy - r * 0.12);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#9a7732';
+    ctx.beginPath();
+    ctx.moveTo(cx + r * 0.1, cy + r * 0.34); ctx.lineTo(cx + r * 0.34, cy - r * 0.06); ctx.lineTo(cx + r * 0.56, cy + r * 0.34);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  };
+
+  const wrapLines = (ctx, text, maxW, maxLines = 12) => {
+    const words = String(text || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    if (!words.length) return [];
+    const lines = [];
+    let cur = '';
+    for (const w of words) {
+      const test = cur ? cur + ' ' + w : w;
+      if (ctx.measureText(test).width <= maxW) { cur = test; }
+      else {
+        if (cur) lines.push(cur);
+        cur = w;
+        if (lines.length >= maxLines) break;
+      }
+    }
+    if (cur && lines.length < maxLines) lines.push(cur);
+    if (lines.length === maxLines && words.join(' ').length > lines.join(' ').length) {
+      let last = lines[maxLines - 1];
+      while (last.length > 3 && ctx.measureText(last + '…').width > maxW) last = last.slice(0, -1);
+      lines[maxLines - 1] = last + '…';
+    }
+    return lines;
+  };
+
+  const todayStr = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+  const newPage = (first) => {
+    cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    c = cv.getContext('2d');
+    c.fillStyle = '#ffffff';
+    c.fillRect(0, 0, W, H);
+    pages.push(cv);
+    if (first) {
+      // Dark-gold Kallus brand header
+      c.fillStyle = DARK;
+      c.fillRect(0, 0, W, 150);
+      c.fillStyle = GOLD_LT;
+      c.fillRect(0, 150, W, 6);
+      drawEmblem(c, M + 30, 75, 28);
+      c.fillStyle = GOLD_LT;
+      c.font = '800 34px ' + SANS;
+      c.textBaseline = 'middle';
+      c.fillText('K A L L U S', M + 78, 66);
+      c.fillStyle = '#a8a092';
+      c.font = '600 18px ' + SANS;
+      c.fillText(isShared ? 'SHARED WORK PASSPORT' : 'WORK PASSPORT', M + 78, 102);
+
+      // Right side: verified badge + date
+      c.textAlign = 'right';
+      if (verified) {
+        const lbl = '✓  VERIFIED TRADESPERSON';
+        c.font = '700 19px ' + SANS;
+        const pw = c.measureText(lbl).width + 36;
+        rrect(c, W - M - pw, 40, pw, 40, 20);
+        c.fillStyle = '#2b2416'; c.fill();
+        c.strokeStyle = GOLD_LT; c.lineWidth = 2; c.stroke();
+        c.fillStyle = '#f0d596';
+        c.textAlign = 'center';
+        c.fillText(lbl, W - M - pw / 2, 60);
+      }
+      c.textAlign = 'right';
+      c.fillStyle = '#9c9486';
+      c.font = '500 19px ' + SANS;
+      c.fillText('Generated ' + todayStr + (LIVE ? '' : '  ·  Demo'), W - M, verified ? 106 : 75);
+      c.textAlign = 'left';
+      y = 204;
+    } else {
+      // Continuation header
+      c.fillStyle = DARK;
+      c.fillRect(0, 0, W, 86);
+      c.fillStyle = GOLD_LT;
+      c.fillRect(0, 86, W, 4);
+      drawEmblem(c, M + 18, 43, 18);
+      c.fillStyle = GOLD_LT;
+      c.font = '700 22px ' + SANS;
+      c.textBaseline = 'middle';
+      c.fillText('KALLUS WORK PASSPORT', M + 50, 43);
+      c.textAlign = 'right';
+      c.fillStyle = '#d6cfc2';
+      c.font = '600 22px ' + SANS;
+      c.fillText(String(p.displayName || ''), W - M, 43);
+      c.textAlign = 'left';
+      y = 136;
+    }
+  };
+
+  const ensureSpace = (needed) => { if (y + needed > SAFE_BOT) newPage(false); };
+
+  const sectionHead = (title, countStr) => {
+    ensureSpace(180);
+    y += 14;
+    c.fillStyle = GOLD;
+    c.fillRect(M, y + 6, 8, 28);
+    c.fillStyle = INK;
+    c.font = '800 28px ' + SANS;
+    c.textBaseline = 'top';
+    c.fillText(title, M + 22, y + 4);
+    if (countStr) {
+      c.textAlign = 'right';
+      c.fillStyle = MUTED;
+      c.font = '600 20px ' + SANS;
+      c.fillText(countStr, W - M, y + 10);
+      c.textAlign = 'left';
+    }
+    y += 48;
+    c.strokeStyle = LINE;
+    c.lineWidth = 2;
+    c.beginPath(); c.moveTo(M, y); c.lineTo(W - M, y); c.stroke();
+    y += 20;
+  };
+
+  newPage(true);
+
+  // ---- Identity Hero + QR Code ----
+  const qrBoxSize = 250;
+  const qrX = W - M - qrBoxSize;
+  const qrY = y;
+  const leftW = qrX - M - 40;
+
+  // Draw QR Card on right
+  rrect(c, qrX, qrY, qrBoxSize, qrBoxSize + 44, 18);
+  c.fillStyle = CARD; c.fill();
+  c.strokeStyle = LINE; c.lineWidth = 2; c.stroke();
+  try {
+    if (typeof qrcode === 'function') {
+      const q = qrcode(0, 'M');
+      q.addData(shareUrl);
+      q.make();
+      const n = q.getModuleCount();
+      const pad = 18;
+      const cell = Math.floor((qrBoxSize - pad * 2) / n);
+      const sz = cell * n;
+      const ox = qrX + Math.floor((qrBoxSize - sz) / 2);
+      const oy = qrY + Math.floor((qrBoxSize - sz) / 2);
+      c.fillStyle = '#ffffff';
+      c.fillRect(ox - 8, oy - 8, sz + 16, sz + 16);
+      c.fillStyle = '#11100d';
+      for (let r = 0; r < n; r++) for (let col = 0; col < n; col++) if (q.isDark(r, col)) c.fillRect(ox + col * cell, oy + r * cell, cell, cell);
+    }
+  } catch {}
+  c.fillStyle = MUTED;
+  c.font = '600 17px ' + SANS;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  let dispUrl = shortUrl;
+  while (dispUrl.length > 10 && c.measureText(dispUrl).width > qrBoxSize - 20) dispUrl = dispUrl.slice(0, -1);
+  c.fillText(dispUrl, qrX + qrBoxSize / 2, qrY + qrBoxSize + 18);
+  c.textAlign = 'left';
+
+  // Left identity text
+  c.textBaseline = 'top';
+  c.fillStyle = INK;
+  c.font = '800 54px ' + SANS;
+  const nameStr = String(p.displayName || 'Kallus Member');
+  c.fillText(nameStr, M, y);
+  let ly = y + 68;
+
+  const subParts = [
+    p.handle ? '@' + p.handle : '',
+    p.title || (p.trade && TRADES[p.trade]) || '',
+    [p.city, p.region].filter(Boolean).join(', '),
+  ].filter(Boolean);
+  c.fillStyle = MUTED;
+  c.font = '600 25px ' + SANS;
+  for (const line of wrapLines(c, subParts.join('  ·  '), leftW, 2)) {
+    c.fillText(line, M, ly);
+    ly += 34;
+  }
+
+  const ws = [typeof workLine === 'function' ? workLine(p) : '', p.hiring ? 'Hiring' : ''].filter(Boolean).join('  ·  ');
+  if (ws) {
+    ly += 6;
+    c.fillStyle = GOLD;
+    c.font = '700 22px ' + SANS;
+    c.fillText(ws, M, ly);
+    ly += 32;
+  }
+
+  if (p.bio) {
+    ly += 10;
+    c.fillStyle = '#2f2b24';
+    c.font = '400 23px ' + SANS;
+    for (const line of wrapLines(c, p.bio, leftW, 3)) {
+      c.fillText(line, M, ly);
+      ly += 32;
+    }
+  }
+
+  y = Math.max(ly + 16, qrY + qrBoxSize + 64);
+
+  // ---- Summary Metrics Bar ----
+  const metricItems = [
+    { val: String(stats.entries || workList.length || 0), lbl: 'Finished jobs' },
+    { val: String(stats.towns || 0), lbl: 'Towns / sites' },
+    { val: String(stats.vouched || 0), lbl: 'Vouched jobs' },
+    isShared && S.shared.hours
+      ? { val: fmtH(S.shared.hours.confirmedHoursTotal || 0), lbl: 'Vouched hrs' }
+      : { val: String(credList.length), lbl: 'Licenses & certs' },
+  ];
+  rrect(c, M, y, CW, 114, 16);
+  c.fillStyle = CARD; c.fill();
+  c.strokeStyle = LINE; c.lineWidth = 2; c.stroke();
+  const colW = CW / metricItems.length;
+  metricItems.forEach((m, i) => {
+    const cx = M + colW * i + colW / 2;
+    if (i > 0) {
+      c.strokeStyle = LINE; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(M + colW * i, y + 22); c.lineTo(M + colW * i, y + 92); c.stroke();
+    }
+    c.textAlign = 'center';
+    c.textBaseline = 'top';
+    c.fillStyle = INK;
+    c.font = '800 38px ' + SANS;
+    c.fillText(m.val, cx, y + 18);
+    c.fillStyle = MUTED;
+    c.font = '600 18px ' + SANS;
+    c.fillText(m.lbl, cx, y + 68);
+  });
+  c.textAlign = 'left';
+  y += 144;
+
+  // ---- Finished Work / Highlights ----
+  if (workList.length) {
+    sectionHead('Finished work & verified highlights', workList.length + (workList.length === 1 ? ' entry' : ' entries'));
+    for (const w of workList) {
+      c.font = '600 23px ' + SANS;
+      const descLines = wrapLines(c, w.description || 'Completed job', CW - 54, 4);
+      const metaParts = [
+        w.trade && TRADES[w.trade] ? TRADES[w.trade] : '',
+        w.city || '',
+        w.completedOn ? fmtDate(w.completedOn, { month: 'short', year: 'numeric' }) : '',
+      ].filter(Boolean);
+      const badges = [];
+      if (w.vouched) badges.push('✓ Vouched' + (w.vouchedByName ? ' by ' + w.vouchedByName : ''));
+      if (w.companyConfirmed && w.companyName) badges.push('✓ Confirmed by ' + w.companyName);
+      const vouchNote = w.vouchNote ? '“' + w.vouchNote + '”' : '';
+      const cardH = 34 + descLines.length * 32 + 28 + (badges.length ? 38 : 0) + (vouchNote ? 28 : 0);
+      ensureSpace(cardH + 16);
+
+      rrect(c, M, y, CW, cardH, 14);
+      c.fillStyle = CARD; c.fill();
+      c.strokeStyle = LINE; c.lineWidth = 1.5; c.stroke();
+      c.fillStyle = w.vouched || w.companyConfirmed ? '#2b8a57' : GOLD_LT;
+      rrect(c, M, y, 8, cardH, 4); c.fill();
+
+      let cy = y + 18;
+      c.fillStyle = INK;
+      c.font = '600 23px ' + SANS;
+      c.textBaseline = 'top';
+      for (const ln of descLines) { c.fillText(ln, M + 28, cy); cy += 32; }
+
+      c.fillStyle = MUTED;
+      c.font = '500 19px ' + SANS;
+      c.fillText(metaParts.join('  ·  ') || 'Finished work', M + 28, cy + 2);
+      cy += 30;
+
+      if (badges.length) {
+        let bx = M + 28;
+        c.font = '700 17px ' + SANS;
+        for (const b of badges) {
+          const bw = c.measureText(b).width + 24;
+          rrect(c, bx, cy, bw, 30, 15);
+          c.fillStyle = OK_BG; c.fill();
+          c.fillStyle = OK_TX;
+          c.textBaseline = 'middle';
+          c.fillText(b, bx + 12, cy + 15);
+          bx += bw + 10;
+        }
+        c.textBaseline = 'top';
+        cy += 36;
+      }
+      if (vouchNote) {
+        c.fillStyle = MUTED;
+        c.font = 'italic 18px ' + SANS;
+        const vn = wrapLines(c, vouchNote, CW - 56, 1)[0] || '';
+        c.fillText(vn, M + 28, cy);
+      }
+      y += cardH + 14;
+    }
+  }
+
+  // ---- Licenses & Certifications ----
+  if (credList.length) {
+    sectionHead('Licenses & certifications', credList.length + (credList.length === 1 ? ' credential' : ' credentials'));
+    for (const cr of credList) {
+      ensureSpace(78);
+      const st = Domain.credState(cr);
+      rrect(c, M, y, CW, 68, 12);
+      c.fillStyle = '#ffffff'; c.fill();
+      c.strokeStyle = LINE; c.lineWidth = 1.5; c.stroke();
+
+      c.fillStyle = INK;
+      c.font = '700 22px ' + SANS;
+      c.textBaseline = 'top';
+      c.fillText(String(cr.name || ''), M + 22, y + 12);
+
+      c.fillStyle = MUTED;
+      c.font = '500 18px ' + SANS;
+      const sub = [cr.issuer, cr.number ? '#' + cr.number : ''].filter(Boolean).join('  ·  ');
+      if (sub) c.fillText(sub, M + 22, y + 40);
+
+      const pillTxt = String(st.label || 'Active');
+      c.font = '700 17px ' + SANS;
+      const pw = c.measureText(pillTxt).width + 26;
+      rrect(c, W - M - 20 - pw, y + 18, pw, 32, 16);
+      c.fillStyle = st.cls === 'ok' ? OK_BG : CARD; c.fill();
+      c.fillStyle = st.cls === 'ok' ? OK_TX : MUTED;
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(pillTxt, W - M - 20 - pw / 2, y + 34);
+      c.textAlign = 'left';
+      y += 78;
+    }
+  }
+
+  // ---- Tools & Kit ----
+  if (toolList.length) {
+    sectionHead('Tools & kit', toolList.length + (toolList.length === 1 ? ' tool' : ' tools'));
+    const halfW = Math.floor((CW - 20) / 2);
+    for (let i = 0; i < toolList.length; i += 2) {
+      ensureSpace(72);
+      for (let j = 0; j < 2 && i + j < toolList.length; j++) {
+        const t = toolList[i + j];
+        const tx = M + j * (halfW + 20);
+        rrect(c, tx, y, halfW, 60, 10);
+        c.fillStyle = CARD; c.fill();
+        c.strokeStyle = LINE; c.lineWidth = 1.5; c.stroke();
+        c.fillStyle = INK;
+        c.font = '700 20px ' + SANS;
+        c.textBaseline = 'top';
+        const label = [t.brand, t.name || t.model].filter(Boolean).join(' ');
+        const l1 = wrapLines(c, label || 'Tool', halfW - 32, 1)[0] || '';
+        c.fillText(l1, tx + 16, y + 10);
+        c.fillStyle = MUTED;
+        c.font = '500 17px ' + SANS;
+        const cat = [t.category, t.notes].filter(Boolean).join(' · ');
+        if (cat) c.fillText(wrapLines(c, cat, halfW - 32, 1)[0] || '', tx + 16, y + 36);
+      }
+      y += 72;
+    }
+  }
+
+  // ---- Work History ----
+  if (histList.length) {
+    sectionHead('Work history', histList.length + (histList.length === 1 ? ' role' : ' roles'));
+    for (const g of histList) {
+      ensureSpace(88);
+      rrect(c, M, y, CW, 76, 12);
+      c.fillStyle = '#ffffff'; c.fill();
+      c.strokeStyle = LINE; c.lineWidth = 1.5; c.stroke();
+      c.fillStyle = INK;
+      c.font = '700 22px ' + SANS;
+      c.textBaseline = 'top';
+      c.fillText([g.role, g.employerName].filter(Boolean).join('  ·  '), M + 22, y + 13);
+      const dates = (g.startedOn ? fmtDate(g.startedOn, { month: 'short', year: 'numeric' }) : '') + (g.startedOn ? ' – ' + (g.endedOn ? fmtDate(g.endedOn, { month: 'short', year: 'numeric' }) : 'Present') : '');
+      const sub = [g.city, dates, g.foremen && g.foremen.length ? 'Vouched by ' + g.foremen.join(', ') : ''].filter(Boolean).join('  ·  ');
+      c.fillStyle = MUTED;
+      c.font = '500 18px ' + SANS;
+      c.fillText(wrapLines(c, sub, CW - 260, 1)[0] || '', M + 22, y + 43);
+
+      c.textAlign = 'right';
+      if (g.confirmed) {
+        c.fillStyle = OK_TX; c.font = '700 19px ' + SANS;
+        c.fillText(fmtH(g.confirmed) + ' hrs vouched', W - M - 22, y + 16);
+      }
+      const rep = (g.logged || 0) + (g.priorReportedHours || 0);
+      if (rep) {
+        c.fillStyle = MUTED; c.font = '500 17px ' + SANS;
+        c.fillText(fmtH(rep) + ' hrs reported', W - M - 22, y + 44);
+      }
+      c.textAlign = 'left';
+      y += 88;
+    }
+  }
+
+  // ---- Contact Details (only when enabled) ----
+  if (contact && (contact.email || contact.phone)) {
+    sectionHead('Contact details', '');
+    ensureSpace(64);
+    c.fillStyle = INK;
+    c.font = '600 22px ' + SANS;
+    c.textBaseline = 'top';
+    c.fillText([contact.email, contact.phone].filter(Boolean).join('   ·   '), M, y);
+    y += 42;
+  }
+
+  // ---- Footers on every page ----
+  const totalPages = pages.length;
+  pages.forEach((pg, idx) => {
+    const pc = pg.getContext('2d');
+    pc.strokeStyle = LINE; pc.lineWidth = 2;
+    pc.beginPath(); pc.moveTo(M, FOOTER_Y - 14); pc.lineTo(W - M, FOOTER_Y - 14); pc.stroke();
+    pc.fillStyle = MUTED;
+    pc.font = '500 16px ' + SANS;
+    pc.textBaseline = 'top';
+    pc.textAlign = 'left';
+    pc.fillText('“Vouched” = backed by another Kallus member · “Verified” = confirmed email + finished jobs with photos · Verify licenses with issuer.', M, FOOTER_Y);
+    pc.textAlign = 'right';
+    pc.fillStyle = GOLD;
+    pc.font = '700 17px ' + SANS;
+    pc.fillText('kallus.app   ·   Page ' + (idx + 1) + ' of ' + totalPages, W - M, FOOTER_Y);
+  });
+
+  // ---- Encode pages to JPEG and assemble real %PDF-1.4 ----
+  const toJpg = (canvas) => new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('PDF render failed'))), 'image/jpeg', 0.90));
+  const jpegs = [];
+  for (const pg of pages) {
+    const b = await toJpg(pg);
+    jpegs.push({ bytes: new Uint8Array(await b.arrayBuffer()), w: pg.width, h: pg.height });
+  }
+  const pdfBlob = buildMultiPagePdf(jpegs);
+  const slug = String(p.handle || p.displayName || 'worker').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'worker';
+  const fileName = 'kallus-passport-' + slug + '.pdf';
+  const title = (p.displayName ? p.displayName + ' — ' : '') + 'Kallus Work Passport';
+
+  // Deliver cleanly: Web Share API with File on iOS standalone PWA / mobile / native when available, fallback to Blob download
+  const file = new File([pdfBlob], fileName, { type: 'application/pdf' });
+  const isStandalone = !!(window.navigator?.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
+  const isTouch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  const isCap = !!(window.Capacitor && ((typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) || window.Capacitor.isNative === true));
+
+  if ((isStandalone || isTouch || isCap) && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title });
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+
+  const u = URL.createObjectURL(pdfBlob);
+  const a = document.createElement('a');
+  a.href = u;
+  a.download = fileName;
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 20000);
+  toast('Passport PDF saved (' + totalPages + (totalPages === 1 ? ' page)' : ' pages)'));
+}
+
+async function buildCrewShareCardBlob(crew, photoSrc) {
+  const img = await new Promise((res, rej) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = rej; im.src = photoSrc; });
+  const W = 1200, H = 630;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const c = cv.getContext('2d');
+  const SANS = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+  c.fillStyle = '#0d0c0a'; c.fillRect(0, 0, W, H);
+  // Subtle glow behind medallion
+  const cx = 286, cy = 315;
+  const grad = c.createRadialGradient(cx, cy, 40, cx, cy, 310);
+  grad.addColorStop(0, 'rgba(201,164,92,0.16)'); grad.addColorStop(1, 'rgba(201,164,92,0)');
+  c.fillStyle = grad; c.fillRect(0, 0, 620, H);
+  // Frame + top accent
+  c.strokeStyle = '#342c1e'; c.lineWidth = 2;
+  c.beginPath(); c.roundRect(24, 24, W - 48, H - 48, 24); c.stroke();
+  c.fillStyle = '#c9a45c'; c.fillRect(64, 24, 240, 5);
+  // Circular photo medallion with 8% inset crop so edge artifacts are trimmed cleanly
+  const r = 194;
+  c.save();
+  c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.closePath(); c.clip();
+  const side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+  const inset = Math.round(side * 0.06);
+  const sx = Math.round(((img.naturalWidth || img.width) - side) / 2) + inset;
+  const sy = Math.round(((img.naturalHeight || img.height) - side) / 2) + inset;
+  c.drawImage(img, sx, sy, side - inset * 2, side - inset * 2, cx - r, cy - r, r * 2, r * 2);
+  c.restore();
+  c.strokeStyle = '#c9a45c'; c.lineWidth = 4;
+  c.beginPath(); c.arc(cx, cy, r + 7, 0, Math.PI * 2); c.stroke();
+  // Text right column
+  const rx = 540;
+  c.fillStyle = '#d6b26c'; c.font = '800 26px ' + SANS; c.textBaseline = 'top';
+  c.fillText('K A L L U S', rx, 102);
+  const pill = (crew.is_school_cohort || crew.crew_type === 'school_cohort') ? 'SCHOOL COHORT' : 'CREW';
+  c.font = '700 15px ' + SANS;
+  const pw = c.measureText(pill).width + 26;
+  c.fillStyle = '#261f13'; c.beginPath(); c.roundRect(rx + 188, 100, pw, 30, 15); c.fill();
+  c.strokeStyle = '#c9a45c'; c.lineWidth = 1; c.stroke();
+  c.fillStyle = '#ebcc8c'; c.textBaseline = 'middle'; c.fillText(pill, rx + 201, 115);
+  c.textBaseline = 'top'; c.fillStyle = '#faf8f3'; c.font = '800 68px ' + SANS;
+  c.fillText(String(crew.name || 'Crew').slice(0, 22), rx, 174);
+  const sub = [crew.school_name, crew.region].filter(Boolean).join('  ·  ');
+  if (sub) { c.fillStyle = '#c6c0b4'; c.font = '500 26px ' + SANS; c.fillText(sub.slice(0, 44), rx, 268); }
+  if (crew.description) { c.fillStyle = '#d6b26c'; c.font = '600 29px ' + SANS; c.fillText('“' + String(crew.description).slice(0, 40) + '”', rx, 326); }
+  c.strokeStyle = '#342c1e'; c.lineWidth = 2; c.beginPath(); c.moveTo(rx, 420); c.lineTo(W - 76, 420); c.stroke();
+  c.fillStyle = '#a59e91'; c.font = '500 20px ' + SANS;
+  c.fillText('Join this crew on Kallus', rx, 448);
+  c.fillStyle = '#d6b26c'; c.font = '600 21px ' + SANS;
+  c.fillText('kallus.app/crews/' + String(crew.slug || '').toLowerCase(), rx, 486);
+  return new Promise((res) => cv.toBlob((b) => res(b), 'image/jpeg', 0.90));
 }

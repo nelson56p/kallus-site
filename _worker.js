@@ -338,8 +338,8 @@ async function crewPage(req, env, url, rawKey) {
       .on('meta[property="og:image"]', { element(el) { el.setAttribute('content', img); } })
       .on('meta[name="twitter:image"]', { element(el) { el.setAttribute('content', img); } })
       .on('meta[property="og:image:type"]', { element(el) { el.setAttribute('content', 'image/jpeg'); } })
-      .on('meta[property="og:image:width"]', { element(el) { el.remove(); } })
-      .on('meta[property="og:image:height"]', { element(el) { el.remove(); } });
+      .on('meta[property="og:image:width"]', { element(el) { el.setAttribute('content', '1200'); } })
+      .on('meta[property="og:image:height"]', { element(el) { el.setAttribute('content', '630'); } });
     rw = rw
       .on('meta[property="og:image:alt"]', { element(el) { el.setAttribute('content', title); } });
     const out = rw.transform(base);
@@ -351,20 +351,44 @@ async function crewPage(req, env, url, rawKey) {
 async function crewCard(req, env, rawKey) {
   const fallback = () => env.ASSETS.fetch(new URL('/share-card.png', req.url));
   if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('GET only', { status: 405 });
+  const key = crewKeyOf(rawKey);
+  const signFetch = async (objPath, signal) => {
+    const s = await fetch(SB + '/storage/v1/object/sign/post-photos/' + objPath, { method: 'POST', signal, headers: { apikey: ANON, 'content-type': 'application/json' }, body: JSON.stringify({ expiresIn: 600 }) });
+    const j = await s.json().catch(() => null), p = j && (j.signedURL || j.signedUrl);
+    if (!s.ok || !p) return null;
+    const img = await fetch(SB + '/storage/v1' + p, { signal });
+    const ct = img.headers.get('content-type') || '';
+    if (!img.ok || !/^image\//.test(ct)) return null;
+    const body = await img.arrayBuffer();
+    return new Response(req.method === 'HEAD' ? null : body, { status: 200, headers: { 'content-type': ct, 'content-length': String(body.byteLength), 'cache-control': 'public, max-age=600', 'x-content-type-options': 'nosniff' } });
+  };
   try {
-    const c = await crewPreviewFor(crewKeyOf(rawKey));
+    const c = await crewPreviewFor(key);
+    const slug = String((c && c.slug) || key || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    if (crewHasPhoto(c)) {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), CREW_MS + 1500);
+      try {
+        // 1) v99+: prefer dedicated 1200x630 share card uploaded alongside the crew avatar
+        const cardPath = c.avatar_url.replace(/\.jpg$/, '-card.jpg');
+        const framed = await signFetch(cardPath, ctl.signal);
+        if (framed) return framed;
+      } catch {} finally { clearTimeout(t); }
+    }
+    // 2) Static 1200x630 pre-rendered crew card (e.g. /og/crews/eaglets.jpg)
+    if (slug) {
+      const st = await env.ASSETS.fetch(new URL('/og/crews/' + slug + '.jpg', req.url));
+      const ct = st.headers.get('content-type') || '';
+      if (st.ok && /^image\//.test(ct)) {
+        const body = await st.arrayBuffer();
+        return new Response(req.method === 'HEAD' ? null : body, { status: 200, headers: { 'content-type': ct, 'content-length': String(body.byteLength), 'cache-control': 'public, max-age=600', 'x-content-type-options': 'nosniff' } });
+      }
+    }
     if (!crewHasPhoto(c)) return fallback();
-    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), CREW_MS + 1500);
+    const ctl2 = new AbortController(); const t2 = setTimeout(() => ctl2.abort(), CREW_MS + 1500);
     try {
-      const s = await fetch(SB + '/storage/v1/object/sign/post-photos/' + c.avatar_url, { method: 'POST', signal: ctl.signal, headers: { apikey: ANON, 'content-type': 'application/json' }, body: JSON.stringify({ expiresIn: 600 }) });
-      const j = await s.json().catch(() => null), p = j && (j.signedURL || j.signedUrl);
-      if (!s.ok || !p) return fallback();
-      const img = await fetch(SB + '/storage/v1' + p, { signal: ctl.signal });
-      const ct = img.headers.get('content-type') || '';
-      if (!img.ok || !/^image\//.test(ct)) return fallback();
-      const body = await img.arrayBuffer();
-      return new Response(req.method === 'HEAD' ? null : body, { status: 200, headers: { 'content-type': ct, 'content-length': String(body.byteLength), 'cache-control': 'public, max-age=600', 'x-content-type-options': 'nosniff' } });
-    } finally { clearTimeout(t); }
+      const raw = await signFetch(c.avatar_url, ctl2.signal);
+      return raw || fallback();
+    } finally { clearTimeout(t2); }
   } catch { return fallback(); }
 }
 
