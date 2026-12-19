@@ -2189,3 +2189,5 @@ body.sch-page .sch-n{color:#0a0a0c;border-color:#1f2329}
 .tsc-end-l,.tsc-end-n,.tsc-pc-n,.tsc-pc-by{color:#c9cfd8}
 .tsc-end .tsc-rev,.tsc-pcard .tsc-rev{color:#ffffff;border-color:#4b525c}
 .tsc-pass{border-color:#c9cfd8}
+/* v104: App Store notice (standalone PWA) had a warm amber border; use steel. */
+.asn{border-color:#c9cfd8;box-shadow:0 1px 3px rgba(10,10,12,.06)}
