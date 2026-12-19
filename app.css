@@ -2003,3 +2003,8 @@ body.lp-on .skip{color:#f3f1ec}
 .crew-mem-acts .cr-role-btn{min-height:36px;padding:6px 12px}
 .trade-custom{margin-top:8px}
 .trade-custom[hidden]{display:none}
+/* v100 follow-up: readable Owner/Leader pills on light cards and sheets; crew/job trade picker full width so "Other (type your own)…" is not cut off */
+.cr-owner{background:#f6ecd6;border-color:#c9a463;color:#6f4f12}
+.cr-leader{background:#e4eef8;border-color:#8fb3d6;color:#1d4e79}
+#cf-trade-wrap{grid-column:1/-1}
+.g2>.field:has(>#pj-tr){grid-column:1/-1}
