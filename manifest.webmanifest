@@ -6,8 +6,8 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f3f1ec",
-  "theme_color": "#f3f1ec",
+  "background_color": "#f2f3f5",
+  "theme_color": "#0A0A0C",
   "icons": [
     {
       "src": "https://kallus.app/icon-192.png",
