@@ -1990,3 +1990,16 @@ body.lp-on .skip{color:#f3f1ec}
 .lx-med-bead img{object-position:50% 50%}
 #passport{scroll-margin-top:84px}
 #showcase{scroll-margin-top:84px}
+
+/* v100: crew co-leaders + custom trade input */
+.cr-badge{margin-left:6px;font-size:11px;padding:2px 8px;vertical-align:1px;white-space:nowrap}
+.cr-owner{background:rgba(201,164,99,.18);border-color:rgba(201,164,99,.55);color:#e7c98a}
+.cr-leader{background:rgba(120,170,220,.14);border-color:rgba(140,180,225,.45);color:#bcd6f2}
+.crew-mem{padding:8px 0;border-bottom:1px solid var(--line, rgba(255,255,255,.06))}
+.crew-mem:last-of-type{border-bottom:0}
+.crew-mem-main{gap:10px;min-width:0}
+.crew-mem-name{min-width:0;overflow-wrap:anywhere}
+.crew-mem-acts{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 2px 42px}
+.crew-mem-acts .cr-role-btn{min-height:36px;padding:6px 12px}
+.trade-custom{margin-top:8px}
+.trade-custom[hidden]{display:none}
