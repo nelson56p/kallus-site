@@ -17,3 +17,5 @@
 /vibe/       /   200
 /landing     /   200
 /landing/    /   200
+/company/:slug    /   200
+/company/:slug/   /   200

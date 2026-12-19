@@ -2191,3 +2191,70 @@ body.sch-page .sch-n{color:#0a0a0c;border-color:#1f2329}
 .tsc-pass{border-color:#c9cfd8}
 /* v104: App Store notice (standalone PWA) had a warm amber border; use steel. */
 .asn{border-color:#c9cfd8;box-shadow:0 1px 3px rgba(10,10,12,.06)}
+
+/* ===== v105: Company Pages + Two-Way Project Dispatch (Monochrome Raw Steel) ===== */
+.co-stabs{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.co-stabs::-webkit-scrollbar{display:none}
+.co-stabs button{flex:1 0 auto;padding:0 9px;min-height:38px}
+.co-logo{display:inline-flex;align-items:center;justify-content:center;flex:none;background:#0a0a0c;color:#fff;border-radius:12px;overflow:hidden;font-weight:800;letter-spacing:.02em}
+.co-logo img{width:100%;height:100%;object-fit:cover;display:block}
+.co-logo.xs{width:34px;height:34px;border-radius:9px;font-size:12px}
+.co-logo.sm{width:44px;height:44px;font-size:15px}
+.co-logo.lg{width:72px;height:72px;border-radius:18px;font-size:26px}
+.co-row{display:flex;align-items:center;gap:12px;color:inherit;text-decoration:none}
+.co-row-x{color:#1f2329;font-weight:600;margin-top:1px}
+.co-cta{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.co-cta .btn{flex:none}
+.co-kinds{margin:0}
+.co-kinds button{flex:1;min-height:40px;font-size:13px}
+.co-disp{padding:14px}
+.co-disp.is-done{opacity:.82}
+.co-disp-top{gap:8px;align-items:center}
+.co-kind{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:999px;font-size:11.5px;font-weight:800;letter-spacing:.02em;text-transform:uppercase}
+.co-kind.open{background:#0a0a0c;color:#fff}
+.co-kind.need{background:#fff;color:#0a0a0c;border:1.5px solid #0a0a0c}
+.co-st{background:#e8ebef;color:#1f2329;border:1px solid #c9cfd8}
+.co-disp-t{margin:8px 0 4px;font-size:16.5px;line-height:1.3;color:#0a0a0c;overflow-wrap:anywhere}
+.co-disp-m{color:#1f2329;font-weight:600}
+.co-disp-m2{margin-top:2px}
+.co-disp-d{margin:8px 0 0;color:#2a2f36;overflow-wrap:anywhere}
+.co-disp-co{display:flex;align-items:center;gap:10px;margin-top:12px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:#f7f8f9;color:inherit;text-decoration:none}
+.co-disp-a:empty{display:none}
+.co-connect{width:100%;margin-top:12px;background:#0a0a0c;border-color:#0a0a0c;color:#fff}
+.co-manage{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.co-page{display:flex;flex-direction:column;gap:14px}
+.co-back{align-self:flex-start;color:#1f2329;font-weight:700;padding:2px 0}
+.co-hero{padding:16px}
+.co-hero-top{gap:14px;align-items:center}
+.co-kicker{text-transform:uppercase;letter-spacing:.08em;font-weight:800;color:#4b525c;font-size:10.5px}
+.co-name{margin:2px 0;font-size:22px;line-height:1.2;color:#0a0a0c;overflow-wrap:anywhere}
+.co-bits{color:#1f2329;font-weight:600}
+.co-bio{margin:12px 0 0;white-space:pre-line;overflow-wrap:anywhere}
+.co-contact{gap:8px;margin-top:10px}
+.co-share{gap:8px;margin-top:14px}
+.co-share .btn{flex:1 1 auto}
+.co-owner{padding:12px 14px}
+.co-sec .sec-h{margin-bottom:8px}
+.co-gal{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.co-ph{margin:0;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.co-ph-b{display:block;width:100%;padding:0;border:0;background:#e8ebef;aspect-ratio:4/3;cursor:pointer}
+.co-ph-b img{width:100%;height:100%;object-fit:cover;display:block}
+.co-ph figcaption{padding:7px 9px;color:#1f2329;overflow-wrap:anywhere}
+.co-mem{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none}
+.co-role{background:#0a0a0c;color:#fff;border-color:#0a0a0c;font-size:10.5px}
+.co-note{margin:8px 2px}
+.co-me-list{margin-top:10px}
+.co-me-link{display:inline-block;margin-top:10px;font-weight:700}
+.co-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.co-2 .field{min-width:0}
+.co-logo-pick{gap:14px;align-items:center}
+.co-err{color:#c0392b;font-weight:600}
+.co-ph-prev{border-radius:14px;overflow:hidden;background:#e8ebef;border:1px solid var(--line)}
+.co-ph-prev img{display:block;width:100%;max-height:320px;object-fit:cover}
+.co-form .field input[type=date]{min-height:44px}
+body.co-public .tabbar,body.co-public .side,body.co-public .aside{display:none!important}
+.co-stabs{scroll-padding-inline:12px}
+.co-stabs button{flex:0 0 auto;padding:0 10px}
+.co-connect{white-space:normal}
+.co-stabs{scroll-padding-inline:12px}
+.co-stabs button{flex:0 0 auto;padding:0 10px}

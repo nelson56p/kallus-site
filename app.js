@@ -36,8 +36,8 @@ const DEMO_KEY = 'kallus.mode';
 // keeps Demo Mode. Runs after pretty links are mapped to the hash router and before the adapter (MockAdapter vs SupabaseAdapter) is chosen.
 (() => { try {
   if (new URLSearchParams(location.search).get('demo') === '1' || new URLSearchParams((location.hash.split('?')[1] || '')).get('demo') === '1') return;
-  const deep = /^\/(crews|c|p|u|post|auth)\/[^/]+/i.test(location.pathname) || /^\/@[A-Za-z0-9._]{3,20}\/?$/.test(location.pathname)
-    || /^#\/(crews|c|p|u|post|confirm|share|auth)\/[^/?]+/i.test(location.hash || '');
+  const deep = /^\/(crews|c|p|u|post|auth|company)\/[^/]+/i.test(location.pathname) || /^\/@[A-Za-z0-9._]{3,20}\/?$/.test(location.pathname)
+    || /^#\/(crews|c|p|u|post|confirm|share|auth)\/[^/?]+/i.test(location.hash || '') || /^#\/company\/[^/?]+/i.test(location.hash || '');
   if (!deep) return;
   localStorage.removeItem(DEMO_KEY);
   try { sessionStorage.removeItem('kallus.adminPreview'); } catch {}
@@ -3751,6 +3751,7 @@ function loadInvite() {
   KallusAPI.crewPreview(key).then((c) => { if (c && c.name) { const first = !S.invite; S.invite = { ...c, key }; if (first && !S.authMsg) S.authTab = 'signup'; if (S.route === 'auth') render(); } }).catch(() => {});
 }
 async function route() {
+  if (typeof window.__coRoute === 'function') { const done = await window.__coRoute(); if (done) return; }
   const [hashPath, hashQs = ''] = location.hash.replace(/^#\/?/, '').split('?');
   const parts = hashPath.split('/').filter(Boolean).map(decodeURIComponent);
   S.hashQuery = new URLSearchParams(hashQs);
@@ -3869,7 +3870,7 @@ const ACTIONS = {
     if (S.sheet?.key === 'work') { const w = S.sheet.id; delete S.workComments[w]; rerenderSheet(); } else refresh({ base: false });
   },
   // ---- search ----
-  'search-tab': (d) => { S.search.tab = d.tab; render(); window.scrollTo(0, 0); },
+  'search-tab': async (d) => { S.search.tab = d.tab; render(); window.scrollTo(0, 0); if (['companies', 'dispatch', 'all'].includes(d.tab) && typeof window.__loadCoSearch === 'function') { await window.__loadCoSearch(); render(); } },
   'search-trade': (d) => { S.search.trade = d.v || ''; runSearch(); },
   'search-town': (d) => { S.search.town = d.v || ''; runSearch(); },
   'search-status': (d) => { S.search.status = S.search.status === d.v ? '' : d.v || ''; if (S.search.status && !['all', 'people'].includes(S.search.tab)) S.search.tab = 'people'; runSearch(); },
@@ -6425,7 +6426,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   };
   fixHashQuery(); joinCapture();
   window.addEventListener('hashchange', () => { const fixed = fixHashQuery(); joinCapture(); if (fixed) route(); });
-  { const rt = route; route = async function () { if (fixHashQuery()) joinCapture(); return rt.apply(this, arguments); }; }
+  { const rt = route; route = async function () { if (fixHashQuery()) joinCapture(); return rt ? rt() : false; }; }
 
   // sign-up screen: make the crew invite card say "Join <crew> on Kallus"
   { const va = viewAuth; viewAuth = () => { let h = va(); const j = joinGet(); if (!LIVE || !j || !S.invite) return h;
@@ -8327,4 +8328,655 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     if (typeof navigator.share === 'function') { try { await navigator.share({ title: l.title, text: l.text, url: l.url }); } catch { /* dismissed */ } return; }
     await copyText(l.url);   // no Web Share: copy the link and toast "Copied"
   };
+}
+
+// ===== v105: Company Pages + Two-Way Project Dispatch =====================================================
+// Company pages live at /company/<slug> and #/company/<slug>. Bare #/company stays the employer Passport route.
+// Demo Mode keeps its companies in this browser only (kallus.v105.demo); live data lives in Supabase (migration 054).
+{
+  const CO_DEMO_KEY = 'kallus.v105.demo2';
+  const CO_PATH = /^[0-9a-f-]{36}\/company\/[0-9a-f-]{36}\.jpg$/;
+  const CO_CARD_PATH = /^[0-9a-f-]{36}\/company\/[0-9a-f-]{36}-card\.jpg$/;
+  const CO_COLS = 'id, owner_id, name, slug, trade, city, service_area, bio, logo_url, website, phone, card_url, created_at, updated_at';
+  const coSlug = (name) => String(name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/g, '') || 'company';
+  const coHref = (c) => '#/company/' + encodeURIComponent(c?.slug || c?.id || '');
+  const coLink = (c) => 'https://kallus.app/company/' + encodeURIComponent(c?.slug || c?.id || '');
+  const coInitials = (name) => String(name || 'C').replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'C';
+  const coKindLabel = (k) => (k === 'open_for_work' ? 'Open for work' : 'Need a trade');
+  const coImg = (src) => { const s = String(src || ''); if (/^\/demo\/(showcase|work|tools)\/[a-z0-9-]+\.webp$/.test(s) || s.startsWith('data:image/')) return esc(s); return safeImg(s); };
+  const coPhotoSrc = (p) => (p ? (/^(data:|\/demo\/|blob:)/.test(p) ? p : pubUrl(p)) : null);
+  const coWeb = (w) => { const s = String(w || '').trim(); if (!s) return ''; return /^https?:\/\//i.test(s) ? s : 'https://' + s.replace(/^\/+/, ''); };
+  const coDay = (d) => (d ? new Date(d + 'T12:00:00') : null);
+  function coDates(a, b) {
+    if (!a && !b) return '';
+    const f = (d, o) => coDay(d).toLocaleDateString('en-US', o);
+    if (a && b) {
+      const sameMonth = a.slice(0, 7) === b.slice(0, 7);
+      return sameMonth ? f(a, { month: 'short', day: 'numeric' }) + ' – ' + f(b, { day: 'numeric' }) : f(a, { month: 'short', day: 'numeric' }) + ' – ' + f(b, { month: 'short', day: 'numeric' });
+    }
+    return a ? 'Starts ' + f(a, { month: 'short', day: 'numeric' }) : 'Through ' + f(b, { month: 'short', day: 'numeric' });
+  }
+  const coWords = (q) => String(q || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const coMatch = (hay, q) => { const ws = coWords(q); const h = hay.toLowerCase(); return ws.every((w) => h.includes(w)); };
+
+  // ---- Demo data (invented companies, real demo people) ----
+  function coDemoSeed() {
+    const now = Date.now(), ago = (h) => new Date(now - h * 36e5).toISOString();
+    const companies = [
+      { id: 'co_jj', owner_id: 'u_jess', name: 'Jones Framing Co.', slug: 'jones-framing-co', trade: 'carpentry', city: 'Bozeman', service_area: 'Gallatin Valley · Bozeman to Big Sky', bio: 'Custom home framing crew. Walls, floors, roofs and timber accents. Clean sites, on schedule, photos of every stage.', logo_url: null, website: '', phone: '', card_url: null, created_at: ago(200), updated_at: ago(20) },
+      { id: 'co_gt', owner_id: 'u_marcus', name: 'Geo Tech Mechanical', slug: 'geo-tech-mechanical', trade: 'hvac', city: 'Billings', service_area: 'Billings · Yellowstone County', bio: 'Heating, cooling and mechanical service for homes and commercial buildings in Billings. Furnaces, heat pumps, rooftop units and new-construction installs.', logo_url: null, website: '', phone: '', card_url: null, created_at: ago(180), updated_at: ago(30) },
+      { id: 'co_bb', owner_id: 'u_tess', name: 'Bridger Builders', slug: 'bridger-builders', trade: 'carpentry', city: 'Bozeman', service_area: 'Gallatin Valley', bio: 'Custom homes in the Gallatin Valley since 2004.', logo_url: null, website: '', phone: '', card_url: null, created_at: ago(150), updated_at: ago(40) },
+      { id: 'co_hc', owner_id: 'u_hannah', name: 'Gallatin Plumbing Co.', slug: 'gallatin-plumbing-co', trade: 'plumbing', city: 'Bozeman', service_area: 'Bozeman · Belgrade · Four Corners', bio: 'Service, remodel and new-construction plumbing.', logo_url: null, website: '', phone: '', card_url: null, created_at: ago(90), updated_at: ago(50) },
+    ];
+    const members = [
+      { company_id: 'co_jj', user_id: 'u_jess', role: 'owner' }, { company_id: 'co_jj', user_id: 'u_luis', role: 'member' }, { company_id: 'co_jj', user_id: 'u_dakota', role: 'member' }, { company_id: 'co_jj', user_id: 'u_cody', role: 'manager' }, { company_id: 'co_jj', user_id: 'u_tess', role: 'member' },
+      { company_id: 'co_gt', user_id: 'u_marcus', role: 'owner' }, { company_id: 'co_gt', user_id: 'u_maria', role: 'manager' }, { company_id: 'co_gt', user_id: 'u_kyle', role: 'member' },
+      { company_id: 'co_bb', user_id: 'u_tess', role: 'owner' },
+      { company_id: 'co_hc', user_id: 'u_hannah', role: 'owner' }, { company_id: 'co_hc', user_id: 'u_ben', role: 'member' },
+    ];
+    const photos = [
+      { id: 'cp_1', company_id: 'co_jj', photo_path: '/demo/showcase/crew-framing.webp', caption: 'Crew framing a custom home, second-story walls going up', trade: 'carpentry', city: 'Bozeman', created_at: ago(30) },
+      { id: 'cp_2', company_id: 'co_jj', photo_path: '/demo/showcase/crane-truss.webp', caption: 'Crane setting roof trusses on a Bridger Canyon build', trade: 'carpentry', city: 'Bozeman', created_at: ago(60) },
+      { id: 'cp_3', company_id: 'co_jj', photo_path: '/demo/showcase/crew-shop.webp', caption: 'Prefabricated wall panels built in the shop', trade: 'carpentry', city: 'Belgrade', created_at: ago(90) },
+      { id: 'cp_4', company_id: 'co_gt', photo_path: '/demo/showcase/copper-mechanical-art.webp', caption: 'Copper mechanical room piping, commercial retrofit', trade: 'hvac', city: 'Billings', created_at: ago(40) },
+      { id: 'cp_5', company_id: 'co_gt', photo_path: '/demo/work/panel.webp', caption: 'Mechanical room controls and disconnects', trade: 'hvac', city: 'Billings', created_at: ago(70) },
+      { id: 'cp_6', company_id: 'co_bb', photo_path: '/demo/showcase/crew-framing.webp', caption: 'Custom home framing in the Gallatin Valley', trade: 'carpentry', city: 'Bozeman', created_at: ago(50) },
+      { id: 'cp_7', company_id: 'co_hc', photo_path: '/demo/work/conduit.webp', caption: 'Rough-in for a new shop', trade: 'plumbing', city: 'Belgrade', created_at: ago(20) },
+    ];
+    const dispatch = [
+      { id: 'dp_1', company_id: 'co_jj', posted_by: 'u_jess', kind: 'open_for_work', title: 'Open for framing · Jun 10 – Jun 28 · Bozeman', trade: 'carpentry', city: 'Bozeman', start_date: '2027-06-10', end_date: '2027-06-28', crew_size: 4, pay_rate: null, details: '4-person framing crew available for custom homes, additions and garages. Walls, floors, roof framing. Photos of our work are on our company page.', status: 'open', created_at: ago(5), updated_at: ago(5) },
+      { id: 'dp_2', company_id: 'co_gt', posted_by: 'u_marcus', kind: 'need_trade', title: 'Need HVAC install tech for 3-week commercial retrofit · Billings', trade: 'hvac', city: 'Billings', start_date: '2027-01-11', end_date: '2027-01-29', crew_size: 2, pay_rate: '$38–$45/hr', details: 'Rooftop unit swap and duct modifications on a two-story office. EPA 608 preferred. Monday–Friday, 7am start.', status: 'open', created_at: ago(9), updated_at: ago(9) },
+      { id: 'dp_3', company_id: 'co_bb', posted_by: 'u_tess', kind: 'need_trade', title: 'Need framer for 3-week custom build · Bozeman', trade: 'carpentry', city: 'Bozeman', start_date: '2027-06-07', end_date: '2027-06-25', crew_size: 3, pay_rate: '$40–$48/hr', details: 'Second story and roof framing on a custom home off Sourdough Rd. Looking for a framing crew or experienced framers.', status: 'open', created_at: ago(14), updated_at: ago(14) },
+      { id: 'dp_4', company_id: 'co_hc', posted_by: 'u_hannah', kind: 'open_for_work', title: 'Open for plumbing rough-in · Feb 1 – Feb 19 · Bozeman', trade: 'plumbing', city: 'Bozeman', start_date: '2027-02-01', end_date: '2027-02-19', crew_size: 2, pay_rate: null, details: 'Two-person crew open for residential rough-in and top-out.', status: 'open', created_at: ago(26), updated_at: ago(26) },
+      { id: 'dp_5', company_id: 'co_gt', posted_by: 'u_marcus', kind: 'need_trade', title: 'Need sheet metal fabricator · Billings', trade: 'hvac', city: 'Billings', start_date: '2026-12-01', end_date: '2026-12-12', crew_size: 1, pay_rate: '$36/hr', details: 'Duct fabrication for a restaurant build-out.', status: 'filled', created_at: ago(300), updated_at: ago(280) },
+    ];
+    return { v: 1, companies, members, photos, dispatch };
+  }
+  function coDemoDb() {
+    let db = null; try { db = JSON.parse(localStorage.getItem(CO_DEMO_KEY) || 'null'); } catch {}
+    if (!db || db.v !== 1) { db = coDemoSeed(); coDemoSave(db); }
+    return db;
+  }
+  function coDemoSave(db) { try { localStorage.setItem(CO_DEMO_KEY, JSON.stringify(db)); } catch {} }
+  const coDemoProfile = (adapter, id) => { try { const p = adapter._lite(id); return p ? { id: p.id, display_name: p.displayName, handle: p.handle, trade: p.trade, title: p.title, city: p.city, region: p.region, color: p.color, avatar_url: p.avatarUrl || null, kind: p.kind } : null; } catch { return null; } };
+
+  const M = MockAdapter.prototype;
+  M.coListCompanies = function (me, { q = '', trade = '', city = '' } = {}) { return this._io(() => {
+    const db = coDemoDb();
+    return db.companies.filter((c) => (!trade || c.trade === trade) && (!city || (c.city || '').toLowerCase() === city.toLowerCase() || (c.service_area || '').toLowerCase().includes(city.toLowerCase()))
+      && coMatch([c.name, c.city, c.service_area, c.bio, tradeLabel(c.trade)].join(' '), q))
+      .map((c) => ({ ...c, memberCount: db.members.filter((m) => m.company_id === c.id).length, photoCount: db.photos.filter((p) => p.company_id === c.id).length, openCount: db.dispatch.filter((d) => d.company_id === c.id && d.status === 'open').length }))
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  }); };
+  M.coMyCompanies = function (me) { return this._io(() => { const db = coDemoDb(); const ids = new Set(db.members.filter((m) => m.user_id === me).map((m) => m.company_id)); return db.companies.filter((c) => ids.has(c.id) || c.owner_id === me).map((c) => ({ ...c, myRole: db.members.find((m) => m.company_id === c.id && m.user_id === me)?.role || (c.owner_id === me ? 'owner' : null) })); }); };
+  M.coPage = function (key, me) { return this._io(() => {
+    const db = coDemoDb(); const k = String(key || '').toLowerCase();
+    const c = db.companies.find((x) => x.slug === k || x.id.toLowerCase() === k); if (!c) return null;
+    const mine = db.members.find((m) => m.company_id === c.id && m.user_id === me);
+    const mgr = !!me && (c.owner_id === me || (mine && ['owner', 'manager'].includes(mine.role)));
+    const order = { owner: 0, manager: 1, member: 2 };
+    return { company: { ...c }, isManager: mgr, isOwner: !!me && c.owner_id === me, myRole: mine?.role || null,
+      members: db.members.filter((m) => m.company_id === c.id).sort((a, b) => order[a.role] - order[b.role]).map((m) => ({ ...m, profile: coDemoProfile(this, m.user_id) })).filter((m) => m.profile),
+      photos: db.photos.filter((p) => p.company_id === c.id).sort((a, b) => b.created_at.localeCompare(a.created_at)),
+      dispatch: db.dispatch.filter((d) => d.company_id === c.id && (d.status !== 'closed' || mgr)).sort((a, b) => (b.status === 'open') - (a.status === 'open') || b.created_at.localeCompare(a.created_at)) };
+  }); };
+  M.coCreate = function (me, f) { return this._io(() => {
+    const db = coDemoDb(); const base = coSlug(f.name); let slug = base, n = 1;
+    while (db.companies.some((c) => c.slug === slug)) slug = base + '-' + (++n);
+    const now = new Date().toISOString();
+    const c = { id: uid('co'), owner_id: me, name: f.name.trim(), slug, trade: f.trade || null, city: f.city || null, service_area: f.service_area || null, bio: f.bio || null, logo_url: f.logo || null, website: f.website || null, phone: f.phone || null, card_url: null, created_at: now, updated_at: now };
+    db.companies.unshift(c); db.members.push({ company_id: c.id, user_id: me, role: 'owner' }); coDemoSave(db); return { ...c };
+  }); };
+  const coDemoMgr = (db, id, me) => { const c = db.companies.find((x) => x.id === id); if (!c) throw new Error('Company not found'); const m = db.members.find((x) => x.company_id === id && x.user_id === me); if (!(c.owner_id === me || (m && ['owner', 'manager'].includes(m.role)))) throw new Error('Only the company owner or a manager can do that'); return c; };
+  M.coUpdate = function (id, me, f) { return this._io(() => { const db = coDemoDb(); const c = coDemoMgr(db, id, me); Object.assign(c, f, { updated_at: new Date().toISOString() }); coDemoSave(db); return { ...c }; }); };
+  M.coDelete = function (id, me) { return this._io(() => { const db = coDemoDb(); const c = db.companies.find((x) => x.id === id); if (!c || c.owner_id !== me) throw new Error('Only the company owner can delete this page'); db.companies = db.companies.filter((x) => x.id !== id); db.members = db.members.filter((x) => x.company_id !== id); db.photos = db.photos.filter((x) => x.company_id !== id); db.dispatch = db.dispatch.filter((x) => x.company_id !== id); coDemoSave(db); return true; }); };
+  M.coSetCard = function (id, me, src) { return this._io(() => { const db = coDemoDb(); const c = db.companies.find((x) => x.id === id); if (!c) throw new Error('Company not found'); c.card_url = src || null; coDemoSave(db); return { id, card_url: c.card_url }; }); };
+  M.coAddPhoto = function (id, me, p) { return this._io(() => { const db = coDemoDb(); coDemoMgr(db, id, me); const row = { id: uid('cp'), company_id: id, uploaded_by: me, photo_path: p.src, caption: p.caption || null, trade: p.trade || null, city: p.city || null, created_at: new Date().toISOString() }; db.photos.unshift(row); coDemoSave(db); return row; }); };
+  M.coDeletePhoto = function (pid, me) { return this._io(() => { const db = coDemoDb(); const p = db.photos.find((x) => x.id === pid); if (!p) return true; coDemoMgr(db, p.company_id, me); db.photos = db.photos.filter((x) => x.id !== pid); coDemoSave(db); return true; }); };
+  M.coJoin = function (id, me) { return this._io(() => { const db = coDemoDb(); if (!db.members.some((m) => m.company_id === id && m.user_id === me)) db.members.push({ company_id: id, user_id: me, role: 'member' }); coDemoSave(db); return true; }); };
+  M.coLeave = function (id, me) { return this._io(() => { const db = coDemoDb(); const c = db.companies.find((x) => x.id === id); if (c?.owner_id === me) throw new Error('The owner can’t leave their own company page'); db.members = db.members.filter((m) => !(m.company_id === id && m.user_id === me)); coDemoSave(db); return true; }); };
+  M.coListDispatch = function (me, { kind = '', trade = '', city = '', q = '', companyId = null, includeClosed = false } = {}) { return this._io(() => {
+    const db = coDemoDb();
+    return db.dispatch.filter((d) => (includeClosed || d.status !== 'closed') && (!companyId || d.company_id === companyId) && (!kind || d.kind === kind) && (!trade || d.trade === trade)
+      && (!city || (d.city || '').toLowerCase() === city.toLowerCase()))
+      .map((d) => ({ ...d, company: db.companies.find((c) => c.id === d.company_id) || null }))
+      .filter((d) => d.company && coMatch([d.title, d.details, d.city, d.company.name, tradeLabel(d.trade), coKindLabel(d.kind)].join(' '), q))
+      .sort((a, b) => (b.status === 'open') - (a.status === 'open') || b.created_at.localeCompare(a.created_at));
+  }); };
+  M.coCreateDispatch = function (me, f) { return this._io(() => { const db = coDemoDb(); coDemoMgr(db, f.company_id, me); const now = new Date().toISOString(); const d = { id: uid('dp'), posted_by: me, status: 'open', created_at: now, updated_at: now, ...f }; db.dispatch.unshift(d); coDemoSave(db); return d; }); };
+  M.coUpdateDispatch = function (id, me, f) { return this._io(() => { const db = coDemoDb(); const d = db.dispatch.find((x) => x.id === id); if (!d) throw new Error('Listing not found'); coDemoMgr(db, d.company_id, me); Object.assign(d, f, { updated_at: new Date().toISOString() }); coDemoSave(db); return d; }); };
+  M.coDeleteDispatch = function (id, me) { return this._io(() => { const db = coDemoDb(); const d = db.dispatch.find((x) => x.id === id); if (!d) return true; coDemoMgr(db, d.company_id, me); db.dispatch = db.dispatch.filter((x) => x.id !== id); coDemoSave(db); return true; }); };
+
+  const SB_ = SupabaseAdapter.prototype;
+  const coLite = (p) => (p ? { id: p.id, display_name: p.display_name, handle: p.handle, trade: p.trade, title: p.title, city: p.city, region: p.region, color: p.color, avatar_url: p.avatar_url, kind: p.kind } : null);
+  SB_.coListCompanies = async function (me, { q = '', trade = '', city = '', limit = 60 } = {}) {
+    let s = this.sb.from('companies').select(CO_COLS).order('updated_at', { ascending: false }).limit(limit);
+    if (trade) s = s.eq('trade', trade);
+    if (city) s = s.ilike('city', city);
+    const rows = await this._q(s);
+    const ids = rows.map((c) => c.id);
+    let counts = {};
+    if (ids.length) {
+      const [mem, ph, dp] = await Promise.all([
+        this._q(this.sb.from('company_members').select('company_id').in('company_id', ids)).catch(() => []),
+        this._q(this.sb.from('company_photos').select('company_id').in('company_id', ids)).catch(() => []),
+        this._q(this.sb.from('dispatch_posts').select('company_id').in('company_id', ids).eq('status', 'open')).catch(() => []),
+      ]);
+      const bump = (k, list) => list.forEach((r) => { (counts[r.company_id] ||= { memberCount: 0, photoCount: 0, openCount: 0 })[k]++; });
+      bump('memberCount', mem); bump('photoCount', ph); bump('openCount', dp);
+    }
+    return rows.filter((c) => coMatch([c.name, c.city, c.service_area, c.bio, tradeLabel(c.trade)].join(' '), q)).map((c) => ({ ...c, memberCount: 0, photoCount: 0, openCount: 0, ...(counts[c.id] || {}) }));
+  };
+  SB_.coMyCompanies = async function (me) {
+    if (!me) return [];
+    const mem = await this._q(this.sb.from('company_members').select('company_id, role').eq('user_id', me));
+    const owned = await this._q(this.sb.from('companies').select('id').eq('owner_id', me));
+    const ids = [...new Set([...mem.map((m) => m.company_id), ...owned.map((c) => c.id)])];
+    if (!ids.length) return [];
+    const rows = await this._q(this.sb.from('companies').select(CO_COLS).in('id', ids).order('created_at', { ascending: false }));
+    return rows.map((c) => ({ ...c, myRole: mem.find((m) => m.company_id === c.id)?.role || (c.owner_id === me ? 'owner' : 'member') }));
+  };
+  SB_.coPage = async function (key) { return this._q(this.sb.rpc('company_page', { p_key: String(key || '') })); };
+  SB_.coCreate = async function (me, f) {
+    const row = { name: f.name.trim(), trade: f.trade || null, city: f.city || null, service_area: f.service_area || null, bio: f.bio || null, website: f.website || null, phone: f.phone || null };
+    const c = await this._q(this.sb.from('companies').insert(row).select(CO_COLS).single());
+    if (f.logo) { try { const logo = await this.coUpload(f.logo); return await this._q(this.sb.from('companies').update({ logo_url: logo }).eq('id', c.id).select(CO_COLS).single()); } catch (e) { console.warn(e); } }
+    return c;
+  };
+  SB_.coUpload = async function (dataUrl) {
+    const { data: { user } } = await this.sb.auth.getUser(); if (!user) throw new Error('Sign in first');
+    const path = user.id + '/company/' + crypto.randomUUID() + '.jpg';
+    await this._q(this.sb.storage.from('post-photos').upload(path, dataUrlToBlob(dataUrl), { contentType: 'image/jpeg', cacheControl: '31536000' }));
+    return path;
+  };
+  SB_.coUpdate = async function (id, me, f) {
+    const patch = { ...f };
+    if ('logo' in patch) { const logo = patch.logo; delete patch.logo; if (logo) patch.logo_url = await this.coUpload(logo); else if (logo === null) patch.logo_url = null; }
+    return this._q(this.sb.from('companies').update(patch).eq('id', id).select(CO_COLS).single());
+  };
+  SB_.coDelete = async function (id) { await this._q(this.sb.from('companies').delete().eq('id', id)); return true; };
+  SB_.coSetCard = async function (id, me, blob) {
+    const { data: { user } } = await this.sb.auth.getUser(); if (!user) throw new Error('Sign in first');
+    let path = null;
+    if (blob) { path = user.id + '/company/' + crypto.randomUUID() + '-card.jpg'; await this._q(this.sb.storage.from('post-photos').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' })); }
+    let r;
+    try { r = await this._q(this.sb.rpc('set_company_card', { p_company_id: id, p_card_url: path })); }
+    catch (e) { if (path) await this.sb.storage.from('post-photos').remove([path]).catch(() => {}); throw e; }
+    const prev = r && r.previous;
+    if (prev && prev !== path && CO_CARD_PATH.test(prev)) await this.sb.storage.from('post-photos').remove([prev]).catch(() => {});
+    return { id, card_url: path };
+  };
+  SB_.coAddPhoto = async function (id, me, p) {
+    const path = await this.coUpload(p.src);
+    try { return await this._q(this.sb.from('company_photos').insert({ company_id: id, photo_path: path, caption: p.caption || null, trade: p.trade || null, city: p.city || null }).select('*').single()); }
+    catch (e) { await this.sb.storage.from('post-photos').remove([path]).catch(() => {}); throw e; }
+  };
+  SB_.coDeletePhoto = async function (pid) {
+    const rows = await this._q(this.sb.from('company_photos').delete().eq('id', pid).select('photo_path'));
+    const p = rows && rows[0] && rows[0].photo_path;
+    if (p && CO_PATH.test(p)) await this.sb.storage.from('post-photos').remove([p]).catch(() => {});
+    return true;
+  };
+  SB_.coJoin = async function (id, me) { await this._q(this.sb.from('company_members').insert({ company_id: id, user_id: me })); return true; };
+  SB_.coLeave = async function (id, me) { await this._q(this.sb.from('company_members').delete().eq('company_id', id).eq('user_id', me)); return true; };
+  SB_.coListDispatch = async function (me, { kind = '', trade = '', city = '', q = '', companyId = null, limit = 80 } = {}) {
+    let s = this.sb.from('dispatch_posts').select('*, company:companies(' + CO_COLS + ')').order('created_at', { ascending: false }).limit(limit);
+    if (kind) s = s.eq('kind', kind);
+    if (trade) s = s.eq('trade', trade);
+    if (city) s = s.ilike('city', city);
+    if (companyId) s = s.eq('company_id', companyId);
+    const rows = await this._q(s);
+    return rows.filter((d) => d.company && coMatch([d.title, d.details, d.city, d.company.name, tradeLabel(d.trade), coKindLabel(d.kind)].join(' '), q))
+      .sort((a, b) => (b.status === 'open') - (a.status === 'open') || b.created_at.localeCompare(a.created_at));
+  };
+  SB_.coCreateDispatch = async function (me, f) { return this._q(this.sb.from('dispatch_posts').insert(f).select('*').single()); };
+  SB_.coUpdateDispatch = async function (id, me, f) { return this._q(this.sb.from('dispatch_posts').update(f).eq('id', id).select('*').single()); };
+  SB_.coDeleteDispatch = async function (id) { await this._q(this.sb.from('dispatch_posts').delete().eq('id', id)); return true; };
+  API_METHODS.push('coListCompanies', 'coMyCompanies', 'coPage', 'coCreate', 'coUpdate', 'coDelete', 'coSetCard', 'coAddPhoto', 'coDeletePhoto', 'coJoin', 'coLeave', 'coListDispatch', 'coCreateDispatch', 'coUpdateDispatch', 'coDeleteDispatch');
+
+  // ---- Share card (1200x630, Monochrome Raw Steel) ----
+  const SANS = '"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  const fitLine = (c, text, maxW) => { let t = String(text || ''); if (c.measureText(t).width <= maxW) return t; while (t.length > 1 && c.measureText(t + '…').width > maxW) t = t.slice(0, -1); return t.trimEnd() + '…'; };
+  function loadImg(src) { return new Promise((res) => { if (!src) return res(null); const i = new Image(); i.crossOrigin = 'anonymous'; const t = setTimeout(() => res(null), 6000); i.onload = () => { clearTimeout(t); res(i); }; i.onerror = () => { clearTimeout(t); res(null); }; i.src = src; }); }
+  async function coLogoSrc(co) {
+    const p = co && co.logo_url; if (!p) return null;
+    if (/^(data:|blob:|https?:|\/)/.test(p)) return p;
+    try { const sb = KallusAPI.adapter && KallusAPI.adapter.sb; if (LIVE && sb) { const { data } = await sb.storage.from('post-photos').createSignedUrl(p, 120); if (data?.signedUrl) return data.signedUrl; } } catch {}
+    return pubUrl(p);
+  }
+  async function buildCompanyCardBlob(co, logoSrc) {
+    try { await document.fonts?.load('800 64px Inter'); } catch {}
+    const W = 1200, H = 630, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+    c.fillStyle = '#0A0A0C'; c.fillRect(0, 0, W, H);
+    c.fillStyle = '#141519'; c.fillRect(0, 0, W, 14);
+    // logo tile
+    const x0 = 76, y0 = 135, s = 360;
+    const img = await loadImg(logoSrc);
+    c.save(); c.beginPath(); c.roundRect(x0, y0, s, s, 56); c.closePath(); c.clip();
+    if (img && (img.naturalWidth || img.width) > 0) {
+      const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height, side = Math.min(iw, ih);
+      c.drawImage(img, (iw - side) / 2, (ih - side) / 2, side, side, x0, y0, s, s);
+    } else {
+      c.fillStyle = '#1F2329'; c.fillRect(x0, y0, s, s);
+      c.fillStyle = '#FFFFFF'; c.font = '800 150px ' + SANS; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(coInitials(co.name), x0 + s / 2, y0 + s / 2 + 6);
+      c.textAlign = 'left';
+    }
+    c.restore();
+    c.strokeStyle = '#3A404A'; c.lineWidth = 3; c.beginPath(); c.roundRect(x0, y0, s, s, 56); c.stroke();
+    const rx = 500, maxW = W - 76 - rx;
+    // diamond + wordmark
+    c.save(); c.translate(rx + 14, 116); c.rotate(Math.PI / 4); c.fillStyle = '#FFFFFF'; c.fillRect(-12, -12, 24, 24); c.restore();
+    c.fillStyle = '#FFFFFF'; c.font = '800 26px ' + SANS; c.textBaseline = 'middle'; c.fillText('K A L L U S', rx + 42, 117);
+    const pill = 'COMPANY';
+    c.font = '700 15px ' + SANS; const pw = c.measureText(pill).width + 26;
+    c.strokeStyle = '#6B7280'; c.lineWidth = 1.5; c.beginPath(); c.roundRect(rx + 200, 102, pw, 30, 15); c.stroke();
+    c.fillStyle = '#E5E7EB'; c.fillText(pill, rx + 213, 118);
+    const rawName = String(co.name || 'Company').replace(/\s+/g, ' ').trim();
+    let size = 68; for (const sz of [68, 60, 52, 46, 40, 36]) { c.font = '800 ' + sz + 'px ' + SANS; size = sz; if (c.measureText(rawName).width <= maxW) break; }
+    c.textBaseline = 'top'; c.fillStyle = '#FFFFFF'; c.font = '800 ' + size + 'px ' + SANS;
+    const lines = []; { const words = rawName.split(' '); let cur = ''; for (const w of words) { const t = cur ? cur + ' ' + w : w; if (c.measureText(t).width <= maxW || !cur) cur = t; else { lines.push(cur); cur = w; } } if (cur) lines.push(cur); }
+    const shown = lines.slice(0, 2); if (lines.length > 2) shown[1] = fitLine(c, shown[1] + ' ' + lines.slice(2).join(' '), maxW);
+    shown.forEach((ln, i) => c.fillText(fitLine(c, ln, maxW), rx, 168 + i * (size + 8)));
+    let y = 168 + shown.length * (size + 8) + 14;
+    const sub = [tradeLabel(co.trade), co.city, co.service_area && co.service_area !== co.city ? co.service_area : ''].filter(Boolean).join('  ·  ');
+    if (sub) { c.fillStyle = '#C9CFD8'; c.font = '500 26px ' + SANS; c.fillText(fitLine(c, sub, maxW), rx, y); y += 44; }
+    if (co.bio && y < 420) { c.fillStyle = '#E5E7EB'; c.font = '500 25px ' + SANS; c.fillText(fitLine(c, String(co.bio).replace(/\s+/g, ' ').trim(), maxW), rx, y); }
+    c.strokeStyle = '#2A2F36'; c.lineWidth = 2; c.beginPath(); c.moveTo(rx, 470); c.lineTo(W - 76, 470); c.stroke();
+    c.fillStyle = '#9CA3AF'; c.font = '500 20px ' + SANS; c.fillText('Company page · work photos · project dispatch', rx, 492);
+    c.fillStyle = '#FFFFFF'; c.font = '600 22px ' + SANS; c.fillText(fitLine(c, 'kallus.app/company/' + String(co.slug || '').toLowerCase(), maxW), rx, 526);
+    return new Promise((res) => cv.toBlob((b) => res(b), 'image/jpeg', 0.9));
+  }
+  // Permanent rule: every company share card regenerates whenever a displayed field is created or edited.
+  async function refreshCompanyCard(co) {
+    if (!co || !co.id || !meId()) return null;
+    try {
+      const blob = await buildCompanyCardBlob(co, await coLogoSrc(co)); if (!blob) return null;
+      let payload = blob;
+      if (!LIVE) payload = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
+      const r = await KallusAPI.coSetCard(co.id, meId(), payload);
+      if (r?.card_url) { co.card_url = r.card_url; if (S.coPage?.company?.id === co.id) S.coPage.company.card_url = r.card_url; }
+      return r;
+    } catch (e) { console.warn('company card', e); return null; }
+  }
+
+  // ---- Views ----
+  function coLogo(c, cls = '') {
+    const src = c?.logo_url ? coPhotoSrc(c.logo_url) : null; const ok = src && coImg(src);
+    return '<span class="co-logo ' + cls + '" aria-hidden="true">' + (ok ? '<img src="' + ok + '" alt="" loading="lazy">' : '<span>' + esc(coInitials(c?.name)) + '</span>') + '</span>';
+  }
+  function coCompanyRow(c) {
+    const bits = [tradeLabel(c.trade), c.city].filter(Boolean).map(esc).join(' · ');
+    const extra = [c.memberCount ? c.memberCount + (c.memberCount === 1 ? ' on the team' : ' on the team') : '', c.photoCount ? c.photoCount + (c.photoCount === 1 ? ' work photo' : ' work photos') : '', c.openCount ? c.openCount + ' open' : ''].filter(Boolean).join(' · ');
+    return '<a class="prow-item sres co-row" href="' + coHref(c) + '">' + coLogo(c, 'sm') + '<span class="grow" style="min-width:0"><span class="sm name" style="display:block">' + esc(c.name) + '</span><span class="xs muted ell" style="display:block">' + (bits || 'Company') + '</span>' + (extra ? '<span class="xs co-row-x ell" style="display:block">' + esc(extra) + '</span>' : '') + '</span><span class="muted" aria-hidden="true">›</span></a>';
+  }
+  function coStatusPill(d) { return d.status === 'open' ? '' : '<span class="pill co-st">' + (d.status === 'filled' ? 'Filled' : 'Closed') + '</span>'; }
+  function coDispatchCard(d, { manage = false, showCompany = true } = {}) {
+    const co = d.company || {};
+    const meta = [tradeLabel(d.trade), d.city, coDates(d.start_date, d.end_date)].filter(Boolean).map(esc);
+    const more = [d.kind === 'open_for_work' && d.crew_size ? 'Crew of ' + d.crew_size : '', d.kind === 'need_trade' && d.crew_size ? d.crew_size + (d.crew_size === 1 ? ' person' : ' people') + ' needed' : '', d.pay_rate ? esc(d.pay_rate) : ''].filter(Boolean);
+    const own = manage;
+    const mine = meId() && co.owner_id === meId();
+    const connect = d.status === 'open' && !mine ? '<button class="btn gold co-connect" type="button" data-action="co-connect" data-id="' + esc(d.id) + '">' + icon('i-send') + ' Connect with Passport</button>' : '';
+    const acts = own ? '<div class="co-manage" role="group" aria-label="Manage listing">'
+      + (d.status === 'open' ? '<button class="btn small" type="button" data-action="co-dstatus" data-id="' + esc(d.id) + '" data-status="filled">Mark filled</button><button class="btn small" type="button" data-action="co-dstatus" data-id="' + esc(d.id) + '" data-status="closed">Close</button>'
+        : '<button class="btn small" type="button" data-action="co-dstatus" data-id="' + esc(d.id) + '" data-status="open">Reopen</button>')
+      + '<button class="btn small" type="button" data-action="co-dedit" data-id="' + esc(d.id) + '">Edit</button>'
+      + '<button class="btn small danger" type="button" data-action="co-ddelete" data-id="' + esc(d.id) + '">Delete</button></div>' : '';
+    return '<article class="card co-disp' + (d.status !== 'open' ? ' is-done' : '') + '" data-dispatch="' + esc(d.id) + '" data-kind="' + esc(d.kind) + '">'
+      + '<div class="row co-disp-top"><span class="co-kind ' + (d.kind === 'open_for_work' ? 'open' : 'need') + '">' + coKindLabel(d.kind) + '</span>' + coStatusPill(d) + '<span class="xs muted" style="margin-left:auto">' + ago(d.created_at) + '</span></div>'
+      + '<h3 class="co-disp-t">' + esc(d.title) + '</h3>'
+      + (meta.length ? '<div class="sm co-disp-m">' + meta.join(' · ') + '</div>' : '')
+      + (more.length ? '<div class="xs muted co-disp-m2">' + more.join(' · ') + '</div>' : '')
+      + (d.details ? '<p class="sm co-disp-d">' + esc(d.details) + '</p>' : '')
+      + (showCompany && co.id ? '<a class="co-disp-co" href="' + coHref(co) + '">' + coLogo(co, 'xs') + '<span class="grow" style="min-width:0"><span class="sm name ell" style="display:block">' + esc(co.name) + '</span><span class="xs muted ell" style="display:block">' + esc([tradeLabel(co.trade), co.city].filter(Boolean).join(' · ') || 'Company page') + '</span></span><span class="muted" aria-hidden="true">›</span></a>' : '')
+      + (connect || acts ? '<div class="co-disp-a">' + connect + '</div>' : '') + acts
+      + '</article>';
+  }
+  const coFindDispatch = (id) => { const a = (S.coDispatch || []).find((d) => d.id === id); if (a) return a.company ? a : { ...a, company: (S.coPage?.company?.id === a.company_id ? S.coPage.company : null) }; const b = (S.coPage?.dispatch || []).find((d) => d.id === id); return b ? { ...b, company: b.company || S.coPage.company } : null; };
+
+  function coSignedOutGate(what) {
+    return '<div class="empty">' + what + ' <div class="row wrap" style="justify-content:center;gap:8px;margin-top:10px"><a class="btn gold small" href="#/auth" data-action="auth-next">Sign in</a><button class="btn small" type="button" data-action="try-demo">Try the demo</button></div></div>';
+  }
+
+  // Search integration: wrap viewSearch.
+  const SEARCH_TABS_105 = [['all', 'All'], ['people', 'People'], ['places', 'Places'], ['projects', 'Projects'], ['crews', 'Crews'], ['companies', 'Companies'], ['dispatch', 'Dispatch']];
+  const baseViewSearch = VIEWS.search;
+  VIEWS.search = function viewSearch105() {
+    const s = S.search; const tab = s.tab;
+    if (tab !== 'companies' && tab !== 'dispatch') {
+      let h = baseViewSearch();
+      h = h.replace(/<div class="seg stabs" role="group" aria-label="Search in">[\s\S]*?<\/div>/, coTabsHtml(tab));
+      if (tab === 'all' && S.coAll) {
+        const cs = S.coAll.companies || [], ds = S.coAll.dispatch || [];
+        const extra = (cs.length ? '<section class="ssec"><div class="sec-h"><h3>Companies</h3>' + (cs.length > 3 ? '<button class="clink xs" type="button" data-action="search-tab" data-tab="companies">See all</button>' : '') + '</div><div class="card slist">' + cs.slice(0, 3).map(coCompanyRow).join('') + '</div></section>' : '')
+          + (ds.length ? '<section class="ssec"><div class="sec-h"><h3>Project dispatch</h3>' + (ds.length > 3 ? '<button class="clink xs" type="button" data-action="search-tab" data-tab="dispatch">See all</button>' : '') + '</div><div class="stack">' + ds.slice(0, 3).map((d) => coDispatchCard(d)).join('') + '</div></section>' : '');
+        if (extra) { const i = h.lastIndexOf('</div>'); h = h.slice(0, i) + extra + h.slice(i); }
+      }
+      return h;
+    }
+    const q = s.q || '';
+    const tradeChips = '<div class="chips srow" role="group" aria-label="Trade"><button class="chip" type="button" data-action="search-trade" data-v="" aria-pressed="' + !s.trade + '">Any trade</button>' + Object.entries(TRADES).filter(([k]) => k !== 'other').map(([k, v]) => '<button class="chip" type="button" data-action="search-trade" data-v="' + k + '" aria-pressed="' + (s.trade === k) + '">' + esc(v) + '</button>').join('') + '</div>';
+    const towns = [...new Set([...(S.sTowns || []).map((t) => t.city), ...((tab === 'dispatch' ? S.coDispatch : S.coCompanies) || []).map((x) => (tab === 'dispatch' ? x.city : x.city)).filter(Boolean)])];
+    const cityChips = towns.length ? '<div class="chips srow" role="group" aria-label="City"><button class="chip" type="button" data-action="search-town" data-v="" aria-pressed="' + !s.town + '">' + icon('i-pin') + ' Any city</button>' + towns.map((t) => '<button class="chip" type="button" data-action="search-town" data-v="' + esc(t) + '" aria-pressed="' + (String(s.town || '').toLowerCase() === t.toLowerCase()) + '">' + esc(t) + '</button>').join('') + '</div>' : '';
+    let body;
+    if (tab === 'companies') {
+      const L = S.coCompanies;
+      body = '<div class="co-cta card"><div class="grow"><b class="sm">Run a shop or crew?</b><div class="xs muted">Make a company page with your work photos, team and availability.</div></div><button class="btn small gold" type="button" data-action="co-new">' + icon('i-plus') + ' Create company</button></div>'
+        + (!L ? skel(2) : L.length ? '<div class="card slist">' + L.map(coCompanyRow).join('') + '</div>' : '<div class="empty">No companies match' + (q.trim() ? ' “' + esc(q.trim()) + '”' : ' these filters') + '. Try fewer words, or create the first company page.</div>');
+    } else {
+      const L = S.coDispatch, k = S.coKind || '';
+      const kinds = '<div class="seg co-kinds" role="group" aria-label="Listing type">' + [['', 'All'], ['need_trade', 'Need a trade'], ['open_for_work', 'Open for work']].map(([v, l]) => '<button type="button" data-action="co-kind" data-v="' + v + '" aria-pressed="' + (k === v) + '">' + l + '</button>').join('') + '</div>';
+      body = kinds + '<div class="co-cta card"><div class="grow"><b class="sm">Post availability or a project need</b><div class="xs muted">Companies post “Open for work” or “Need a trade” with dates.</div></div><button class="btn small gold" type="button" data-action="co-post">' + icon('i-plus') + ' Post</button></div>'
+        + (!L ? skel(2) : L.length ? '<div class="stack">' + L.map((d) => coDispatchCard(d, { manage: coCanManageCached(d) })).join('') + '</div>' : '<div class="empty">No ' + (k ? coKindLabel(k).toLowerCase() + ' ' : '') + 'listings match' + (q.trim() ? ' “' + esc(q.trim()) + '”' : ' these filters') + '.</div>');
+    }
+    return '<form data-form="search" class="sbar" role="search"><span class="sbar-ic">' + icon('i-search') + '</span><label for="sq" class="sr-only">Search Kallus</label><input id="sq" name="q" type="search" class="input" value="' + esc(q) + '" placeholder="' + (tab === 'companies' ? 'Company name, trade or city' : 'Framing, HVAC, Bozeman, crew…') + '" autocomplete="off" maxlength="60" enterkeyhint="search">' + (q ? '<button class="clink sbar-x" type="button" data-action="search-clear" aria-label="Clear search">' + icon('i-x') + '</button>' : '') + '</form>'
+      + coTabsHtml(tab) + tradeChips + cityChips
+      + '<div class="stack" style="margin-top:12px">' + body + '</div>';
+  };
+  function coTabsHtml(tab) { return '<div class="seg stabs co-stabs" data-tab="' + esc(tab) + '" role="group" aria-label="Search in">' + SEARCH_TABS_105.map(([k, l]) => '<button type="button" data-action="search-tab" data-tab="' + k + '" aria-pressed="' + (tab === k) + '">' + l + '</button>').join('') + '</div>'; }
+  const coCanManageCached = (d) => !!meId() && ((S.coMine || []).some((c) => c.id === d.company_id && ['owner', 'manager'].includes(c.myRole)) || !!S.isAdmin);
+
+  async function loadCoSearch() {
+    const s = S.search, me = meId();
+    try {
+      S.coMine = me ? await KallusAPI.coMyCompanies(me).catch(() => S.coMine || []) : [];
+      if (s.tab === 'companies') S.coCompanies = await KallusAPI.coListCompanies(me, { q: s.q.trim(), trade: s.trade, city: s.town });
+      else if (s.tab === 'dispatch') S.coDispatch = await KallusAPI.coListDispatch(me, { q: s.q.trim(), trade: s.trade, city: s.town, kind: S.coKind || '' });
+      else if (s.tab === 'all') { const [companies, dispatch] = await Promise.all([KallusAPI.coListCompanies(me, { q: s.q.trim(), trade: s.trade, city: s.town }), s.status ? Promise.resolve([]) : KallusAPI.coListDispatch(me, { q: s.q.trim(), trade: s.trade, city: s.town })]); S.coAll = { companies, dispatch: dispatch.filter((d) => d.status === 'open') }; }
+    } catch (e) { console.warn(e); if (s.tab === 'companies') S.coCompanies = S.coCompanies || []; if (s.tab === 'dispatch') S.coDispatch = S.coDispatch || []; }
+  }
+  { const rs = runSearch; runSearch = async function () { const out = await rs.apply(this, arguments); await loadCoSearch(); if (S.route === 'search') render(); return out; }; }
+
+  // Company page
+  function viewCompanyPage() {
+    const key = S.params?.[0];
+    if (!key) return '';
+    const P = S.coPage;
+    if (S.coMiss === key) return '<div class="empty"><b>Company not found</b><p class="sm muted">This company page may have been removed or the link is mistyped.</p><a class="btn small" href="#/search">Search companies</a></div>';
+    if (!P || ![P.company?.slug, P.company?.id].includes(key)) return skel(3);
+    const c = P.company, mgr = P.isManager;
+    const bits = [tradeLabel(c.trade), c.city].filter(Boolean).map(esc).join(' · ');
+    const photos = P.photos || [], disp = P.dispatch || [], mem = P.members || [];
+    const web = coWeb(c.website);
+    const share = '<div class="co-share row wrap">'
+      + '<button class="btn small gold" type="button" data-action="co-share" data-slug="' + esc(c.slug) + '">' + icon('i-send') + ' Share…</button>'
+      + '<button class="btn small" type="button" data-action="copy" data-text="' + esc(coLink(c)) + '">' + icon('i-link') + ' Copy link</button>'
+      + (!mgr && c.owner_id !== meId() && meId() ? '<button class="btn small" type="button" data-action="co-connect-co" data-id="' + esc(c.id) + '">' + icon('i-send') + ' Message company</button>' : '')
+      + '</div>';
+    const manageBar = mgr ? '<div class="co-owner card"><div class="xs muted" style="margin-bottom:8px">' + (P.isOwner ? 'You own this company page' : 'You manage this company page') + '</div><div class="row wrap" style="gap:8px">'
+      + '<button class="btn small" type="button" data-action="co-edit" data-id="' + esc(c.id) + '">Edit page</button>'
+      + '<button class="btn small" type="button" data-action="co-add-photo" data-id="' + esc(c.id) + '">' + icon('i-camera') + ' Add work photo</button>'
+      + '<button class="btn small gold" type="button" data-action="co-post" data-id="' + esc(c.id) + '">' + icon('i-plus') + ' Post dispatch</button>'
+      + '</div></div>' : '';
+    const gallery = '<section class="co-sec"><div class="sec-h"><h3>Work photos</h3>' + (photos.length ? '<span class="xs muted">' + photos.length + '</span>' : '') + '</div>'
+      + (photos.length ? '<div class="co-gal">' + photos.map((p) => '<figure class="co-ph"><button type="button" class="co-ph-b" data-action="co-photo" data-id="' + esc(p.id) + '" aria-label="' + esc(p.caption || 'Work photo') + '"><img src="' + coImg(coPhotoSrc(p.photo_path)) + '" alt="' + esc(p.caption || 'Work photo') + '" loading="lazy"></button>' + (p.caption || p.city ? '<figcaption class="xs">' + esc(p.caption || '') + (p.caption && p.city ? ' · ' : '') + (p.city ? '<span class="muted">' + esc(p.city) + '</span>' : '') + '</figcaption>' : '') + '</figure>').join('') + '</div>'
+        : '<div class="empty sm">' + (mgr ? 'Add jobsite photos so builders and crews can see your work.' : 'No work photos yet.') + '</div>') + '</section>';
+    const dispatchSec = '<section class="co-sec"><div class="sec-h"><h3>Project dispatch</h3>' + (mgr ? '<button class="clink xs" type="button" data-action="co-post" data-id="' + esc(c.id) + '">+ Post</button>' : '') + '</div>'
+      + (disp.length ? '<div class="stack">' + disp.map((d) => coDispatchCard({ ...d, company: c }, { manage: mgr, showCompany: false })).join('') + '</div>' : '<div class="empty sm">No active listings right now.</div>') + '</section>';
+    const me = meId();
+    const onRoster = !!P.myRole;
+    const roster = '<section class="co-sec"><div class="sec-h"><h3>Team</h3><span class="xs muted">' + mem.length + '</span></div>'
+      + '<div class="card slist">' + (mem.length ? mem.map((m) => { const p = m.profile || {}; const u = { id: p.id, displayName: p.display_name, avatarUrl: p.avatar_url ? pubUrl(p.avatar_url) : null, color: p.color };
+        return '<a class="prow-item sres co-mem" href="#/u/' + esc(p.id) + '">' + avBox(u.displayName, u.color, u.avatarUrl, 'sm') + '<span class="grow" style="min-width:0"><span class="sm name" style="display:block">' + esc(p.display_name || 'Kallus member') + '</span><span class="xs muted ell" style="display:block">' + esc([tradeLabel(p.trade) || p.title, p.city].filter(Boolean).join(' · ')) + '</span></span>' + (m.role !== 'member' ? '<span class="pill co-role">' + (m.role === 'owner' ? 'Owner' : 'Manager') + '</span>' : '') + '<span class="muted" aria-hidden="true">›</span></a>'; }).join('') : '<div class="empty sm">No team members listed.</div>') + '</div>'
+      + '<p class="xs muted co-note">Every person here owns their own Kallus Passport. Their verified work stays with them if they move on.</p>'
+      + (me && !P.isOwner ? (onRoster ? '<button class="btn small ghost" type="button" data-action="co-leave" data-id="' + esc(c.id) + '">Leave this team</button>' : '<button class="btn small" type="button" data-action="co-join" data-id="' + esc(c.id) + '">Add me to this team</button>') : '')
+      + '</section>';
+    return '<div class="co-page">'
+      + '<a class="xs co-back" href="#/search">‹ Search</a>'
+      + '<section class="card co-hero"><div class="row co-hero-top">' + coLogo(c, 'lg') + '<div class="grow" style="min-width:0"><div class="xs co-kicker">Company page</div><h2 class="co-name">' + esc(c.name) + '</h2>' + (bits ? '<div class="sm co-bits">' + bits + '</div>' : '') + (c.service_area ? '<div class="xs muted">Serves ' + esc(c.service_area) + '</div>' : '') + '</div></div>'
+      + (c.bio ? '<p class="sm co-bio">' + esc(c.bio) + '</p>' : '')
+      + (web || c.phone ? '<div class="row wrap co-contact">' + (web ? '<a class="btn small ghost" href="' + esc(web) + '" target="_blank" rel="noopener noreferrer">' + icon('i-link') + ' ' + esc(web.replace(/^https?:\/\//, '').replace(/\/$/, '')) + '</a>' : '') + (c.phone ? '<a class="btn small ghost" href="tel:' + esc(String(c.phone).replace(/[^\d+]/g, '')) + '">' + esc(c.phone) + '</a>' : '') + '</div>' : '')
+      + share + '</section>'
+      + manageBar + dispatchSec + gallery + roster + '</div>';
+  }
+
+  // Routing
+  (() => {
+    const m = location.pathname.match(/^\/company\/([^/]+)\/?$/i);
+    if (!m) return;
+    let slug = m[1]; try { slug = decodeURIComponent(slug); } catch {}
+    const hash = '#/company/' + encodeURIComponent(slug);
+    history.replaceState(null, '', '/' + location.search + hash);
+  })();
+  VIEWS['company-page'] = viewCompanyPage;
+  window.__coRoute = async function () {
+      const [hp] = location.hash.replace(/^#\/?/, '').split('?');
+      const parts = hp.split('/').filter(Boolean);
+      if (parts[0] === 'company' && parts[1]) {
+        // company page: visible signed in, in Demo Mode, and signed out (public share link)
+        const slug = decodeURIComponent(parts[1]);
+        if (LIVE && !S.session) {
+          S.route = 'company-page'; S.params = [slug]; if (S.sheet) S.sheet = null;
+          document.body.classList.add('co-public');
+        } else {
+          if (LIVE && S.session && !S.me) { try { await loadBase(); } catch {} }
+          S.route = 'company-page'; S.params = [slug]; if (S.sheet) S.sheet = null;
+        }
+        render(); window.scrollTo(0, 0);
+        try {
+          const P = await KallusAPI.coPage(slug, meId());
+          if (!P || !P.company) { S.coPage = null; S.coMiss = slug; } else { S.coPage = P; S.coMiss = null; }
+        } catch (e) { console.warn(e); S.coPage = null; S.coMiss = slug; }
+        if (S.route === 'company-page') render();
+        return true;
+      }
+      document.body.classList.remove('co-public');
+      return false;
+    };
+
+  // Loaders for search + me
+  { const lr = loadRoute; loadRoute = async function () {
+      const out = await lr.apply(this, arguments);
+      if (S.route === 'search') await loadCoSearch();
+      if (S.route === 'me' && meId()) S.coMine = await KallusAPI.coMyCompanies(meId()).catch(() => S.coMine || []);
+      return out;
+    }; }
+
+  // Me: My Companies
+  { const vm = VIEWS.me; VIEWS.me = function () {
+      let h = vm();
+      if (!S.me) return h;
+      const mine = S.coMine || [];
+      const card = '<section class="card section co-me" id="me-companies"><div class="row between"><h3 style="margin:0">My Companies</h3><button class="btn small gold" type="button" data-action="co-new">' + icon('i-plus') + ' Create company</button></div>'
+        + (mine.length ? '<div class="slist co-me-list">' + mine.map((c) => '<a class="prow-item sres co-row" href="' + coHref(c) + '">' + coLogo(c, 'sm') + '<span class="grow" style="min-width:0"><span class="sm name" style="display:block">' + esc(c.name) + '</span><span class="xs muted ell" style="display:block">' + esc([tradeLabel(c.trade), c.city, c.myRole === 'owner' ? 'Owner' : c.myRole === 'manager' ? 'Manager' : 'Team member'].filter(Boolean).join(' · ')) + '</span></span><span class="muted" aria-hidden="true">›</span></a>').join('') + '</div>'
+          : '<p class="xs muted" style="margin:6px 0 0">Company pages show your work photos, team and project dispatch listings.</p>')
+        + '<a class="xs co-me-link" href="#/search" data-action="co-go-dispatch">Browse project dispatch →</a></section>';
+      const anchor = '<section class="card section me-jobs me-crews"';
+      const i = h.indexOf(anchor);
+      if (i >= 0) return h.slice(0, i) + card + h.slice(i);
+      const j = h.indexOf('</section>');
+      return j < 0 ? h + card : h.slice(0, j + 10) + card + h.slice(j + 10);
+    }; }
+
+  // Sheets
+  function coTradeField(id, sel) { return '<div class="field"><label for="' + id + '">Trade</label><select id="' + id + '" name="trade" class="input">' + tradeOptions(sel || '', 'Pick a trade') + '</select></div>' + tradeCustomField(id, sel || ''); }
+  function coCompanyForm(c) {
+    const e = c || {};
+    const logo = S.coLogoDraft !== undefined ? S.coLogoDraft : (e.logo_url ? coPhotoSrc(e.logo_url) : null);
+    return '<form data-form="co-save" class="stack co-form" novalidate>'
+      + '<div class="row co-logo-pick">' + (logo && coImg(logo) ? '<span class="co-logo lg"><img src="' + coImg(logo) + '" alt="Company logo preview"></span>' : '<span class="co-logo lg"><span>' + esc(coInitials(e.name || S.coNameDraft || '')) + '</span></span>')
+      + '<div class="grow"><label class="btn small">' + icon('i-camera') + ' ' + (logo ? 'Change logo' : 'Add logo') + '<input type="file" accept="image/*" class="sr-only" data-co-file="logo"></label>' + (logo ? ' <button class="btn small ghost" type="button" data-action="co-logo-clear">Remove</button>' : '') + '<div class="xs muted" style="margin-top:6px">Optional. Without a logo we show a clean monogram.</div></div></div>'
+      + '<div class="field"><label for="co-name">Company name</label><input id="co-name" name="name" class="input" maxlength="80" required value="' + esc(e.name || '') + '" placeholder="e.g. Jones Framing Co." autocomplete="organization"></div>'
+      + coTradeField('co-trade', e.trade)
+      + '<div class="co-2"><div class="field"><label for="co-city">City</label><input id="co-city" name="city" class="input" maxlength="80" value="' + esc(e.city || '') + '" placeholder="Billings" autocomplete="address-level2"></div>'
+      + '<div class="field"><label for="co-area">Service area</label><input id="co-area" name="service_area" class="input" maxlength="120" value="' + esc(e.service_area || '') + '" placeholder="Yellowstone County"></div></div>'
+      + '<div class="field"><label for="co-bio">About</label><textarea id="co-bio" name="bio" class="input" maxlength="600" rows="3" placeholder="What your company does and the work you’re proud of.">' + esc(e.bio || '') + '</textarea></div>'
+      + '<div class="co-2"><div class="field"><label for="co-web">Website <span class="xs muted">(optional)</span></label><input id="co-web" name="website" class="input" maxlength="200" value="' + esc(e.website || '') + '" placeholder="yourcompany.com" inputmode="url" autocapitalize="off"></div>'
+      + '<div class="field"><label for="co-phone">Phone <span class="xs muted">(optional)</span></label><input id="co-phone" name="phone" class="input" maxlength="32" value="' + esc(e.phone || '') + '" placeholder="(406) 555-0100" inputmode="tel"></div></div>'
+      + '<div class="co-err sm" role="alert" hidden></div>'
+      + '<button class="btn gold block" type="submit">' + (c ? 'Save changes' : 'Create company page') + '</button>'
+      + (c && S.coPage?.isOwner ? '<button class="btn danger block" type="button" data-action="co-delete" data-id="' + esc(c.id) + '">Delete company page</button>' : '')
+      + '</form>';
+  }
+  function coDispatchForm(d, companyId) {
+    const e = d || {};
+    const mine = (S.coMine || []).filter((c) => ['owner', 'manager'].includes(c.myRole));
+    const cid = e.company_id || companyId || (mine.length === 1 ? mine[0].id : '');
+    const kind = e.kind || S.coPostKind || 'open_for_work';
+    const coSel = d ? '' : '<div class="field"><label for="dp-co">Company</label><select id="dp-co" name="company_id" class="input">' + mine.map((c) => '<option value="' + esc(c.id) + '"' + (c.id === cid ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select></div>';
+    return '<form data-form="co-dispatch-save" class="stack co-form" novalidate>' + (d ? '<input type="hidden" name="id" value="' + esc(d.id) + '">' : '')
+      + '<div class="seg co-kinds" role="group" aria-label="Listing type"><button type="button" data-action="co-post-kind" data-v="open_for_work" aria-pressed="' + (kind === 'open_for_work') + '">Open for work</button><button type="button" data-action="co-post-kind" data-v="need_trade" aria-pressed="' + (kind === 'need_trade') + '">Need a trade</button></div>'
+      + '<input type="hidden" name="kind" value="' + kind + '">'
+      + '<p class="xs muted co-kind-hint" style="margin:0">' + (kind === 'open_for_work' ? 'Tell builders and GCs when your crew is available. Your work photos show on your company page.' : 'Tell tradespeople what your project needs, with dates, location and pay.') + '</p>'
+      + coSel
+      + '<div class="field"><label for="dp-title">Title</label><input id="dp-title" name="title" class="input" maxlength="120" required value="' + esc(e.title || '') + '" placeholder="' + (kind === 'open_for_work' ? 'Open for framing · Jun 10 – Jun 28 · Bozeman' : 'Need framer for 3-week custom build · Billings') + '"></div>'
+      + coTradeField('dp-trade', e.trade)
+      + '<div class="field"><label for="dp-city">City</label><input id="dp-city" name="city" class="input" maxlength="80" value="' + esc(e.city || '') + '" placeholder="Bozeman"></div>'
+      + '<div class="co-2"><div class="field"><label for="dp-start">Start date</label><input id="dp-start" name="start_date" type="date" class="input" value="' + esc(e.start_date || '') + '"></div>'
+      + '<div class="field"><label for="dp-end">End date</label><input id="dp-end" name="end_date" type="date" class="input" value="' + esc(e.end_date || '') + '"></div></div>'
+      + '<div class="co-2"><div class="field"><label for="dp-crew">' + (kind === 'open_for_work' ? 'Crew size' : 'People needed') + '</label><input id="dp-crew" name="crew_size" type="number" inputmode="numeric" min="1" max="500" class="input" value="' + esc(e.crew_size ?? '') + '" placeholder="4"></div>'
+      + '<div class="field"><label for="dp-pay">Pay / rate <span class="xs muted">(optional)</span></label><input id="dp-pay" name="pay_rate" class="input" maxlength="80" value="' + esc(e.pay_rate || '') + '" placeholder="$40–$48/hr"></div></div>'
+      + '<div class="field"><label for="dp-details">Details</label><textarea id="dp-details" name="details" class="input" rows="3" maxlength="1200" placeholder="' + (kind === 'open_for_work' ? 'What your crew does, equipment, travel range.' : 'Scope of work, schedule, site details.') + '">' + esc(e.details || '') + '</textarea></div>'
+      + '<div class="co-err sm" role="alert" hidden></div>'
+      + '<button class="btn gold block" type="submit">' + (d ? 'Save listing' : 'Post listing') + '</button></form>';
+  }
+  { const rs = renderSheet; renderSheet = function (sh) {
+      if (!sh) return rs(sh);
+      if (sh.key === 'co-new' || sh.key === 'co-edit') {
+        const c = sh.key === 'co-edit' ? S.coPage?.company : null;
+        return sheetHead(c ? 'Edit company page' : 'Create company page') + coCompanyForm(c);
+      }
+      if (sh.key === 'co-post' || sh.key === 'co-dedit') {
+        const d = sh.key === 'co-dedit' ? coFindDispatch(sh.id) : null;
+        const mine = (S.coMine || []).filter((c) => ['owner', 'manager'].includes(c.myRole));
+        if (!d && !mine.length) return sheetHead('Post dispatch') + '<div class="stack"><p class="sm">Dispatch listings are posted from a company page. Create your company page first, then post “Open for work” or “Need a trade”.</p><button class="btn gold block" type="button" data-action="co-new">' + icon('i-plus') + ' Create company</button></div>';
+        return sheetHead(d ? 'Edit listing' : 'Post dispatch') + coDispatchForm(d, sh.companyId);
+      }
+      if (sh.key === 'co-photo-add') {
+        const src = S.coPhotoDraft;
+        return sheetHead('Add work photo') + '<form data-form="co-photo-save" class="stack co-form" novalidate>'
+          + (src ? '<div class="co-ph-prev"><img src="' + coImg(src) + '" alt="Work photo preview"></div><label class="btn small">' + icon('i-camera') + ' Choose a different photo<input type="file" accept="image/*" class="sr-only" data-co-file="photo"></label>'
+            : '<label class="cp2-pick">' + icon('i-camera') + '<b>Choose a jobsite photo</b><span class="xs muted">Show builders and crews your real work</span><input type="file" accept="image/*" class="sr-only" data-co-file="photo"></label>')
+          + '<div class="field"><label for="cph-cap">Caption</label><input id="cph-cap" name="caption" class="input" maxlength="140" placeholder="Roof trusses set on a custom home"></div>'
+          + coTradeField('cph-trade', S.coPage?.company?.trade || '')
+          + '<div class="field"><label for="cph-city">City</label><input id="cph-city" name="city" class="input" maxlength="80" value="' + esc(S.coPage?.company?.city || '') + '"></div>'
+          + '<div class="co-err sm" role="alert" hidden></div>'
+          + '<button class="btn gold block" type="submit">Add photo</button></form>';
+      }
+      if (sh.key === 'co-photo') {
+        const p = (S.coPage?.photos || []).find((x) => x.id === sh.id); if (!p) return '';
+        return sheetHead('Work photo') + '<div class="stack"><div class="co-ph-prev big"><img src="' + coImg(coPhotoSrc(p.photo_path)) + '" alt="' + esc(p.caption || 'Work photo') + '"></div>'
+          + (p.caption ? '<p class="sm" style="margin:0">' + esc(p.caption) + '</p>' : '')
+          + '<div class="xs muted">' + esc([tradeLabel(p.trade), p.city].filter(Boolean).join(' · ')) + '</div>'
+          + (S.coPage?.isManager ? '<button class="btn small danger" type="button" data-action="co-photo-delete" data-id="' + esc(p.id) + '">Delete photo</button>' : '') + '</div>';
+      }
+      return rs(sh);
+    }; }
+
+  const coErr = (form, msg) => { const el = form.querySelector('.co-err'); if (el) { el.textContent = msg; el.hidden = false; } toast(msg, true); };
+  const coTrade = (form, id) => { const sel = form.querySelector('#' + id); const err = tradeChoiceError(form, sel); return { v: tradeFromForm(form, sel) || null, err }; };
+  const needSignIn = () => { if (meId()) return false; rememberNext(location.hash); toast('Sign in to continue', true); go('#/auth'); return true; };
+
+  async function reloadCompany() { if (S.route === 'company-page' && S.params?.[0]) { try { const P = await KallusAPI.coPage(S.params[0], meId()); if (P?.company) S.coPage = P; } catch {} } if (meId()) S.coMine = await KallusAPI.coMyCompanies(meId()).catch(() => S.coMine || []); }
+
+  FORMS['co-save'] = async (fd, form) => {
+    if (needSignIn()) return;
+    const name = String(fd.get('name') || '').replace(/\s+/g, ' ').trim();
+    if (name.length < 2) return coErr(form, 'Enter the company name');
+    const t = coTrade(form, 'co-trade'); if (t.err) return coErr(form, t.err);
+    const web = String(fd.get('website') || '').trim();
+    if (web && !/^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)+([\/?#]\S*)?$/i.test(web)) return coErr(form, 'Enter a website like yourcompany.com');
+    const f = { name, trade: t.v, city: String(fd.get('city') || '').trim() || null, service_area: String(fd.get('service_area') || '').trim() || null, bio: String(fd.get('bio') || '').trim() || null, website: web ? coWeb(web) : null, phone: String(fd.get('phone') || '').trim() || null };
+    const editing = S.sheet?.key === 'co-edit' ? S.coPage?.company : null;
+    const logoDraft = S.coLogoDraft;
+    const out = await run(async () => {
+      if (editing) { const patch = { ...f }; if (logoDraft !== undefined) patch.logo = logoDraft; return KallusAPI.coUpdate(editing.id, meId(), patch); }
+      return KallusAPI.coCreate(meId(), { ...f, logo: logoDraft || null });
+    }, editing ? 'Company page saved' : 'Company page created');
+    if (!out) return;
+    S.coLogoDraft = undefined; S.sheet = null;
+    await refreshCompanyCard(out);
+    await reloadCompany();
+    if (editing) { if (S.route === 'company-page' && S.params?.[0] !== out.slug) location.replace('#/company/' + encodeURIComponent(out.slug)); render(); }
+    else go('#/company/' + encodeURIComponent(out.slug));
+  };
+  FORMS['co-dispatch-save'] = async (fd, form) => {
+    if (needSignIn()) return;
+    const id = String(fd.get('id') || '');
+    const title = String(fd.get('title') || '').replace(/\s+/g, ' ').trim();
+    if (title.length < 3) return coErr(form, 'Add a short title');
+    const t = coTrade(form, 'dp-trade'); if (t.err) return coErr(form, t.err);
+    const sd = String(fd.get('start_date') || '') || null, ed = String(fd.get('end_date') || '') || null;
+    if (sd && ed && ed < sd) return coErr(form, 'The end date is before the start date');
+    const cs = String(fd.get('crew_size') || '').trim();
+    const f = { kind: String(fd.get('kind') || 'open_for_work'), title, trade: t.v, city: String(fd.get('city') || '').trim() || null, start_date: sd, end_date: ed, crew_size: cs ? Math.max(1, Math.min(500, parseInt(cs, 10) || 1)) : null, pay_rate: String(fd.get('pay_rate') || '').trim() || null, details: String(fd.get('details') || '').trim() || null };
+    if (!['open_for_work', 'need_trade'].includes(f.kind)) f.kind = 'open_for_work';
+    let companyId = String(fd.get('company_id') || '') || S.sheet?.companyId || null;
+    const out = await run(async () => {
+      if (id) return KallusAPI.coUpdateDispatch(id, meId(), f);
+      if (!companyId) { const mine = (S.coMine || []).filter((c) => ['owner', 'manager'].includes(c.myRole)); companyId = mine[0]?.id; }
+      if (!companyId) throw new Error('Create a company page first');
+      return KallusAPI.coCreateDispatch(meId(), { ...f, company_id: companyId });
+    }, id ? 'Listing saved' : 'Listing posted');
+    if (!out) return;
+    S.sheet = null;
+    await reloadCompany();
+    if (S.route === 'search') await loadCoSearch();
+    render();
+  };
+  FORMS['co-photo-save'] = async (fd, form) => {
+    if (!S.coPhotoDraft) return coErr(form, 'Choose a photo first');
+    const t = coTrade(form, 'cph-trade'); if (t.err) return coErr(form, t.err);
+    const cid = S.sheet?.companyId;
+    const out = await run(() => KallusAPI.coAddPhoto(cid, meId(), { src: S.coPhotoDraft, caption: String(fd.get('caption') || '').trim() || null, trade: t.v, city: String(fd.get('city') || '').trim() || null }), 'Work photo added');
+    if (!out) return;
+    S.coPhotoDraft = null; S.sheet = null; await reloadCompany(); render();
+  };
+
+  // file inputs inside company sheets
+  document.addEventListener('change', async (e) => {
+    const inp = e.target; const kind = inp?.dataset?.coFile; if (!kind || !inp.files?.[0]) return;
+    const file = inp.files[0];
+    try { const src = await readPhoto(file, kind === 'logo' ? 640 : 1280); if (kind === 'logo') S.coLogoDraft = src; else S.coPhotoDraft = src; }
+    catch (err) { toast(err.message || 'Could not read that image', true); }
+    try { inp.value = ''; } catch {}
+    rerenderSheet();
+  });
+
+  Object.assign(ACTIONS, {
+    'co-go-dispatch': async () => { S.search.tab = 'dispatch'; go('#/search'); if (S.route === 'search') { await window.__loadCoSearch(); render(); } },
+    'co-new': () => { if (needSignIn()) return; S.coLogoDraft = undefined; S.sheet = { key: 'co-new' }; render(); },
+    'co-edit': () => { S.coLogoDraft = undefined; S.sheet = { key: 'co-edit' }; render(); },
+    'co-logo-clear': () => { S.coLogoDraft = null; rerenderSheet(); },
+    'co-post': async (d) => { if (needSignIn()) return; S.coMine = await KallusAPI.coMyCompanies(meId()).catch(() => S.coMine || []); S.coPostKind = 'open_for_work'; S.sheet = { key: 'co-post', companyId: d.id || null }; render(); },
+    'co-post-kind': (d) => { const form = document.querySelector('form[data-form="co-dispatch-save"]'); if (!form) return; form.querySelector('input[name="kind"]').value = d.v; form.querySelectorAll('.co-kinds button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === d.v))); const hint = form.querySelector('.co-kind-hint'); if (hint) hint.textContent = d.v === 'open_for_work' ? 'Tell builders and GCs when your crew is available. Your work photos show on your company page.' : 'Tell tradespeople what your project needs, with dates, location and pay.'; const ti = form.querySelector('#dp-title'); if (ti) ti.placeholder = d.v === 'open_for_work' ? 'Open for framing · Jun 10 – Jun 28 · Bozeman' : 'Need framer for 3-week custom build · Billings'; const lb = form.querySelector('label[for="dp-crew"]'); if (lb) lb.textContent = d.v === 'open_for_work' ? 'Crew size' : 'People needed'; S.coPostKind = d.v; },
+    'co-dedit': (d) => { S.sheet = { key: 'co-dedit', id: d.id }; render(); },
+    'co-kind': async (d) => { S.coKind = d.v || ''; S.coDispatch = null; render(); await loadCoSearch(); render(); },
+    'co-dstatus': async (d) => { const ok = await run(() => KallusAPI.coUpdateDispatch(d.id, meId(), { status: d.status }), d.status === 'filled' ? 'Marked filled' : d.status === 'closed' ? 'Listing closed' : 'Listing reopened'); if (!ok) return; await reloadCompany(); if (S.route === 'search') await loadCoSearch(); render(); },
+    'co-ddelete': async (d) => { if (!confirm('Delete this listing? This can’t be undone.')) return; const ok = await run(() => KallusAPI.coDeleteDispatch(d.id, meId()), 'Listing deleted'); if (!ok) return; await reloadCompany(); if (S.route === 'search') await loadCoSearch(); render(); },
+    'co-delete': async (d) => { if (!confirm('Delete this company page, its work photos and listings? This can’t be undone.')) return; const ok = await run(() => KallusAPI.coDelete(d.id, meId()), 'Company page deleted'); if (!ok) return; S.sheet = null; S.coPage = null; S.coMine = await KallusAPI.coMyCompanies(meId()).catch(() => []); go('#/me'); },
+    'co-add-photo': (d) => { S.coPhotoDraft = null; S.sheet = { key: 'co-photo-add', companyId: d.id }; render(); },
+    'co-photo': (d) => { S.sheet = { key: 'co-photo', id: d.id }; render(); },
+    'co-photo-delete': async (d) => { if (!confirm('Delete this work photo?')) return; const ok = await run(() => KallusAPI.coDeletePhoto(d.id, meId()), 'Photo deleted'); if (!ok) return; S.sheet = null; await reloadCompany(); render(); },
+    'co-join': async (d) => { if (needSignIn()) return; const ok = await run(() => KallusAPI.coJoin(d.id, meId()), 'You’re on the team. Your Passport stays yours.'); if (ok) { await reloadCompany(); render(); } },
+    'co-leave': async (d) => { if (!confirm('Leave this company team? Your Passport and verified work stay yours.')) return; const ok = await run(() => KallusAPI.coLeave(d.id, meId()), 'You left this team'); if (ok) { await reloadCompany(); render(); } },
+    'co-share': async (d) => { const c = S.coPage?.company; const url = 'https://kallus.app/company/' + encodeURIComponent(d.slug || c?.slug || ''); if (typeof navigator.share === 'function') { try { await navigator.share({ title: (c?.name || 'Company') + ' on Kallus', text: (c?.name || 'This company') + ' on Kallus — work photos, team and project dispatch.', url }); } catch {} return; } await copyText(url); },
+    'co-connect': async (d) => {
+      const p = coFindDispatch(d.id); if (!p) return;
+      if (!meId()) { rememberNext('#/company/' + encodeURIComponent(p.company?.slug || '')); toast('Sign in to connect with your Passport', true); go('#/auth'); return; }
+      const owner = p.company?.owner_id; if (!owner) return;
+      if (owner === meId()) { toast('This is your company’s listing'); return; }
+      const me = S.me || {};
+      const text = (p.kind === 'open_for_work' ? 'Hi, I saw your listing “' : 'Hi, I’m interested in your listing “') + p.title + '”' + (coDates(p.start_date, p.end_date) ? ' (' + coDates(p.start_date, p.end_date) + ')' : '') + '. Here’s my Kallus Passport: ' + profileLink(meId(), me.handle);
+      S.dmPrefill = { userId: owner, text };
+      go('#/messages/to/' + encodeURIComponent(owner));
+    },
+    'co-connect-co': async (d) => {
+      const c = S.coPage?.company; if (!c) return;
+      if (!meId()) { rememberNext(location.hash); toast('Sign in to message this company', true); go('#/auth'); return; }
+      const me = S.me || {};
+      S.dmPrefill = { userId: c.owner_id, text: 'Hi, I found ' + c.name + ' on Kallus. Here’s my Kallus Passport: ' + profileLink(meId(), me.handle) };
+      go('#/messages/to/' + encodeURIComponent(c.owner_id));
+    },
+  });
+
+  // Search tab from ?tab= (links such as #/search?tab=dispatch)
+  { const rt = window.__coRoute; window.__coRoute = async function () { const hq = (location.hash.split('?')[1] || ''); const t = new URLSearchParams(hq).get('tab'); if (t && SEARCH_TABS_105.some(([k]) => k === t) && /^#\/search/.test(location.hash)) S.search.tab = t; return rt ? rt() : false; }; }
+
+  // Signed-out public company page: hide app chrome that needs a session.
+  window.__loadCoSearch = loadCoSearch;
+  // Keep the selected Search tab visible in the scrollable tab strip (Companies / Dispatch sit past the right edge at 390px).
+  { const r0 = render; render = function () { const out = r0.apply(this, arguments); try { const strip = document.querySelector('.co-stabs'); const on = strip && strip.querySelector('button[aria-pressed="true"]'); if (strip && on) { const sr = strip.getBoundingClientRect(), br = on.getBoundingClientRect(); if (br.right > sr.right - 4) strip.scrollLeft += br.right - sr.right + 12; else if (br.left < sr.left + 4) strip.scrollLeft -= sr.left - br.left + 12; } } catch {} return out; }; }
+  window.__kallusCompanies = { refreshCompanyCard, buildCompanyCardBlob };
 }
