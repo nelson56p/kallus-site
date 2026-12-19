@@ -2008,3 +2008,9 @@ body.lp-on .skip{color:#f3f1ec}
 .cr-leader{background:#e4eef8;border-color:#8fb3d6;color:#1d4e79}
 #cf-trade-wrap{grid-column:1/-1}
 .g2>.field:has(>#pj-tr){grid-column:1/-1}
+
+/* v101: toasts shown while the modal sheet is open live inside <dialog id="sheet"> (top layer), above the sheet and its backdrop */
+dialog.sheet > .sheet-toasts.toast-wrap{position:absolute;top:auto;bottom:calc(12px + var(--safe-b));left:12px;right:12px;margin:0 auto;max-width:460px;z-index:6}
+dialog.sheet > .sheet-toasts .toast{pointer-events:auto}
+dialog.sheet > .sheet-toasts .toast{box-shadow:0 12px 34px rgba(0,0,0,.45)}
+button.is-copied{white-space:nowrap}

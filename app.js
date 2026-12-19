@@ -3409,8 +3409,9 @@ function render() {
   const dlg = document.getElementById('sheet'), key = S.sheet ? JSON.stringify(S.sheet) : null;
   if (key !== sheetKey) {
     sheetKey = key;
-    if (S.sheet) { dlg.innerHTML = `<div class="sheet-in">${renderSheet(S.sheet)}</div>`; if (!dlg.open) dlg.showModal(); }
-    else if (dlg.open) dlg.close();
+    const keepToasts = dlg.querySelector(':scope > .sheet-toasts'); // v101: a re-render must not wipe a toast shown inside the sheet
+    if (S.sheet) { dlg.innerHTML = `<div class="sheet-in">${renderSheet(S.sheet)}</div>`; if (keepToasts && keepToasts.childElementCount) dlg.appendChild(keepToasts); if (!dlg.open) dlg.showModal(); }
+    else if (dlg.open) { dlg.close(); releaseSheetToasts(); }
   }
 }
 /** Composer attachment area: photo preview, a visible "Adding photo…" while it loads, and a lasting inline error (a 3-second toast is easy to miss). */
@@ -3419,8 +3420,43 @@ function dmAttach() {
     + (S.dm.err ? `<div class="dm-warn xs" role="alert">${esc(S.dm.err)}</div>` : '')
     + (S.dm.photo ? `<div class="dm-att"><img src="${safeImg(S.dm.photo)}" alt="Photo to send"><button class="dm-att-x" type="button" data-action="dm-clear-photo" aria-label="Remove photo">${icon('i-x')}</button></div>` : '');
 }
+// v101: a modal <dialog> opened with showModal() lives in the browser top layer, so #toasts (in <body>) paints
+// behind the sheet and its backdrop. While #sheet is open, toasts go into a .sheet-toasts host inside the dialog.
+function sheetToastHost() {
+  const dlg = document.getElementById('sheet');
+  if (!dlg || !dlg.open || typeof dlg.showModal !== 'function') return null;
+  let h = dlg.querySelector(':scope > .sheet-toasts');
+  if (!h) { h = document.createElement('div'); h.className = 'toast-wrap sheet-toasts'; }
+  if (h.parentNode !== dlg) dlg.appendChild(h);
+  return h;
+}
+function toastTarget() { return sheetToastHost() || document.getElementById('toasts'); }
+function releaseSheetToasts() {
+  const dlg = document.getElementById('sheet'), h = dlg && dlg.querySelector(':scope > .sheet-toasts'), w = document.getElementById('toasts');
+  if (!h) return;
+  if (w) while (h.firstChild) w.appendChild(h.firstChild); // still-visible toasts carry on in the page layer
+  h.remove();
+}
+// v101: the tapped copy button itself says "✓ Copied" for ~1.8s (width held steady), then returns to its original label.
+function flashCopied(btn) {
+  if (!btn || btn.tagName !== 'BUTTON' || !btn.isConnected) return;
+  if (btn._copyTimer) clearTimeout(btn._copyTimer);
+  else {
+    btn._copyHtml = btn.innerHTML;
+    const w = Math.ceil(Math.max(btn.getBoundingClientRect().width, btn.offsetWidth)); // offsetWidth ignores any :active transform
+    if (w > 0) { btn._copyMinW = btn.style.minWidth; btn.style.minWidth = w + 'px'; }
+  }
+  btn.classList.add('is-copied');
+  btn.innerHTML = '<span aria-hidden="true">✓</span> Copied';
+  btn._copyTimer = setTimeout(() => {
+    btn._copyTimer = null; btn.classList.remove('is-copied');
+    if (btn._copyHtml != null) btn.innerHTML = btn._copyHtml;
+    if (btn._copyMinW !== undefined) btn.style.minWidth = btn._copyMinW;
+    btn._copyHtml = null;
+  }, 1800);
+}
 function toast(msg, err = false) {
-  const w = document.getElementById('toasts'), t = document.createElement('div');
+  const w = toastTarget(), t = document.createElement('div');
   t.className = `toast${err ? ' err' : ''}`; t.textContent = msg; w.appendChild(t); setTimeout(() => t.remove(), 3200);
 }
 const closeSheet = () => { if (S.sheet?.key === 'intro') { setState((s) => { s.sheet = (s.nearYou || []).length ? { key: 'near-you' } : null; }); return; } setState((s) => { s.sheet = null; }); };
@@ -3583,7 +3619,7 @@ function credSheet(c) {
       <p class="xs muted" style="margin:0">Files are stored privately and are only visible through share links you create.</p></form>`;
 }
 function toastUndo(msg, onUndo, ms = 6000) {
-  const w = document.getElementById('toasts'), t = document.createElement('div'); t.className = 'toast toast-undo';
+  const w = toastTarget(), t = document.createElement('div'); t.className = 'toast toast-undo';
   const sp = document.createElement('span'); sp.textContent = msg; const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Undo';
   let done = false; const kill = () => { done = true; t.remove(); };
   b.addEventListener('click', () => { if (done) return; kill(); onUndo(); }); t.append(sp, b); w.appendChild(t); setTimeout(() => { if (!done) kill(); }, ms);
@@ -3977,9 +4013,11 @@ document.addEventListener('click', (e) => {
   if (['pick-photo', 'add-photos', 'pick-avatar', 'pick-work-photos', 'pick-evidence', 'toggle-vis', 'toggle-pvis', 'toggle-hiring', 'job-filter', 'seek-filter', 'ob-kind'].includes(a)) return; // handled on change
   if (el.tagName === 'A' && a !== 'close-sheet-nav') e.preventDefault();
   const fn = ACTIONS[a]; if (fn) fn({ ...el.dataset });
+  if ((a === 'copy' || a === 'sch-copy') && el.tagName === 'BUTTON') flashCopied(el);
 });
 document.getElementById('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); }); // backdrop tap
 document.getElementById('sheet').addEventListener('cancel', (e) => { e.preventDefault(); closeSheet(); });
+document.getElementById('sheet').addEventListener('close', () => releaseSheetToasts());
 document.addEventListener('change', async (e) => {
   if (e.target.dataset?.action === 'dm-pick-photo' && e.target.files?.[0]) {
     const file = e.target.files[0], tok = (S.dm.pick = (S.dm.pick || 0) + 1); S.dm.busy = true; S.dm.err = null; render();
