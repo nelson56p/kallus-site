@@ -1680,7 +1680,7 @@ class SupabaseAdapter {
     try {
       const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId, company_id: d.companyId || null, ...(clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : {}) }).select('id').single());
       if (d.companyId && photoPaths.length) {
-        await this.sb.from('company_photos').insert({ company_id: d.companyId, photo_path: photoPaths[0], caption: (d.body || '').trim().slice(0, 140) || null, trade: S.me?.trade || null, city: S.me?.city || null, post_id: r.id }).catch(() => {});
+        await this.sb.from('company_photos').insert({ company_id: d.companyId, uploaded_by: authorId, photo_path: photoPaths[0], caption: (d.body || '').trim().slice(0, 140) || null, trade: S.me?.trade || null, city: S.me?.city || null, post_id: r.id }).catch(() => {});
       }
       return this.getPost(r.id, authorId);
     }
@@ -1705,7 +1705,7 @@ class SupabaseAdapter {
     if (d.alsoPost) {
       try {
         postId = (await this._q(this.sb.from('posts').insert({ author_id: workerId, category: d.postCategory || 'work', body: d.postBody ?? v.description, tags: Domain.hashTags(v.tags), photo_paths: allPaths, crew_id: v.crewId, company_id: d.companyId || null, ...cv }).select('id').single())).id;
-        if (d.companyId && allPaths.length) await this.sb.from('company_photos').insert({ company_id: d.companyId, photo_path: allPaths[0], caption: (d.postBody ?? v.description ?? '').trim().slice(0, 140) || null, trade: v.trade || null, city: v.town || null, post_id: postId }).catch(() => {});
+        if (d.companyId && allPaths.length) await this.sb.from('company_photos').insert({ company_id: d.companyId, uploaded_by: workerId, photo_path: allPaths[0], caption: (d.postBody ?? v.description ?? '').trim().slice(0, 140) || null, trade: v.trade || null, city: v.town || null, post_id: postId }).catch(() => {});
       }
       catch (e) { console.warn('work → Vibe post', e); postFailed = true; }
     }
@@ -8578,7 +8578,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
         const pr = await this.sb.from('posts').insert({ author_id: me, category: 'build', body: bodyText, tags: [], photo_paths: [path], company_id: id }).select('id').single();
         if (!pr.error && pr.data?.id) postId = pr.data.id;
       }
-      return await this._q(this.sb.from('company_photos').insert({ company_id: id, photo_path: path, caption: p.caption || null, trade: p.trade || null, city: p.city || null, post_id: postId }).select('*').single());
+      return await this._q(this.sb.from('company_photos').insert({ company_id: id, uploaded_by: me, photo_path: path, caption: p.caption || null, trade: p.trade || null, city: p.city || null, post_id: postId }).select('*').single());
     }
     catch (e) {
       if (postId) await this.sb.from('posts').delete().eq('id', postId).catch(() => {});

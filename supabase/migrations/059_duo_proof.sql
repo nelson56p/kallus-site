@@ -360,3 +360,5 @@ end;
 $$;
 revoke all on function public.admin_delete_dispatch(uuid) from public;
 grant execute on function public.admin_delete_dispatch(uuid) to authenticated;
+
+alter table public.company_photos alter column uploaded_by set default auth.uid();
