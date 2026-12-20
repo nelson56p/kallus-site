@@ -353,7 +353,7 @@ const CREW_LINEUP = [
 const safeCat = (v) => (Object.prototype.hasOwnProperty.call(CATEGORIES, v) ? v : 'work');
 const safeImg = (src) => {
   const s = String(src ?? '');
-  const ok = s.startsWith('data:image/jpeg') || s.startsWith('data:image/png') || s.startsWith('data:image/webp') || s.startsWith('data:image/gif') || s.startsWith('blob:') || /^(https:\/\/kallus\.app)?\/api\/m\/p\//.test(s) || /^(https:\/\/kallus\.app)?\/demo\/tools\/[a-z0-9-]+\.webp$/.test(s) || (CONFIG.supabaseUrl && s.startsWith(`${CONFIG.supabaseUrl}/storage/`));   // v73: /api/m photo links (v71 private media) were rejected here, so every photo rendered with an empty src
+  const ok = s.startsWith('data:image/jpeg') || s.startsWith('data:image/png') || s.startsWith('data:image/webp') || s.startsWith('data:image/gif') || s.startsWith('blob:') || /^(https:\/\/kallus\.app)?\/api\/m\/p\//.test(s) || /^(https:\/\/kallus\.app)?\/demo\/(tools|showcase|work)\/[a-z0-9-]+\.webp$/.test(s) || (CONFIG.supabaseUrl && s.startsWith(`${CONFIG.supabaseUrl}/storage/`));   // v73: /api/m photo links (v71 private media) were rejected here, so every photo rendered with an empty src; v107: also allow bundled /demo/showcase and /demo/work images so demo Duo Proof photos render
   return ok ? esc(s) : '';
 };
 const PUBLIC_PROFILE = 'id, kind, display_name, handle, trade, title, city, region, country, color, avatar_url, identity_verified, created_at, verified, work_status, business_name, hiring';
