@@ -557,7 +557,8 @@ function buildSeed() {
   const Post = (id, authorId, daysAgo, hour, category, scene, body, tags, extra = {}) => { const a = profiles.find((p) => p.id === authorId); return { id, authorId, category, tags, body, photos: scene ? [{ type: 'scene', scene }] : [], trade: a.trade, city: a.city, region: a.region, lat: a.lat, lng: a.lng, crewId: extra.crewId || null, hourEntryId: extra.hourEntryId || null, createdAt: at(daysAgo, hour), hidden: false }; };
   const posts = [
     Post('p1', 'u_cody', 0.1, 7, 'work', 'panel', '200A service upgrade in a 1962 ranch house off Durston. Fuse box out, new panel + whole-home surge in. Passed rough-in first try.', ['electrical', 'serviceupgrade', 'bozeman'], { hourEntryId: panelEntry }),
-    Post('p2', 'u_jess', 0.3, 5, 'build', 'timber', 'Raised the ridge on a Douglas fir frame above Big Sky today. Lone Peak keeping an eye on us. 🏔️', ['timberframe', 'bigsky', 'joinery'], { crewId: 'cr_framed-up' }),
+    Post('p2', 'u_jess', 0.3, 5, 'build', 'timber', 'Raised the ridge on a Douglas fir frame above Big Sky today. Lone Peak keeping an eye on us. 🏔️', ['timberframe', 'bigsky', 'joinery'], { crewId: 'cr_framed-up', companyId: 'co_jj' }),
+    Post('p_duo_gt', 'u_marcus', 0.15, 2, 'build', 'panel', 'Commercial copper mechanical room retrofit wrapped on schedule in Billings. Clean brazing and pressure-tested to spec.', ['hvac', 'mechanical', 'billings'], { companyId: 'co_gt', photos: [{ type: 'upload', src: '/demo/showcase/copper-mechanical-art.webp', alt: 'Copper mechanical room piping' }] }),
     Post('p3', 'u_marcus', 1, 18, 'passion', 'truck', "Finally got the '06 Cummins on 37s. Leveling kit + a bumper I welded up this winter.", ['truckbuild', 'cummins', 'fab'], { crewId: 'cr_dually-life' }),
     Post('p4', 'u_hannah', 1, 20, 'passion', 'river', 'Clark Fork after work. Skwalas are starting early this year.', ['flyfishing', 'missoula'], { crewId: 'cr_hatch-chasers' }),
     Post('p5', 'u_cody', 2, 19, 'passion', 'elk', "Opening weekend in the Gravelly Range. Didn't fill the tag, but what a sunrise.", ['elk', 'hunting', 'montana'], { crewId: 'cr_bugle-season' }),
@@ -744,7 +745,8 @@ class MockAdapter {
     const conn = new Set(viewerId ? this._connIds(viewerId) : []), blk = viewerId ? this._blk(viewerId) : new Set();
     const others = likes.filter((l) => l.userId !== viewerId && !blk.has(l.userId)).sort((a, b) => (conn.has(b.userId) - conn.has(a.userId)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     const likedBy = others[0] ? this._p(others[0].userId)?.displayName || null : null;
-    return { ...p, author: this._lite(p.authorId), crew: this.db.crews.find((c) => c.id === p.crewId) || null, likeCount: likes.length, liked: likes.some((l) => l.userId === viewerId), likedBy,
+    const co = p.companyId && window.__coDemoFind ? window.__coDemoFind(p.companyId) : null;
+    return { ...p, author: this._lite(p.authorId), crew: this.db.crews.find((c) => c.id === p.crewId) || null, companyId: p.companyId || null, company: co ? { id: co.id, name: co.name, slug: co.slug, logo_url: co.logo_url || null, verified: !!co.verified, trade: co.trade || null } : null, likeCount: likes.length, liked: likes.some((l) => l.userId === viewerId), likedBy,
       commentCount: this.db.comments.filter((c) => c.postId === p.id).length, reportedByMe: this.db.reports.some((r) => r.postId === p.id && r.reporterId === viewerId),
       hourEntry: he ? { hours: he.hours, status: he.status, confirmedByName: he.confirmedByName, workDate: he.workDate } : null };
   }
@@ -835,15 +837,17 @@ class MockAdapter {
   getPost(id, viewerId) { return this._io(() => { const p = this.db.posts.find((x) => x.id === id); if (!p || p.hidden) throw new Error('This post is no longer available'); return this._post(p, viewerId); }); }
   // listComments/addComment: see social layer (migration 011)
   toggleLike(postId, userId) { return this._io(() => { const i = this.db.likes.findIndex((l) => l.postId === postId && l.userId === userId); if (i >= 0) { this.db.likes.splice(i, 1); this.db.notifications = (this.db.notifications || []).filter((n) => !(n.kind === 'like' && n.actorId === userId && n.postId === postId && !n.readAt)); } else { this.db.likes.push({ postId, userId, createdAt: new Date().toISOString() }); const p = this.db.posts.find((x) => x.id === postId); if (p) this._notify(p.authorId, userId, 'like', { postId, snippet: p.body }); } return this._post(this.db.posts.find((p) => p.id === postId), userId); }); }
-  createPost(authorId, { category, body, tags = [], photos = [], crewId = null, hourEntryId = null, video = null }) {
+  createPost(authorId, { category, body, tags = [], photos = [], crewId = null, hourEntryId = null, video = null, companyId = null }) {
     return this._io(() => {
       const a = this._p(authorId);
       if (!a.identityVerified) throw new Error('Confirm your identity before posting — Proof is real names only');
       if (!(body || '').trim() && !photos.length) throw new Error('Add a photo or write something');
       if (!CATEGORIES[category]) throw new Error('Pick a category');
       if (hourEntryId && !this.db.hourEntries.some((e) => e.id === hourEntryId && e.workerId === authorId && e.status === 'confirmed')) throw new Error('You can only attach your own foreman-confirmed hours');
-      const p = { id: uid('p'), authorId, category, tags: tags.slice(0, 8), body: (body || '').trim().slice(0, 2000), photos: photos.slice(0, 4), trade: a.trade, city: a.city, region: a.region, lat: a.lat, lng: a.lng, crewId, hourEntryId, createdAt: new Date().toISOString(), hidden: false, video: video ? { url: video.url, duration: video.duration } : null };
-      this.db.posts.push(p); return this._post(p, authorId);
+      const p = { id: uid('p'), authorId, category, tags: tags.slice(0, 8), body: (body || '').trim().slice(0, 2000), photos: photos.slice(0, 4), trade: a.trade, city: a.city, region: a.region, lat: a.lat, lng: a.lng, crewId, hourEntryId, companyId: companyId || null, createdAt: new Date().toISOString(), hidden: false, video: video ? { url: video.url, duration: video.duration } : null };
+      this.db.posts.push(p);
+      if (companyId && photos.length && window.__coDemoAddPhotoFromPost) window.__coDemoAddPhotoFromPost(companyId, authorId, photos[0], p.body, p.id);
+      return this._post(p, authorId);
     });
   }
   deletePost(postId, userId) { return this._io(() => { const p = this.db.posts.find((x) => x.id === postId); if (p?.authorId !== userId) throw new Error('Only the author can delete this'); this.db.posts = this.db.posts.filter((x) => x.id !== postId); }); }
@@ -1376,6 +1380,8 @@ const Row = {
   post: (r, likedIds = new Set(), reportedIds = new Set()) => ({ id: r.id, authorId: r.author_id, category: r.category, tags: r.tags || [], body: r.body, photos: (r.photo_paths || []).map((path) => ({ type: 'upload', src: mUrl('p', path) })), trade: r.trade, city: r.city, region: r.region, lat: r.lat, lng: r.lng, crewId: r.crew_id, hourEntryId: r.hour_entry_id, createdAt: r.created_at, hidden: r.hidden, video: r.video_path ? { ...pubClip(r.video_path), duration: Number(r.video_duration) || 0 } : null,
     author: { id: r.author_id, kind: 'worker', displayName: r.author_name, handle: r.author_handle, title: r.author_title, trade: r.trade, city: r.city, color: r.author_color, avatarUrl: pubUrl(r.author_avatar_url), badge: { verified: r.author_verified, identity: r.author_identity_verified } },
     crew: r.crew_id ? { id: r.crew_id, name: r.crew_name, emoji: r.crew_emoji } : null,
+    companyId: r.company_id || null,
+    company: r.company_id ? { id: r.company_id, name: r.company_name, slug: r.company_slug, logo_url: r.company_logo_url, verified: !!r.company_verified, trade: r.company_trade || null } : null,
     likeCount: r.like_count, commentCount: r.comment_count, liked: likedIds.has(r.id), reportedByMe: reportedIds.has(r.id),
     hourEntry: r.hour_entry_hours ? { hours: Number(r.hour_entry_hours), status: 'confirmed', confirmedByName: r.hour_entry_confirmed_by, workDate: r.hour_entry_date } : null }),
   comment: (r) => ({ id: r.id, postId: r.post_id, workEntryId: r.work_entry_id || null, parentId: r.parent_id || null, authorId: r.author_id, body: r.body, createdAt: r.created_at, author: Row.lite(r.author) }),
@@ -1671,7 +1677,13 @@ class SupabaseAdapter {
   }
   async _uploadClip(userId, v) { const mt = clipType(v.blob?.type || v.mime); const path = `${userId}/clips/${crypto.randomUUID()}.${mt === 'video/webm' ? 'webm' : mt === 'video/quicktime' ? 'mov' : 'mp4'}`; await this._q(this.sb.storage.from('post-clips').upload(path, v.blob, { contentType: mt, cacheControl: '31536000' })); return path; }
   async createPost(authorId, d) { const photoPaths = await this._uploadPhotos('post-photos', authorId, (d.photos || []).slice(0, 10)); const clip = d.video ? await this._uploadClip(authorId, d.video).catch(async (e) => { if (photoPaths.length) await this.sb.storage.from('post-photos').remove(photoPaths).catch(() => {}); throw e; }) : null;
-    try { const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId, ...(clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : {}) }).select('id').single()); return this.getPost(r.id, authorId); }
+    try {
+      const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId, company_id: d.companyId || null, ...(clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : {}) }).select('id').single());
+      if (d.companyId && photoPaths.length) {
+        await this.sb.from('company_photos').insert({ company_id: d.companyId, photo_path: photoPaths[0], caption: (d.body || '').trim().slice(0, 140) || null, trade: S.me?.trade || null, city: S.me?.city || null, post_id: r.id }).catch(() => {});
+      }
+      return this.getPost(r.id, authorId);
+    }
     catch (e) { if (clip) { await this.sb.storage.from('post-clips').remove([clip]).catch(() => {}); if (photoPaths.length) await this.sb.storage.from('post-photos').remove(photoPaths).catch(() => {}); } throw e; } }
   async deletePost(postId) {
     const r = await this._q(this.sb.from('posts').select('photo_paths, video_path').eq('id', postId).single()); await this._q(this.sb.from('posts').delete().eq('id', postId));
@@ -1691,7 +1703,10 @@ class SupabaseAdapter {
     const clip = d.video ? await this._uploadClip(workerId, d.video).catch(async (e) => { await this.sb.storage.from('post-photos').remove(allPaths).catch(() => {}); throw e; }) : null, cv = clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : {};
     let postId = null, postFailed = false;
     if (d.alsoPost) {
-      try { postId = (await this._q(this.sb.from('posts').insert({ author_id: workerId, category: d.postCategory || 'work', body: d.postBody ?? v.description, tags: Domain.hashTags(v.tags), photo_paths: allPaths, crew_id: v.crewId, ...cv }).select('id').single())).id; }
+      try {
+        postId = (await this._q(this.sb.from('posts').insert({ author_id: workerId, category: d.postCategory || 'work', body: d.postBody ?? v.description, tags: Domain.hashTags(v.tags), photo_paths: allPaths, crew_id: v.crewId, company_id: d.companyId || null, ...cv }).select('id').single())).id;
+        if (d.companyId && allPaths.length) await this.sb.from('company_photos').insert({ company_id: d.companyId, photo_path: allPaths[0], caption: (d.postBody ?? v.description ?? '').trim().slice(0, 140) || null, trade: v.trade || null, city: v.town || null, post_id: postId }).catch(() => {});
+      }
       catch (e) { console.warn('work → Vibe post', e); postFailed = true; }
     }
     try {
@@ -2463,6 +2478,7 @@ function postCard(p, full = false) {
   return `<article class="ig${full ? ' full' : ''}" aria-label="Post by ${esc(a.displayName)}">
     <header class="ig-h">${av(a, 'sm')}<div class="ig-meta"><div class="ig-nl"><a class="ig-n" href="#/u/${esc(a.id)}">${esc(a.displayName)}</a>${seal(a.badge?.verified)}</div><div class="ig-l2">${a.handle ? `@${esc(a.handle)}` : ''}${place.length ? ` · ${place.map((x) => (x.startsWith('<a') ? x : esc(x))).join(' · ')}` : ''}</div></div>
       <button class="iconbtn ig-more" type="button" data-action="post-menu" data-id="${esc(p.id)}" aria-label="More options">${icon('i-more')}</button></header>
+    ${p.company ? `<div class="duo-bar" aria-label="Duo Proof attribution"><span class="duo-pill">DUO PROOF</span><a class="duo-side" href="#/u/${esc(a.id)}">${esc(a.displayName || 'Worker')}</a><span class="duo-x" aria-hidden="true">×</span><a class="duo-side duo-co" href="#/company/${encodeURIComponent(p.company.slug || p.company.id)}">${p.company.logo_url ? `<img class="duo-co-ic" src="${esc(pubUrl(p.company.logo_url))}" alt="">` : `<span class="duo-co-mono" aria-hidden="true">${esc((p.company.name || 'C').slice(0, 2).toUpperCase())}</span>`}<span>${esc(p.company.name)}</span>${p.company.verified ? '<span class="duo-v" title="Verified company" aria-label="Verified company">✓</span>' : ''}</a></div>` : ''}
     ${photo && p.video ? clipHtml(p) : photo && phMulti(p) ? multiPhotoHtml(p) : photo ? `<a href="#/post/${esc(p.id)}" class="photo ig-ph" data-post-photo="${esc(p.id)}" style="aspect-ratio:${phRatio(photo)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo, false)}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : `<div class="ig-text">${esc(p.body || '')}</div>`}
     <div class="ig-acts">
       <button class="ig-a" type="button" data-action="like" data-id="${esc(p.id)}" aria-pressed="${p.liked}" aria-label="${p.liked ? 'Unlike' : 'Like'}">${icon('i-heart')}</button>
@@ -2646,6 +2662,7 @@ function viewCompose() {
     <div class="field"><label for="cp-body" class="sr-only">Caption</label><textarea id="cp-body" name="body" class="input cp2-cap" maxlength="2000" placeholder="${ph ? 'Write a caption…' : 'What did you build, fix, catch or haul?'}"></textarea></div>
     <div class="cp2-cats" role="radiogroup" aria-label="Type of post">${Object.entries(CATEGORIES).map(([k, l], i) => `<label class="chip"><input type="radio" name="category" value="${k}" ${i === 0 ? 'checked' : ''} class="sr-only"> ${esc(l)}</label>`).join('')}</div>
     ${audienceHtml()}
+    ${(S.coMine || []).length ? `<div class="field"><label for="cp-company">Post with company <span class="duo-pill sm">DUO PROOF</span></label><select id="cp-company" name="companyId" class="input"><option value="">Personal only</option>${(S.coMine || []).map((co) => `<option value="${esc(co.id)}">${esc(co.name)}${co.city ? ' · ' + esc(co.city) : ''}</option>`).join('')}</select><div class="xs muted" style="margin-top:4px">Shows both you and the company together on Proof, the Company Page, and your Passport.</div></div>` : ''}
     ${isEmployer() ? '' : `<label class="card pp-toggle" for="cp-pp"><span class="grow"><b class="sm">Add to my Passport</b><span class="xs muted" id="cp-pp-note" data-t="Saves it as finished work. Needs a photo or clip.">${crewById(S.compose.crewId)?.crew_only ? 'Passport entries are public, so crew-only posts stay out of your Passport.' : 'Saves it as finished work. Needs a photo or clip.'}${(S.compose.photos || []).length > 6 ? ' Your Passport keeps the first 6 photos.' : ''}</span></span><span class="switch"><input type="checkbox" id="cp-pp" name="addToPassport" ${crewById(S.compose.crewId)?.crew_only ? 'disabled' : 'checked'}><span class="tr"></span></span></label>`}
     <details class="cp2-more"${S.compose.crewId ? ' open' : ''}><summary>More options</summary><div class="stack" style="margin-top:10px">
       <div class="field"><label for="cp-tags">Tags</label><input id="cp-tags" name="tags" class="input" placeholder="electrical, bozeman, elk" autocomplete="off"></div>
@@ -2677,7 +2694,7 @@ function viewUser() {
     ${!mine && st?.status === 'incoming' ? `<p class="xs muted" style="margin:8px 0 0">${esc(u.displayName.split(' ')[0])} asked to connect. <button class="clink" type="button" data-action="conn-decline" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Decline</button></p>` : ''}
   </section>
   <div class="igp-tab" role="heading" aria-level="3"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17"/></svg><span>Posts</span></div>
-  ${!posts ? skel(1) : posts.length ? `<div class="igp-grid">${posts.map((p) => `<a class="igp-cell" href="#/post/${esc(p.id)}" aria-label="Post: ${esc((p.body || 'photo').slice(0, 40))}">${p.photos?.[0] ? photoHtml(p.photos[0], false) : `<span class="igp-txt">${esc((p.body || '').slice(0, 90))}</span>`}${p.video ? playBadge(p.video) : (p.photos || []).length > 1 ? '<span class="igp-multi" aria-hidden="true">❐</span>' : ''}</a>`).join('')}</div>`
+  ${!posts ? skel(1) : posts.length ? `<div class="igp-grid">${posts.map((p) => `<a class="igp-cell" href="#/post/${esc(p.id)}" aria-label="Post: ${esc((p.body || 'photo').slice(0, 40))}">${p.photos?.[0] ? photoHtml(p.photos[0], false) : `<span class="igp-txt">${esc((p.body || '').slice(0, 90))}</span>`}${p.company ? '<span class="duo-tile-tag" title="Duo Proof with ' + esc(p.company.name) + '">DUO</span>' : ''}${p.video ? playBadge(p.video) : (p.photos || []).length > 1 ? '<span class="igp-multi" aria-hidden="true">❐</span>' : ''}</a>`).join('')}</div>`
     : mine ? emptyNext('Share your first post', 'A photo of a job you’re proud of is a great start.', '#/compose', 'New post') : `<div class="igp-empty">No posts yet</div>`}
   ${u.kind === 'worker' ? `<section class="card section igp-pp" aria-labelledby="igp-pp-h"><div class="row between"><div><h3 id="igp-pp-h">${icon('i-passport')} Passport</h3><div class="xs muted">${bd.verified ? 'Verified tradesperson' : `${bd.criteria.filter((c) => c.met).length}/${bd.criteria.length} toward Verified`} · ${work ? work.length : '–'} finished job${work?.length === 1 ? '' : 's'}</div>${coCount((work || []).filter(coConfirmed).length)}</div>${mine ? '<a class="btn small" href="#/passport">Open</a>' : ''}</div>
     <div style="margin-top:10px">${workReel(work, 'user', mine)}</div>${pubCreds(u, mine)}</section>` : ''}`;
@@ -2825,6 +2842,7 @@ function viewPassport() {   // passport trim (v30)
   </section>
   <details class="ppx-v">${sumHtml}${b.verified ? badgeCard(b).replace('id="h-badge"', 'id="h-badge-full"') : badgeCard(b)}</details>
   <div class="ppx-act"><button class="btn gold grow addwork-btn" type="button" data-action="open-sheet" data-sheet="add-work">${icon('i-camera')} Add finished work</button><button class="iconbtn ppx-share" type="button" data-action="pp-share" aria-label="Share your Passport">${icon('i-link')}</button></div>
+  ${(() => { const dp = (S.myPosts || []).filter((p) => p.company); if (!dp.length) return ''; return `<section class="card section duo-pp-sec" style="margin-top:12px"><div class="row between" style="margin-bottom:8px"><h3 style="margin:0;display:flex;align-items:center;gap:8px">Duo Proof <span class="duo-pill sm">COMPANY + WORKER</span></h3><span class="xs muted">${dp.length}</span></div><div class="duo-pp-list">${dp.slice(0, 6).map((p) => `<div class="duo-pp-item">${p.photos?.[0] ? `<a class="duo-pp-th" href="#/post/${esc(p.id)}">${photoHtml(p.photos[0], false)}</a>` : ''}<div class="grow" style="min-width:0"><a class="sm duo-pp-cap ell" href="#/post/${esc(p.id)}">${esc((p.body || 'Duo Proof build').slice(0, 80))}</a><div class="xs muted" style="margin-top:3px"><a class="duo-side" href="#/u/${esc(meId())}">${esc(S.me?.displayName || 'You')}</a> <span aria-hidden="true">×</span> <a class="duo-side duo-co" href="#/company/${encodeURIComponent(p.company.slug || p.company.id)}">${esc(p.company.name)}${p.company.verified ? ' ✓' : ''}</a></div></div></div>`).join('')}</div></section>`; })()}
   <div class="sec-h" style="margin-top:14px"><h3>Work</h3>${work.length > 1 ? `<div class="seg small" role="group" aria-label="Layout">${[['grid', 'Grid'], ['timeline', 'Timeline']].map(([k, l]) => `<button type="button" data-action="pp-view" data-v="${k}" aria-pressed="${view === k}">${l}</button>`).join('')}</div>` : ''}</div>
   ${view === 'timeline' ? workTimeline(work, 'pp') : workReel(work, 'pp', true)}
 
@@ -3573,8 +3591,8 @@ async function loadRoute() {
   else if (r === 'search') { if (!S.sTowns) S.sTowns = await KallusAPI.peopleTowns(meId()).catch(() => []); await runSearch(); }
   else if (r === 'place') S.place = await KallusAPI.placeSummary(meId(), p0, S.params[1] || '');
   else if (r === 'u') { const [user, userPosts, userWork] = await Promise.all([KallusAPI.getProfile(p0), KallusAPI.listUserPosts(p0, meId()), KallusAPI.listWorkEntries(p0).catch(() => [])]); Object.assign(S, { user, userPosts, userWork }); S.userConn = meId() ? await KallusAPI.connectionState(meId(), p0).catch(() => null) : null; if (meId() && user?.kind === 'worker') S.userCreds = await KallusAPI.profileCredentials(meId(), user.id).catch(() => null); if (meId() && user?.id === meId()) S.userVis = await KallusAPI.getVisibility(meId()).catch(() => null); if (S.params[1] === 'connections' && meId()) S.userConns = await KallusAPI.userConnections(meId(), user.id, { limit: 300 }).catch(() => ({ private: false, total: 0, people: [] })); if (S.openAfter) { S.sheet = S.openAfter; S.openAfter = null; } }
-  else if (r === 'compose') { if (!isEmployer()) await loadPP(); }
-  else if (r === 'passport') { await loadPP(); S.myConn = await KallusAPI.connectionState(meId(), meId()).catch(() => null); if (S.openAfter) { S.sheet = S.openAfter; S.openAfter = null; } }
+  else if (r === 'compose') { if (!isEmployer()) await loadPP(); if (meId() && KallusAPI.coMyCompanies) S.coMine = await KallusAPI.coMyCompanies(meId()).catch(() => S.coMine || []); }
+  else if (r === 'passport') { await loadPP(); [S.myConn, S.myPosts] = await Promise.all([KallusAPI.connectionState(meId(), meId()).catch(() => null), KallusAPI.listUserPosts(meId(), meId()).catch(() => S.myPosts || [])]); if (S.openAfter) { S.sheet = S.openAfter; S.openAfter = null; } }
   else if (r === 'jobs') await loadJobs();
   else if (r === 'job') { S.jobDetail = await KallusAPI.getJob(p0); if (!isEmployer()) { S.apps = await KallusAPI.listApplications({ workerId: meId() }); if (!S.pp) await loadPP(); } }
   else if (r === 'company') S.myJobs = await KallusAPI.listJobs({ employerId: S.me.employerId });
@@ -4203,12 +4221,12 @@ const FORMS = {
   },
   search: async (fd) => { S.search.q = String(fd.get('q') || ''); await runSearch(); document.getElementById('sq')?.blur(); },
   'create-post': async (fd) => {
-    const d = { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: (S.compose.photo?.type === 'upload' && (S.compose.photos || []).length > 1) ? S.compose.photos.slice(0, MAX_POST_PHOTOS()) : S.compose.photo ? [S.compose.photo.type === 'video' ? { type: 'upload', src: S.compose.photo.src, alt: 'Clip poster' } : S.compose.photo] : [], video: S.compose.photo?.type === 'video' ? S.compose.photo.clip : null, crewId: fd.get('crewId') || null};
+    const d = { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: (S.compose.photo?.type === 'upload' && (S.compose.photos || []).length > 1) ? S.compose.photos.slice(0, MAX_POST_PHOTOS()) : S.compose.photo ? [S.compose.photo.type === 'video' ? { type: 'upload', src: S.compose.photo.src, alt: 'Clip poster' } : S.compose.photo] : [], video: S.compose.photo?.type === 'video' ? S.compose.photo.clip : null, crewId: fd.get('crewId') || null, companyId: String(fd.get('companyId') || '') || null };
     const toPP = !isEmployer() && fd.get('addToPassport') === 'on' && d.photos.length > 0 && !crewById(d.crewId)?.crew_only;
     let p;
     if (toPP) {   // one upload: work entry + linked Vibe post (keeps the chosen category and the full caption)
       const me = S.me || {};
-      p = await run(() => KallusAPI.addWorkEntry(meId(), { description: String(fd.get('ppDesc') || '').trim().slice(0, 280) || d.body.slice(0, 280) || CATEGORIES[d.category] || 'Finished work', trade: me.trade || (tradeLabel(fd.get('ppTrade')) ? fd.get('ppTrade') : null), town: me.city, region: me.region, tags: d.tags.join(','), crewId: d.crewId || null, photos: d.photos, video: d.video, alsoPost: true, postCategory: d.category, postBody: d.body }),
+      p = await run(() => KallusAPI.addWorkEntry(meId(), { description: String(fd.get('ppDesc') || '').trim().slice(0, 280) || d.body.slice(0, 280) || CATEGORIES[d.category] || 'Finished work', trade: me.trade || (tradeLabel(fd.get('ppTrade')) ? fd.get('ppTrade') : null), town: me.city, region: me.region, tags: d.tags.join(','), crewId: d.crewId || null, companyId: d.companyId || null, photos: d.photos, video: d.video, alsoPost: true, postCategory: d.category, postBody: d.body }),
         (x) => (x.postFailed ? 'Added to your Passport. The Proof post didn’t go through.' : 'Posted to Proof and added to your Passport'));
       if (p) S.pp = null;
     } else p = await run(() => KallusAPI.createPost(meId(), d), crewById(d.crewId)?.crew_only ? 'Shared with ' + crewById(d.crewId).name + ' only. Only crew members can see it.' : 'Posted to Proof');
@@ -4785,7 +4803,11 @@ async function loadAdmin() {
   if (error) { S.adm = { error: error.message || 'Could not load stats' }; return; }
   S.adm = data; S.admAt = Date.now();
   S.admFb = await KallusAPI.adminFeedback(50).catch(() => S.admFb || null);
-  S.admAi = await KallusAPI.adapter.sb.rpc('admin_ai_quality').then(({ data: q, error: qe }) => (qe ? null : q)).catch(() => null);
+  [S.admAi, S.admCos, S.admDisp] = await Promise.all([
+    KallusAPI.adapter.sb.rpc('admin_ai_quality').then(({ data: q, error: qe }) => (qe ? null : q)).catch(() => null),
+    KallusAPI.adapter.sb.rpc('admin_companies', { p_limit: 100 }).then(({ data: c, error: ce }) => (ce ? null : c)).catch(() => S.admCos || null),
+    KallusAPI.adapter.sb.rpc('admin_dispatch_posts', { p_limit: 100 }).then(({ data: d, error: de }) => (de ? null : d)).catch(() => S.admDisp || null),
+  ]);
 }
 const admN = (n) => { n = Number(n || 0); return n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}k` : String(n); };
 function admDelta(d7, p7) {
@@ -4863,6 +4885,9 @@ function viewAdmin() {
   const pct = (n) => (u.total ? `${Math.round((n / u.total) * 100)}%` : '–');
   const rl = range === 'all' ? 'all time' : `last ${range === '7d' ? '7' : '30'} days`;
   const sumS = (k) => ser.reduce((s, x) => s + Number(x[k] || 0), 0);
+  const admCos = S.admCos, admDisp = S.admDisp;
+  const admCoSec = admCos ? `<section class="card adm-card" id="adm-companies"><div class="adm-ch"><h3>Companies</h3><span class="xs muted">${admN(admCos.total)} total · ${admN(admCos.verified)} verified</span></div>${(admCos.rows || []).length ? `<div class="adm-mg-list">${admCos.rows.map((c) => `<div class="adm-mg-row"><div class="grow" style="min-width:0"><div class="sm" style="font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><a href="#/company/${encodeURIComponent(c.slug)}" style="color:inherit">${esc(c.name)}</a>${c.verified ? '<span class="duo-pill sm">VERIFIED</span>' : ''}</div><div class="xs muted">${esc([tradeLabel(c.trade), c.city, c.owner_name ? 'Owner: ' + c.owner_name : ''].filter(Boolean).join(' · '))} · ${c.member_count || 0} team · ${c.photo_count || 0} photos · ${c.open_dispatch_count || 0} open</div></div><div class="row wrap" style="gap:6px"><a class="btn small ghost" href="#/company/${encodeURIComponent(c.slug)}">Open</a><button class="btn small${c.verified ? ' ghost' : ' gold'}" type="button" data-action="adm-co-verify" data-id="${esc(c.id)}" data-v="${c.verified ? '0' : '1'}">${c.verified ? 'Unverify' : 'Verify'}</button><button class="btn small ghost bad" type="button" data-action="adm-co-del" data-id="${esc(c.id)}" data-name="${esc(c.name)}">Delete</button></div></div>`).join('')}</div>` : '<p class="xs muted" style="margin:6px 0 0">No companies created yet.</p>'}</section>` : '';
+  const admDpSec = admDisp ? `<section class="card adm-card" id="adm-dispatch"><div class="adm-ch"><h3>Project Dispatch</h3><span class="xs muted">${admN(admDisp.open)} open · ${admN(admDisp.filled)} filled · ${admN(admDisp.closed)} closed</span></div>${(admDisp.rows || []).length ? `<div class="adm-mg-list">${admDisp.rows.map((d) => `<div class="adm-mg-row"><div class="grow" style="min-width:0"><div class="sm" style="font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="pill ${d.kind === 'need_trade' ? 'co-k-need' : 'co-k-open'}" style="font-size:10px">${d.kind === 'need_trade' ? 'Need a trade' : 'Open for work'}</span><span class="pill" style="font-size:10px">${esc(d.status)}</span><span>${esc(d.title)}</span></div><div class="xs muted">${d.company_slug ? `<a href="#/company/${encodeURIComponent(d.company_slug)}">${esc(d.company_name || 'Company')}</a>` : esc(d.company_name || 'Company')} · ${esc([tradeLabel(d.trade), d.city, d.pay_rate].filter(Boolean).join(' · '))}</div></div><div class="row wrap" style="gap:6px">${d.status === 'open' ? `<button class="btn small" type="button" data-action="adm-dp-status" data-id="${esc(d.id)}" data-status="filled">Mark filled</button>` : `<button class="btn small" type="button" data-action="adm-dp-status" data-id="${esc(d.id)}" data-status="open">Reopen</button>`}${d.status !== 'closed' ? `<button class="btn small ghost" type="button" data-action="adm-dp-status" data-id="${esc(d.id)}" data-status="closed">Close</button>` : ''}<button class="btn small ghost bad" type="button" data-action="adm-dp-del" data-id="${esc(d.id)}">Delete</button></div></div>`).join('')}</div>` : '<p class="xs muted" style="margin:6px 0 0">No project dispatch listings yet.</p>'}</section>` : '';
   return `<div class="adm${S.admBusy ? ' busy' : ''}">${head}
   <div class="adm-grid hero">
     ${admTile('Members', admN(u.total), admDelta(T('users').d7, T('users').p7), 'big')}
@@ -4883,6 +4908,8 @@ function viewAdmin() {
     ${admTile('Likes', admN(T('likes').total), admDelta(T('likes').d7, T('likes').p7))}
     ${admTile('Comments', admN(T('comments').total), admDelta(T('comments').d7, T('comments').p7))}
     ${admTile('Connections', admN(T('connections').total), `${admDelta(T('connections').d7, T('connections').p7)}${u.pending_connections ? `<span class="adm-d flat"> · ${u.pending_connections} pending</span>` : ''}`)}
+    ${admTile('Companies', admN((S.admCos || {}).total), `<span class="adm-d flat">${admN((S.admCos || {}).verified)} verified</span>`)}
+    ${admTile('Project dispatch', admN((S.admDisp || {}).total), `<span class="adm-d flat">${admN((S.admDisp || {}).open)} open · ${admN((S.admDisp || {}).filled)} filled</span>`)}
     ${admTile('Crews made', admN(T('crews').total), `<span class="adm-d flat">${admN(u.crews_all)} crews in all</span>`)}
     ${admTile('Crew joins', admN(T('crew_members').total), admDelta(T('crew_members').d7, T('crew_members').p7))}
     ${admTile('Direct messages', admN(T('dms').total), admDelta(T('dms').d7, T('dms').p7))}
@@ -4937,7 +4964,7 @@ function welcomeCard() {
     const u = x.user, st = connState(u.id), place = nmPlace(u), bits = [tradeLabel(u.trade) || u.title, place].filter(Boolean).map(esc).join(' · ');
     return `<div class="wc-t"><button class="pcard-x" type="button" data-action="pymk-hide" data-id="${esc(u.id)}" aria-label="Hide ${esc(u.displayName)}">${icon('i-x')}</button>
       <a href="#/u/${esc(u.id)}" class="wc-l">${avBox(u.displayName, u.color, u.avatarUrl, 'lg')}<div class="sm name wc-n">${esc(u.displayName)}</div><div class="xs muted wc-b">${bits || 'New member'}</div><div class="xs wc-w">${nmWhen(x.joinedAt)}</div></a>
-      <div class="wc-a">${st === 'outgoing' ? `<button class="follow" type="button" data-action="conn-cancel" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}" aria-pressed="true">Pending</button>` : st === 'incoming' ? `<button class="follow gold" type="button" data-action="conn-accept" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Accept</button>` : `<button class="follow gold" type="button" data-action="conn-add" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Connect</button>`}${canMessage(u) ? `<button class="follow" type="button" data-action="say-hi" data-id="${esc(u.id)}">Say hi</button>` : ''}</div></div>`;
+      <div class="wc-a">${st === 'outgoing' ? `<button class="follow" type="button" data-action="conn-cancel" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}" aria-pressed="true">Pending</button>` : st === 'incoming' ? `<button class="follow gold" type="button" data-action="conn-accept" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Accept</button>` : `<button class="follow gold" type="button" data-action="conn-add" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Connect</button>`}${canMessage(u) ? `<button class="follow" type="button" data-action="say-hi" data-id="${esc(u.id)}">Say hi</button>` : ''}</div>${admCoSec}${admDpSec}</div>`;
   }).join('')}</div></section>`;
 }
 async function loadNmPref() {
@@ -5243,6 +5270,10 @@ Object.assign(ACTIONS, {
   'adm-post-remove': (d) => { if (!confirm('Remove this post for everyone? This can’t be undone.')) return; return admDo(() => accountFn({ action: 'admin_remove_post', post_id: d.target }), 'Post removed'); },
   'adm-comment-remove': (d) => { if (!confirm('Remove this comment for everyone?')) return; return admDo(async () => { await sbCall((sb) => sb.rpc('admin_remove_comment', { p_comment: d.target })); }, 'Comment removed'); },
   'adm-crew-remove': (d) => { if (!confirm('Remove this crew for everyone?')) return; return admDo(async () => { await sbCall((sb) => sb.rpc('admin_remove_crew', { p_crew: d.target })); }, 'Crew removed'); },
+  'adm-co-verify': (d) => admDo(async () => { await sbCall((sb) => sb.rpc('admin_set_company_verified', { p_company_id: d.id, p_verified: d.v === '1' })); await loadAdmin(); }, d.v === '1' ? 'Company verified' : 'Verification removed'),
+  'adm-co-del': (d) => { if (!confirm('Delete company "' + (d.name || 'this company') + '" and its dispatch listings? This cannot be undone.')) return; return admDo(async () => { await sbCall((sb) => sb.rpc('admin_delete_company', { p_company_id: d.id })); await loadAdmin(); }, 'Company deleted'); },
+  'adm-dp-status': (d) => admDo(async () => { await sbCall((sb) => sb.rpc('admin_set_dispatch_status', { p_dispatch_id: d.id, p_status: d.status })); await loadAdmin(); }, 'Listing marked ' + d.status),
+  'adm-dp-del': (d) => { if (!confirm('Delete this project dispatch listing? This cannot be undone.')) return; return admDo(async () => { await sbCall((sb) => sb.rpc('admin_delete_dispatch', { p_dispatch_id: d.id })); await loadAdmin(); }, 'Listing deleted'); },
   'adm-suspend': (d) => { const on = d.on === '1'; if (on && !confirm('Suspend ' + (d.name || 'this member') + '? They won’t be able to post, comment or message until you unsuspend them.')) return; return admDo(async () => { await sbCall((sb) => sb.rpc('admin_set_suspended', { p_user: d.user, p_on: on, p_reason: null })); }, on ? 'Suspended' : 'Unsuspended'); },
 });
 
@@ -7106,7 +7137,8 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       + '</header>';
     const admin = [
       ['Shareable, employer-ready class rosters.', ' Tap <b>Copy employer link</b> and send visiting contractors your live cohort roster.'],
-      ['Verifiable graduate portfolios.', ' Real build photos, tools, certs and instructor endorsements on every student’s Passport.'],
+      ['Verifiable graduate portfolios &amp; Duo Proof.', ' Real build photos, tools, certs, instructor endorsements, and Company + Worker Duo Proof on every graduate’s Passport.'],
+      ['Direct path to Company Pages &amp; Project Dispatch.', ' Visiting contractors find cohorts, browse student Passports, and post Need a trade openings directly on Kallus.'],
       ['Verified School badge', ' on your cohort, shown on the crew page, the Crews directory and the roster.'],
       ['Zero IT setup or LMS integration.', ' Available on the Apple App Store, and runs in any phone browser on Android. Nothing to install on school systems.'],
       ['Free pilot', ' for trade schools.'],
@@ -7528,7 +7560,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       + '<div class="lx-eco-grid">'
       +   '<div class="lx-eco-c"><p class="lx-eco-k">01 · Tradespeople</p><h3>Own the proof of what you’ve built.</h3><p>Post real jobs, keep your Passport, and let crew leads vouch for the work.</p><a class="lx-demo" href="#/auth" data-action="lp-join">Create your Passport <span aria-hidden="true">→</span></a></div>'
       +   '<div class="lx-eco-c"><p class="lx-eco-k">02 · Trade Schools</p><h3>Send graduates out with their work on record.</h3><p>Verified School Cohorts and instructor endorsements, from shop to graduation.</p><div class="lx-eco-l"><a class="lx-demo" href="/#/schools">For trade schools <span aria-hidden="true">→</span></a><a class="lx-demo lx-demo-2" href="/kallus-trade-school-handout.pdf" target="_blank" rel="noopener">Open handout (PDF)</a></div></div>'
-      +   '<div class="lx-eco-c"><p class="lx-eco-k">03 · Employers</p><h3>See the work before the interview.</h3><p>Photos of real jobs and endorsements from people who saw them, instead of a resume.</p><a class="lx-demo" href="#/auth" data-action="lp-signin">Sign in <span aria-hidden="true">→</span></a></div>'
+      +   '<div class="lx-eco-c"><p class="lx-eco-k">03 · Companies &amp; Employers</p><h3>Run your Company Page and Two-Way Project Dispatch.</h3><p>Showcase jobsite photos with Duo Proof, keep a worker-owned team roster, and post Open for work or Need a trade listings.</p><a class="lx-demo" href="#/auth" data-action="lp-signin">Sign in <span aria-hidden="true">→</span></a></div>'
       + '</div></div></section>';
 
     const close = '<section class="lx-close">' + img('crane-truss.webp', '', 1152, 864, 'lx-close-bg') + '<div class="lx-close-scrim" aria-hidden="true"></div>'
@@ -7543,7 +7575,16 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       + '<p class="lp-foot-c">Kallus · The Work Passport for the trades</p>'
       + '</div></footer>';
 
-    return '<div class="lp lx">' + nav + '<main class="lp-main">' + hero + showcase + pass + eco + close + '</main>' + foot + '</div>';
+    const platform = '<section class="lx-plat" id="platform"><div class="lx-wrap">'
+      + '<div class="lx-head"><p class="lx-kicker lx-kicker-c">Built for the whole jobsite</p><h2 class="lx-h2">One record for workers, <em>crews, and companies.</em></h2>'
+      + '<p class="lx-head-s">Everything you need to prove the work, assemble the crew, and keep projects moving—without resumes or middlemen.</p></div>'
+      + '<div class="lx-plat-grid">'
+      +   '<article class="lx-plat-c"><p class="lx-eco-k">01 · Company Pages</p><h3>Your shop’s live work portfolio.</h3><p>Shareable company pages with jobsite photo galleries, worker-owned team rosters, and auto-updating share cards.</p></article>'
+      +   '<article class="lx-plat-c"><p class="lx-eco-k">02 · Duo Proof</p><h3>Company + Worker verified together.</h3><p>One work post attributes both the builder and the company across the Proof feed, the Company Page, and the worker’s Passport.</p></article>'
+      +   '<article class="lx-plat-c"><p class="lx-eco-k">03 · Two-Way Project Dispatch</p><h3>Open for work. Need a trade.</h3><p>Post crew availability or project openings by trade, city, and dates—then connect directly with a Kallus Passport.</p></article>'
+      +   '<article class="lx-plat-c"><p class="lx-eco-k">04 · Multi-Leader Crews &amp; Custom Trades</p><h3>Built for real field teams.</h3><p>Share crew leadership across foremen, run verified school cohorts, and list any custom trade alongside core trades.</p></article>'
+      + '</div></div></section>';
+    return '<div class="lp lx">' + nav + '<main class="lp-main">' + hero + showcase + pass + platform + eco + close + '</main>' + foot + '</div>';
   }
 
   VIEWS.landing = viewLanding;
@@ -8337,7 +8378,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   const CO_DEMO_KEY = 'kallus.v105.demo2';
   const CO_PATH = /^[0-9a-f-]{36}\/company\/[0-9a-f-]{36}\.jpg$/;
   const CO_CARD_PATH = /^[0-9a-f-]{36}\/company\/[0-9a-f-]{36}-card\.jpg$/;
-  const CO_COLS = 'id, owner_id, name, slug, trade, city, service_area, bio, logo_url, website, phone, card_url, created_at, updated_at';
+  const CO_COLS = 'id, owner_id, name, slug, trade, city, service_area, bio, logo_url, website, phone, card_url, verified, created_at, updated_at';
   const coSlug = (name) => String(name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/g, '') || 'company';
   const coHref = (c) => '#/company/' + encodeURIComponent(c?.slug || c?.id || '');
   const coLink = (c) => 'https://kallus.app/company/' + encodeURIComponent(c?.slug || c?.id || '');
@@ -8363,8 +8404,8 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   function coDemoSeed() {
     const now = Date.now(), ago = (h) => new Date(now - h * 36e5).toISOString();
     const companies = [
-      { id: 'co_jj', owner_id: 'u_jess', name: 'Jones Framing Co.', slug: 'jones-framing-co', trade: 'carpentry', city: 'Bozeman', service_area: 'Gallatin Valley · Bozeman to Big Sky', bio: 'Custom home framing crew. Walls, floors, roofs and timber accents. Clean sites, on schedule, photos of every stage.', logo_url: null, website: '', phone: '', card_url: null, created_at: ago(200), updated_at: ago(20) },
-      { id: 'co_gt', owner_id: 'u_marcus', name: 'Geo Tech Mechanical', slug: 'geo-tech-mechanical', trade: 'hvac', city: 'Billings', service_area: 'Billings · Yellowstone County', bio: 'Heating, cooling and mechanical service for homes and commercial buildings in Billings. Furnaces, heat pumps, rooftop units and new-construction installs.', logo_url: null, website: '', phone: '', card_url: null, created_at: ago(180), updated_at: ago(30) },
+      { id: 'co_jj', owner_id: 'u_jess', name: 'Jones Framing Co.', slug: 'jones-framing-co', trade: 'carpentry', city: 'Bozeman', service_area: 'Gallatin Valley · Bozeman to Big Sky', bio: 'Custom home framing crew. Walls, floors, roofs and timber accents. Clean sites, on schedule, photos of every stage.', logo_url: null, website: '', phone: '', card_url: null, verified: true, created_at: ago(200), updated_at: ago(20) },
+      { id: 'co_gt', owner_id: 'u_marcus', name: 'Geo Tech Mechanical', slug: 'geo-tech-mechanical', trade: 'hvac', city: 'Billings', service_area: 'Billings · Yellowstone County', bio: 'Heating, cooling and mechanical service for homes and commercial buildings in Billings. Furnaces, heat pumps, rooftop units and new-construction installs.', logo_url: null, website: '', phone: '', card_url: null, verified: true, created_at: ago(180), updated_at: ago(30) },
       { id: 'co_bb', owner_id: 'u_tess', name: 'Bridger Builders', slug: 'bridger-builders', trade: 'carpentry', city: 'Bozeman', service_area: 'Gallatin Valley', bio: 'Custom homes in the Gallatin Valley since 2004.', logo_url: null, website: '', phone: '', card_url: null, created_at: ago(150), updated_at: ago(40) },
       { id: 'co_hc', owner_id: 'u_hannah', name: 'Gallatin Plumbing Co.', slug: 'gallatin-plumbing-co', trade: 'plumbing', city: 'Bozeman', service_area: 'Bozeman · Belgrade · Four Corners', bio: 'Service, remodel and new-construction plumbing.', logo_url: null, website: '', phone: '', card_url: null, created_at: ago(90), updated_at: ago(50) },
     ];
@@ -8375,13 +8416,13 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       { company_id: 'co_hc', user_id: 'u_hannah', role: 'owner' }, { company_id: 'co_hc', user_id: 'u_ben', role: 'member' },
     ];
     const photos = [
-      { id: 'cp_1', company_id: 'co_jj', photo_path: '/demo/showcase/crew-framing.webp', caption: 'Crew framing a custom home, second-story walls going up', trade: 'carpentry', city: 'Bozeman', created_at: ago(30) },
-      { id: 'cp_2', company_id: 'co_jj', photo_path: '/demo/showcase/crane-truss.webp', caption: 'Crane setting roof trusses on a Bridger Canyon build', trade: 'carpentry', city: 'Bozeman', created_at: ago(60) },
-      { id: 'cp_3', company_id: 'co_jj', photo_path: '/demo/showcase/crew-shop.webp', caption: 'Prefabricated wall panels built in the shop', trade: 'carpentry', city: 'Belgrade', created_at: ago(90) },
-      { id: 'cp_4', company_id: 'co_gt', photo_path: '/demo/showcase/copper-mechanical-art.webp', caption: 'Copper mechanical room piping, commercial retrofit', trade: 'hvac', city: 'Billings', created_at: ago(40) },
-      { id: 'cp_5', company_id: 'co_gt', photo_path: '/demo/work/panel.webp', caption: 'Mechanical room controls and disconnects', trade: 'hvac', city: 'Billings', created_at: ago(70) },
-      { id: 'cp_6', company_id: 'co_bb', photo_path: '/demo/showcase/crew-framing.webp', caption: 'Custom home framing in the Gallatin Valley', trade: 'carpentry', city: 'Bozeman', created_at: ago(50) },
-      { id: 'cp_7', company_id: 'co_hc', photo_path: '/demo/work/conduit.webp', caption: 'Rough-in for a new shop', trade: 'plumbing', city: 'Belgrade', created_at: ago(20) },
+      { id: 'cp_1', company_id: 'co_jj', uploaded_by: 'u_jess', post_id: 'p2', photo_path: '/demo/showcase/crew-framing.webp', caption: 'Crew framing a custom home, second-story walls going up', trade: 'carpentry', city: 'Bozeman', created_at: ago(30) },
+      { id: 'cp_2', company_id: 'co_jj', uploaded_by: 'u_jess', photo_path: '/demo/showcase/crane-truss.webp', caption: 'Crane setting roof trusses on a Bridger Canyon build', trade: 'carpentry', city: 'Bozeman', created_at: ago(60) },
+      { id: 'cp_3', company_id: 'co_jj', uploaded_by: 'u_jess', photo_path: '/demo/showcase/crew-shop.webp', caption: 'Prefabricated wall panels built in the shop', trade: 'carpentry', city: 'Belgrade', created_at: ago(90) },
+      { id: 'cp_4', company_id: 'co_gt', uploaded_by: 'u_marcus', post_id: 'p_duo_gt', photo_path: '/demo/showcase/copper-mechanical-art.webp', caption: 'Copper mechanical room piping, commercial retrofit', trade: 'hvac', city: 'Billings', created_at: ago(40) },
+      { id: 'cp_5', company_id: 'co_gt', uploaded_by: 'u_marcus', photo_path: '/demo/work/panel.webp', caption: 'Mechanical room controls and disconnects', trade: 'hvac', city: 'Billings', created_at: ago(70) },
+      { id: 'cp_6', company_id: 'co_bb', uploaded_by: 'u_tess', photo_path: '/demo/showcase/crew-framing.webp', caption: 'Custom home framing in the Gallatin Valley', trade: 'carpentry', city: 'Bozeman', created_at: ago(50) },
+      { id: 'cp_7', company_id: 'co_hc', uploaded_by: 'u_hannah', photo_path: '/demo/work/conduit.webp', caption: 'Rough-in for a new shop', trade: 'plumbing', city: 'Belgrade', created_at: ago(20) },
     ];
     const dispatch = [
       { id: 'dp_1', company_id: 'co_jj', posted_by: 'u_jess', kind: 'open_for_work', title: 'Open for framing · Jun 10 – Jun 28 · Bozeman', trade: 'carpentry', city: 'Bozeman', start_date: '2027-06-10', end_date: '2027-06-28', crew_size: 4, pay_rate: null, details: '4-person framing crew available for custom homes, additions and garages. Walls, floors, roof framing. Photos of our work are on our company page.', status: 'open', created_at: ago(5), updated_at: ago(5) },
@@ -8390,14 +8431,24 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       { id: 'dp_4', company_id: 'co_hc', posted_by: 'u_hannah', kind: 'open_for_work', title: 'Open for plumbing rough-in · Feb 1 – Feb 19 · Bozeman', trade: 'plumbing', city: 'Bozeman', start_date: '2027-02-01', end_date: '2027-02-19', crew_size: 2, pay_rate: null, details: 'Two-person crew open for residential rough-in and top-out.', status: 'open', created_at: ago(26), updated_at: ago(26) },
       { id: 'dp_5', company_id: 'co_gt', posted_by: 'u_marcus', kind: 'need_trade', title: 'Need sheet metal fabricator · Billings', trade: 'hvac', city: 'Billings', start_date: '2026-12-01', end_date: '2026-12-12', crew_size: 1, pay_rate: '$36/hr', details: 'Duct fabrication for a restaurant build-out.', status: 'filled', created_at: ago(300), updated_at: ago(280) },
     ];
-    return { v: 1, companies, members, photos, dispatch };
+    return { v: 2, companies, members, photos, dispatch };
   }
   function coDemoDb() {
     let db = null; try { db = JSON.parse(localStorage.getItem(CO_DEMO_KEY) || 'null'); } catch {}
-    if (!db || db.v !== 1) { db = coDemoSeed(); coDemoSave(db); }
+    if (!db || db.v !== 2) { db = coDemoSeed(); coDemoSave(db); }
     return db;
   }
   function coDemoSave(db) { try { localStorage.setItem(CO_DEMO_KEY, JSON.stringify(db)); } catch {} }
+  window.__coDemoFind = (id) => { try { return coDemoDb().companies.find((c) => c.id === id) || null; } catch { return null; } };
+  window.__coDemoAddPhotoFromPost = (companyId, userId, photo, caption, postId) => {
+    try {
+      const db = coDemoDb();
+      const src = photo?.src || '';
+      if (!src) return;
+      db.photos.unshift({ id: uid('cp'), company_id: companyId, uploaded_by: userId, post_id: postId || null, photo_path: src, caption: String(caption || '').slice(0, 140) || null, trade: null, city: null, created_at: new Date().toISOString() });
+      coDemoSave(db);
+    } catch {}
+  };
   const coDemoProfile = (adapter, id) => { try { const p = adapter._lite(id); return p ? { id: p.id, display_name: p.displayName, handle: p.handle, trade: p.trade, title: p.title, city: p.city, region: p.region, color: p.color, avatar_url: p.avatarUrl || null, kind: p.kind } : null; } catch { return null; } };
 
   const M = MockAdapter.prototype;
@@ -8417,7 +8468,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     const order = { owner: 0, manager: 1, member: 2 };
     return { company: { ...c }, isManager: mgr, isOwner: !!me && c.owner_id === me, myRole: mine?.role || null,
       members: db.members.filter((m) => m.company_id === c.id).sort((a, b) => order[a.role] - order[b.role]).map((m) => ({ ...m, profile: coDemoProfile(this, m.user_id) })).filter((m) => m.profile),
-      photos: db.photos.filter((p) => p.company_id === c.id).sort((a, b) => b.created_at.localeCompare(a.created_at)),
+      photos: db.photos.filter((p) => p.company_id === c.id).sort((a, b) => b.created_at.localeCompare(a.created_at)).map((p) => ({ ...p, uploader: p.uploaded_by ? coDemoProfile(this, p.uploaded_by) : (c.owner_id ? coDemoProfile(this, c.owner_id) : null) })),
       dispatch: db.dispatch.filter((d) => d.company_id === c.id && (d.status !== 'closed' || mgr)).sort((a, b) => (b.status === 'open') - (a.status === 'open') || b.created_at.localeCompare(a.created_at)) };
   }); };
   M.coCreate = function (me, f) { return this._io(() => {
@@ -8431,7 +8482,17 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   M.coUpdate = function (id, me, f) { return this._io(() => { const db = coDemoDb(); const c = coDemoMgr(db, id, me); Object.assign(c, f, { updated_at: new Date().toISOString() }); coDemoSave(db); return { ...c }; }); };
   M.coDelete = function (id, me) { return this._io(() => { const db = coDemoDb(); const c = db.companies.find((x) => x.id === id); if (!c || c.owner_id !== me) throw new Error('Only the company owner can delete this page'); db.companies = db.companies.filter((x) => x.id !== id); db.members = db.members.filter((x) => x.company_id !== id); db.photos = db.photos.filter((x) => x.company_id !== id); db.dispatch = db.dispatch.filter((x) => x.company_id !== id); coDemoSave(db); return true; }); };
   M.coSetCard = function (id, me, src) { return this._io(() => { const db = coDemoDb(); const c = db.companies.find((x) => x.id === id); if (!c) throw new Error('Company not found'); c.card_url = src || null; coDemoSave(db); return { id, card_url: c.card_url }; }); };
-  M.coAddPhoto = function (id, me, p) { return this._io(() => { const db = coDemoDb(); coDemoMgr(db, id, me); const row = { id: uid('cp'), company_id: id, uploaded_by: me, photo_path: p.src, caption: p.caption || null, trade: p.trade || null, city: p.city || null, created_at: new Date().toISOString() }; db.photos.unshift(row); coDemoSave(db); return row; }); };
+  M.coAddPhoto = function (id, me, p) { return this._io(() => {
+    const db = coDemoDb(); coDemoMgr(db, id, me);
+    let postId = null;
+    if (p.duoProof !== false) {
+      const a = this._p(me);
+      postId = uid('p');
+      this.db.posts.push({ id: postId, authorId: me, category: 'build', tags: [], body: (p.caption || '').trim() || ('Work photo with ' + (p.companyName || 'our team')), photos: [{ type: 'upload', src: p.src, alt: p.caption || 'Work photo' }], trade: p.trade || a?.trade || null, city: p.city || a?.city || null, region: a?.region || null, lat: a?.lat || null, lng: a?.lng || null, crewId: null, hourEntryId: null, companyId: id, createdAt: new Date().toISOString(), hidden: false, video: null });
+    }
+    const row = { id: uid('cp'), company_id: id, uploaded_by: me, post_id: postId, photo_path: p.src, caption: p.caption || null, trade: p.trade || null, city: p.city || null, created_at: new Date().toISOString() };
+    db.photos.unshift(row); coDemoSave(db); return row;
+  }); };
   M.coDeletePhoto = function (pid, me) { return this._io(() => { const db = coDemoDb(); const p = db.photos.find((x) => x.id === pid); if (!p) return true; coDemoMgr(db, p.company_id, me); db.photos = db.photos.filter((x) => x.id !== pid); coDemoSave(db); return true; }); };
   M.coJoin = function (id, me) { return this._io(() => { const db = coDemoDb(); if (!db.members.some((m) => m.company_id === id && m.user_id === me)) db.members.push({ company_id: id, user_id: me, role: 'member' }); coDemoSave(db); return true; }); };
   M.coLeave = function (id, me) { return this._io(() => { const db = coDemoDb(); const c = db.companies.find((x) => x.id === id); if (c?.owner_id === me) throw new Error('The owner can’t leave their own company page'); db.members = db.members.filter((m) => !(m.company_id === id && m.user_id === me)); coDemoSave(db); return true; }); };
@@ -8508,8 +8569,20 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   };
   SB_.coAddPhoto = async function (id, me, p) {
     const path = await this.coUpload(p.src);
-    try { return await this._q(this.sb.from('company_photos').insert({ company_id: id, photo_path: path, caption: p.caption || null, trade: p.trade || null, city: p.city || null }).select('*').single()); }
-    catch (e) { await this.sb.storage.from('post-photos').remove([path]).catch(() => {}); throw e; }
+    let postId = null;
+    try {
+      if (p.duoProof !== false) {
+        const bodyText = (p.caption || '').trim() || ('Work photo with ' + (p.companyName || 'our team'));
+        const pr = await this.sb.from('posts').insert({ author_id: me, category: 'build', body: bodyText, tags: [], photo_paths: [path], company_id: id }).select('id').single();
+        if (!pr.error && pr.data?.id) postId = pr.data.id;
+      }
+      return await this._q(this.sb.from('company_photos').insert({ company_id: id, photo_path: path, caption: p.caption || null, trade: p.trade || null, city: p.city || null, post_id: postId }).select('*').single());
+    }
+    catch (e) {
+      if (postId) await this.sb.from('posts').delete().eq('id', postId).catch(() => {});
+      await this.sb.storage.from('post-photos').remove([path]).catch(() => {});
+      throw e;
+    }
   };
   SB_.coDeletePhoto = async function (pid) {
     const rows = await this._q(this.sb.from('company_photos').delete().eq('id', pid).select('photo_path'));
@@ -8639,26 +8712,46 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     return '<div class="empty">' + what + ' <div class="row wrap" style="justify-content:center;gap:8px;margin-top:10px"><a class="btn gold small" href="#/auth" data-action="auth-next">Sign in</a><button class="btn small" type="button" data-action="try-demo">Try the demo</button></div></div>';
   }
 
-  // Search integration: wrap viewSearch.
-  const SEARCH_TABS_105 = [['all', 'All'], ['people', 'People'], ['places', 'Places'], ['projects', 'Projects'], ['crews', 'Crews'], ['companies', 'Companies'], ['dispatch', 'Dispatch']];
+  // Search integration (v106): clean top chrome — Search bar + Filters button + 1 crisp tab strip; active filter chips only when set.
+  const SEARCH_TABS_105 = [['all', 'All'], ['people', 'People'], ['companies', 'Companies'], ['dispatch', 'Dispatch'], ['crews', 'Crews'], ['projects', 'Projects'], ['places', 'Places']];
   const baseViewSearch = VIEWS.search;
+  const FILTER_SVG = '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/></svg>';
+  function srchActiveCount(s) { return (s.trade ? 1 : 0) + (s.town ? 1 : 0) + (s.status ? 1 : 0); }
+  function srchActiveChips(s) {
+    const items = [];
+    if (s.trade) items.push('<button class="srch-achip" type="button" data-action="search-trade" data-v=""><span>' + esc(tradeLabel(s.trade)) + '</span><span aria-hidden="true">×</span></button>');
+    if (s.town) items.push('<button class="srch-achip" type="button" data-action="search-town" data-v=""><span>' + esc(s.town) + '</span><span aria-hidden="true">×</span></button>');
+    if (s.status) { const lbl = (SEARCH_STATUS.find(([k]) => k === s.status) || [, s.status])[1]; items.push('<button class="srch-achip" type="button" data-action="search-status" data-v=""><span>' + esc(lbl) + '</span><span aria-hidden="true">×</span></button>'); }
+    if (!items.length) return '';
+    return '<div class="srch-active" role="region" aria-label="Active filters">' + items.join('') + '<button class="clink xs srch-aclear" type="button" data-action="search-filters-clear">Clear</button></div>';
+  }
+  function srchHeaderHtml(s, tab, placeholder) {
+    const n = srchActiveCount(s);
+    const q = s.q || '';
+    return '<div class="srch-row">'
+      + '<form data-form="search" class="sbar" role="search"><span class="sbar-ic">' + icon('i-search') + '</span><label for="sq" class="sr-only">Search Kallus</label><input id="sq" name="q" type="search" class="input" value="' + esc(q) + '" placeholder="' + esc(placeholder) + '" autocomplete="off" maxlength="60" enterkeyhint="search">' + (q ? '<button class="clink sbar-x" type="button" data-action="search-clear" aria-label="Clear search">' + icon('i-x') + '</button>' : '') + '</form>'
+      + '<button class="btn srch-fbtn' + (n ? ' on' : '') + '" type="button" data-action="search-filters-open" aria-label="Filters' + (n ? ', ' + n + ' active' : '') + '">' + FILTER_SVG + '<span>Filters</span>' + (n ? '<span class="srch-fbadge">' + n + '</span>' : '') + '</button>'
+      + '</div>'
+      + coTabsHtml(tab)
+      + srchActiveChips(s);
+  }
   VIEWS.search = function viewSearch105() {
     const s = S.search; const tab = s.tab;
+    const placeholders = { all: 'People, companies, dispatch, crews', people: 'Name, trade, town or crew', companies: 'Company name, trade or city', dispatch: 'Framing, HVAC, Bozeman, welder…', crews: 'Crew name or trade', projects: 'Panel upgrade, timber frame, Big Sky…', places: 'Town or state' };
+    const head = srchHeaderHtml(s, tab, placeholders[tab] || placeholders.all);
     if (tab !== 'companies' && tab !== 'dispatch') {
       let h = baseViewSearch();
-      h = h.replace(/<div class="seg stabs" role="group" aria-label="Search in">[\s\S]*?<\/div>/, coTabsHtml(tab));
+      const idx = h.indexOf('<div class="stack"');
+      let rest = idx >= 0 ? h.slice(idx) : h;
       if (tab === 'all' && S.coAll) {
         const cs = S.coAll.companies || [], ds = S.coAll.dispatch || [];
         const extra = (cs.length ? '<section class="ssec"><div class="sec-h"><h3>Companies</h3>' + (cs.length > 3 ? '<button class="clink xs" type="button" data-action="search-tab" data-tab="companies">See all</button>' : '') + '</div><div class="card slist">' + cs.slice(0, 3).map(coCompanyRow).join('') + '</div></section>' : '')
           + (ds.length ? '<section class="ssec"><div class="sec-h"><h3>Project dispatch</h3>' + (ds.length > 3 ? '<button class="clink xs" type="button" data-action="search-tab" data-tab="dispatch">See all</button>' : '') + '</div><div class="stack">' + ds.slice(0, 3).map((d) => coDispatchCard(d)).join('') + '</div></section>' : '');
-        if (extra) { const i = h.lastIndexOf('</div>'); h = h.slice(0, i) + extra + h.slice(i); }
+        if (extra) { const i = rest.lastIndexOf('</div>'); rest = rest.slice(0, i) + extra + rest.slice(i); }
       }
-      return h;
+      return head + rest;
     }
     const q = s.q || '';
-    const tradeChips = '<div class="chips srow" role="group" aria-label="Trade"><button class="chip" type="button" data-action="search-trade" data-v="" aria-pressed="' + !s.trade + '">Any trade</button>' + Object.entries(TRADES).filter(([k]) => k !== 'other').map(([k, v]) => '<button class="chip" type="button" data-action="search-trade" data-v="' + k + '" aria-pressed="' + (s.trade === k) + '">' + esc(v) + '</button>').join('') + '</div>';
-    const towns = [...new Set([...(S.sTowns || []).map((t) => t.city), ...((tab === 'dispatch' ? S.coDispatch : S.coCompanies) || []).map((x) => (tab === 'dispatch' ? x.city : x.city)).filter(Boolean)])];
-    const cityChips = towns.length ? '<div class="chips srow" role="group" aria-label="City"><button class="chip" type="button" data-action="search-town" data-v="" aria-pressed="' + !s.town + '">' + icon('i-pin') + ' Any city</button>' + towns.map((t) => '<button class="chip" type="button" data-action="search-town" data-v="' + esc(t) + '" aria-pressed="' + (String(s.town || '').toLowerCase() === t.toLowerCase()) + '">' + esc(t) + '</button>').join('') + '</div>' : '';
     let body;
     if (tab === 'companies') {
       const L = S.coCompanies;
@@ -8667,28 +8760,24 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     } else {
       const L = S.coDispatch, k = S.coKind || '';
       const kinds = '<div class="seg co-kinds" role="group" aria-label="Listing type">' + [['', 'All'], ['need_trade', 'Need a trade'], ['open_for_work', 'Open for work']].map(([v, l]) => '<button type="button" data-action="co-kind" data-v="' + v + '" aria-pressed="' + (k === v) + '">' + l + '</button>').join('') + '</div>';
-      body = kinds + '<div class="co-cta card"><div class="grow"><b class="sm">Post availability or a project need</b><div class="xs muted">Companies post “Open for work” or “Need a trade” with dates.</div></div><button class="btn small gold" type="button" data-action="co-post">' + icon('i-plus') + ' Post</button></div>'
-        + (!L ? skel(2) : L.length ? '<div class="stack">' + L.map((d) => coDispatchCard(d, { manage: coCanManageCached(d) })).join('') + '</div>' : '<div class="empty">No ' + (k ? coKindLabel(k).toLowerCase() + ' ' : '') + 'listings match' + (q.trim() ? ' “' + esc(q.trim()) + '”' : ' these filters') + '.</div>');
+      const mine = (S.coMine || []).filter((c) => ['owner', 'manager'].includes(c.myRole));
+      const cta = '<div class="co-cta card"><div class="grow"><b class="sm">Post availability or need a trade</b><div class="xs muted">Two-way project dispatch for crews, shops and contractors.</div></div><button class="btn small gold" type="button" data-action="' + (mine.length ? 'co-post' : 'co-new') + '">' + icon('i-plus') + (mine.length ? ' Post dispatch' : ' Create company') + '</button></div>';
+      body = kinds + cta + (!L ? skel(2) : L.length ? '<div class="stack">' + L.map((d) => coDispatchCard(d)).join('') + '</div>' : '<div class="empty">No open dispatch listings match' + (q.trim() ? ' “' + esc(q.trim()) + '”' : ' these filters') + '.</div>');
     }
-    return '<form data-form="search" class="sbar" role="search"><span class="sbar-ic">' + icon('i-search') + '</span><label for="sq" class="sr-only">Search Kallus</label><input id="sq" name="q" type="search" class="input" value="' + esc(q) + '" placeholder="' + (tab === 'companies' ? 'Company name, trade or city' : 'Framing, HVAC, Bozeman, crew…') + '" autocomplete="off" maxlength="60" enterkeyhint="search">' + (q ? '<button class="clink sbar-x" type="button" data-action="search-clear" aria-label="Clear search">' + icon('i-x') + '</button>' : '') + '</form>'
-      + coTabsHtml(tab) + tradeChips + cityChips
-      + '<div class="stack" style="margin-top:12px">' + body + '</div>';
+    return head + '<div class="stack" style="margin-top:10px">' + body + '</div>';
   };
-  function coTabsHtml(tab) { return '<div class="seg stabs co-stabs" data-tab="' + esc(tab) + '" role="group" aria-label="Search in">' + SEARCH_TABS_105.map(([k, l]) => '<button type="button" data-action="search-tab" data-tab="' + k + '" aria-pressed="' + (tab === k) + '">' + l + '</button>').join('') + '</div>'; }
-  const coCanManageCached = (d) => !!meId() && ((S.coMine || []).some((c) => c.id === d.company_id && ['owner', 'manager'].includes(c.myRole)) || !!S.isAdmin);
 
-  async function loadCoSearch() {
-    const s = S.search, me = meId();
-    try {
-      S.coMine = me ? await KallusAPI.coMyCompanies(me).catch(() => S.coMine || []) : [];
-      if (s.tab === 'companies') S.coCompanies = await KallusAPI.coListCompanies(me, { q: s.q.trim(), trade: s.trade, city: s.town });
-      else if (s.tab === 'dispatch') S.coDispatch = await KallusAPI.coListDispatch(me, { q: s.q.trim(), trade: s.trade, city: s.town, kind: S.coKind || '' });
-      else if (s.tab === 'all') { const [companies, dispatch] = await Promise.all([KallusAPI.coListCompanies(me, { q: s.q.trim(), trade: s.trade, city: s.town }), s.status ? Promise.resolve([]) : KallusAPI.coListDispatch(me, { q: s.q.trim(), trade: s.trade, city: s.town })]); S.coAll = { companies, dispatch: dispatch.filter((d) => d.status === 'open') }; }
-    } catch (e) { console.warn(e); if (s.tab === 'companies') S.coCompanies = S.coCompanies || []; if (s.tab === 'dispatch') S.coDispatch = S.coDispatch || []; }
+  function srchFiltersSheet() {
+    const s = S.search || {};
+    const towns = [...new Set([...(S.sTowns || []).map((t) => t.city), ...(S.coCompanies || []).map((x) => x.city), ...(S.coDispatch || []).map((x) => x.city)].filter(Boolean))];
+    return '<form data-form="search-filters-apply" class="stack srch-f-form">'
+      + '<div class="field"><label for="sf-trade">Trade</label><select id="sf-trade" name="trade" class="input"><option value="">Any trade</option>' + Object.entries(TRADES).filter(([k]) => k !== 'other').map(([k, v]) => '<option value="' + esc(k) + '"' + (s.trade === k ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + '</select></div>'
+      + '<div class="field"><label for="sf-town">Location / City</label><select id="sf-town" name="town" class="input"><option value="">Anywhere</option>' + towns.map((t) => '<option value="' + esc(t) + '"' + (String(s.town || '').toLowerCase() === t.toLowerCase() ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select></div>'
+      + '<div class="field"><label>Status</label><div class="chips" role="group" aria-label="Status">' + SEARCH_STATUS.map(([k, l]) => '<label class="srch-st-opt"><input type="radio" name="status" value="' + esc(k) + '"' + ((s.status || '') === k ? ' checked' : '') + '><span>' + esc(l) + '</span></label>').join('') + '</div></div>'
+      + '<div class="row between srch-f-foot"><button class="btn ghost" type="button" data-action="search-filters-clear">Clear</button><button class="btn gold" type="submit">Show results</button></div>'
+      + '</form>';
   }
-  { const rs = runSearch; runSearch = async function () { const out = await rs.apply(this, arguments); await loadCoSearch(); if (S.route === 'search') render(); return out; }; }
 
-  // Company page
   function viewCompanyPage() {
     const key = S.params?.[0];
     if (!key) return '';
@@ -8710,7 +8799,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       + '<button class="btn small gold" type="button" data-action="co-post" data-id="' + esc(c.id) + '">' + icon('i-plus') + ' Post dispatch</button>'
       + '</div></div>' : '';
     const gallery = '<section class="co-sec"><div class="sec-h"><h3>Work photos</h3>' + (photos.length ? '<span class="xs muted">' + photos.length + '</span>' : '') + '</div>'
-      + (photos.length ? '<div class="co-gal">' + photos.map((p) => '<figure class="co-ph"><button type="button" class="co-ph-b" data-action="co-photo" data-id="' + esc(p.id) + '" aria-label="' + esc(p.caption || 'Work photo') + '"><img src="' + coImg(coPhotoSrc(p.photo_path)) + '" alt="' + esc(p.caption || 'Work photo') + '" loading="lazy"></button>' + (p.caption || p.city ? '<figcaption class="xs">' + esc(p.caption || '') + (p.caption && p.city ? ' · ' : '') + (p.city ? '<span class="muted">' + esc(p.city) + '</span>' : '') + '</figcaption>' : '') + '</figure>').join('') + '</div>'
+      + (photos.length ? '<div class="co-gal">' + photos.map((p) => { const up = p.uploader; const upAv = up ? avBox(up.display_name, up.color, up.avatar_url ? pubUrl(up.avatar_url) : null, 'xs') : ''; return '<figure class="co-ph"><button type="button" class="co-ph-b" data-action="co-photo" data-id="' + esc(p.id) + '" aria-label="' + esc(p.caption || 'Work photo') + '"><img src="' + coImg(coPhotoSrc(p.photo_path)) + '" alt="' + esc(p.caption || 'Work photo') + '" loading="lazy"></button>' + (p.caption || p.city ? '<figcaption class="xs">' + esc(p.caption || '') + (p.caption && p.city ? ' · ' : '') + (p.city ? '<span class="muted">' + esc(p.city) + '</span>' : '') + '</figcaption>' : '') + (up ? '<div class="co-ph-duo"><a class="co-ph-by" href="#/u/' + esc(up.id) + '">' + upAv + '<span class="ell">' + esc(up.display_name || 'Builder') + '</span></a>' + (p.post_id ? '<a class="duo-pill sm" href="#/post/' + esc(p.post_id) + '">DUO PROOF</a>' : '<span class="duo-pill sm">DUO PROOF</span>') + '</div>' : '') + '</figure>'; }).join('') + '</div>'
         : '<div class="empty sm">' + (mgr ? 'Add jobsite photos so builders and crews can see your work.' : 'No work photos yet.') + '</div>') + '</section>';
     const dispatchSec = '<section class="co-sec"><div class="sec-h"><h3>Project dispatch</h3>' + (mgr ? '<button class="clink xs" type="button" data-action="co-post" data-id="' + esc(c.id) + '">+ Post</button>' : '') + '</div>'
       + (disp.length ? '<div class="stack">' + disp.map((d) => coDispatchCard({ ...d, company: c }, { manage: mgr, showCompany: false })).join('') + '</div>' : '<div class="empty sm">No active listings right now.</div>') + '</section>';
@@ -8724,7 +8813,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       + '</section>';
     return '<div class="co-page">'
       + '<a class="xs co-back" href="#/search">‹ Search</a>'
-      + '<section class="card co-hero"><div class="row co-hero-top">' + coLogo(c, 'lg') + '<div class="grow" style="min-width:0"><div class="xs co-kicker">Company page</div><h2 class="co-name">' + esc(c.name) + '</h2>' + (bits ? '<div class="sm co-bits">' + bits + '</div>' : '') + (c.service_area ? '<div class="xs muted">Serves ' + esc(c.service_area) + '</div>' : '') + '</div></div>'
+      + '<section class="card co-hero"><div class="row co-hero-top">' + coLogo(c, 'lg') + '<div class="grow" style="min-width:0"><div class="xs co-kicker">Company page</div><h2 class="co-name">' + esc(c.name) + (c.verified ? ' <span class="duo-v lg" title="Verified company" aria-label="Verified company">✓</span>' : '') + '</h2>' + (bits ? '<div class="sm co-bits">' + bits + '</div>' : '') + (c.service_area ? '<div class="xs muted">Serves ' + esc(c.service_area) + '</div>' : '') + '</div></div>'
       + (c.bio ? '<p class="sm co-bio">' + esc(c.bio) + '</p>' : '')
       + (web || c.phone ? '<div class="row wrap co-contact">' + (web ? '<a class="btn small ghost" href="' + esc(web) + '" target="_blank" rel="noopener noreferrer">' + icon('i-link') + ' ' + esc(web.replace(/^https?:\/\//, '').replace(/\/$/, '')) + '</a>' : '') + (c.phone ? '<a class="btn small ghost" href="tel:' + esc(String(c.phone).replace(/[^\d+]/g, '')) + '">' + esc(c.phone) + '</a>' : '') + '</div>' : '')
       + share + '</section>'
@@ -8833,6 +8922,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   }
   { const rs = renderSheet; renderSheet = function (sh) {
       if (!sh) return rs(sh);
+      if (sh.key === 'search-filters') return sheetHead('Filters') + srchFiltersSheet();
       if (sh.key === 'co-new' || sh.key === 'co-edit') {
         const c = sh.key === 'co-edit' ? S.coPage?.company : null;
         return sheetHead(c ? 'Edit company page' : 'Create company page') + coCompanyForm(c);
@@ -8851,6 +8941,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
           + '<div class="field"><label for="cph-cap">Caption</label><input id="cph-cap" name="caption" class="input" maxlength="140" placeholder="Roof trusses set on a custom home"></div>'
           + coTradeField('cph-trade', S.coPage?.company?.trade || '')
           + '<div class="field"><label for="cph-city">City</label><input id="cph-city" name="city" class="input" maxlength="80" value="' + esc(S.coPage?.company?.city || '') + '"></div>'
+          + '<label class="row sm co-duo-opt"><input type="checkbox" name="duoProof" value="1" checked><span>Also publish as <b>Duo Proof</b> to the Proof feed &amp; my Passport</span></label>'
           + '<div class="co-err sm" role="alert" hidden></div>'
           + '<button class="btn gold block" type="submit">Add photo</button></form>';
       }
@@ -8915,11 +9006,21 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     if (S.route === 'search') await loadCoSearch();
     render();
   };
+  FORMS['search-filters-apply'] = async (fd) => {
+    S.search.trade = String(fd.get('trade') || '');
+    S.search.town = String(fd.get('town') || '');
+    S.search.status = String(fd.get('status') || '');
+    S.sheet = null;
+    render();
+    await Promise.all([runSearch?.(), loadCoSearch()]);
+    render();
+  };
   FORMS['co-photo-save'] = async (fd, form) => {
     if (!S.coPhotoDraft) return coErr(form, 'Choose a photo first');
     const t = coTrade(form, 'cph-trade'); if (t.err) return coErr(form, t.err);
     const cid = S.sheet?.companyId;
-    const out = await run(() => KallusAPI.coAddPhoto(cid, meId(), { src: S.coPhotoDraft, caption: String(fd.get('caption') || '').trim() || null, trade: t.v, city: String(fd.get('city') || '').trim() || null }), 'Work photo added');
+    const duo = !!fd.get('duoProof');
+    const out = await run(() => KallusAPI.coAddPhoto(cid, meId(), { src: S.coPhotoDraft, caption: String(fd.get('caption') || '').trim() || null, trade: t.v, city: String(fd.get('city') || '').trim() || null, duoProof: duo, companyName: S.coPage?.company?.name || '' }), duo ? 'Published as Duo Proof' : 'Work photo added');
     if (!out) return;
     S.coPhotoDraft = null; S.sheet = null; await reloadCompany(); render();
   };
@@ -8935,6 +9036,8 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   });
 
   Object.assign(ACTIONS, {
+    'search-filters-open': () => { S.sheet = { key: 'search-filters' }; render(); },
+    'search-filters-clear': async () => { S.search.trade = ''; S.search.town = ''; S.search.status = ''; if (S.sheet?.key === 'search-filters') S.sheet = null; render(); await Promise.all([runSearch?.(), loadCoSearch()]); render(); },
     'co-go-dispatch': async () => { S.search.tab = 'dispatch'; go('#/search'); if (S.route === 'search') { await window.__loadCoSearch(); render(); } },
     'co-new': () => { if (needSignIn()) return; S.coLogoDraft = undefined; S.sheet = { key: 'co-new' }; render(); },
     'co-edit': () => { S.coLogoDraft = undefined; S.sheet = { key: 'co-edit' }; render(); },
