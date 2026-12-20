@@ -4937,6 +4937,8 @@ function viewAdmin() {
   </div>
   <div class="sec-h"><h3>Newest members</h3><span class="xs muted">${(a.recent || []).length} most recent</span></div>
   <section class="card adm-card adm-recent">${(a.recent || []).length ? `<ul>${a.recent.map((m) => `<li><div class="grow"><b class="sm">${esc(m.name || 'New member')}</b>${m.handle ? ` <span class="xs muted">@${esc(m.handle)}</span>` : ''}<div class="xs muted">${[m.trade ? esc(tradeLabel(m.trade) || m.trade) : (m.kind === 'employer' ? 'Employer' : ''), m.town ? esc(m.town) : '', m.onboarded ? '' : 'profile not finished'].filter(Boolean).join(' · ') || '—'}</div></div><span class="xs muted nw">${fmtDate(m.at, { month: 'short', day: 'numeric' })}</span></li>`).join('')}</ul>` : empty('No members yet')}</section>
+  ${admCoSec}
+  ${admDpSec}
   <p class="xs muted adm-foot">Counts only, never message content. Visitors are counted with a daily-rotating anonymous hash: no cookies, no IP addresses stored.</p>
   </div>`;
 }
@@ -4964,7 +4966,7 @@ function welcomeCard() {
     const u = x.user, st = connState(u.id), place = nmPlace(u), bits = [tradeLabel(u.trade) || u.title, place].filter(Boolean).map(esc).join(' · ');
     return `<div class="wc-t"><button class="pcard-x" type="button" data-action="pymk-hide" data-id="${esc(u.id)}" aria-label="Hide ${esc(u.displayName)}">${icon('i-x')}</button>
       <a href="#/u/${esc(u.id)}" class="wc-l">${avBox(u.displayName, u.color, u.avatarUrl, 'lg')}<div class="sm name wc-n">${esc(u.displayName)}</div><div class="xs muted wc-b">${bits || 'New member'}</div><div class="xs wc-w">${nmWhen(x.joinedAt)}</div></a>
-      <div class="wc-a">${st === 'outgoing' ? `<button class="follow" type="button" data-action="conn-cancel" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}" aria-pressed="true">Pending</button>` : st === 'incoming' ? `<button class="follow gold" type="button" data-action="conn-accept" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Accept</button>` : `<button class="follow gold" type="button" data-action="conn-add" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Connect</button>`}${canMessage(u) ? `<button class="follow" type="button" data-action="say-hi" data-id="${esc(u.id)}">Say hi</button>` : ''}</div>${admCoSec}${admDpSec}</div>`;
+      <div class="wc-a">${st === 'outgoing' ? `<button class="follow" type="button" data-action="conn-cancel" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}" aria-pressed="true">Pending</button>` : st === 'incoming' ? `<button class="follow gold" type="button" data-action="conn-accept" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Accept</button>` : `<button class="follow gold" type="button" data-action="conn-add" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Connect</button>`}${canMessage(u) ? `<button class="follow" type="button" data-action="say-hi" data-id="${esc(u.id)}">Say hi</button>` : ''}</div></div>`;
   }).join('')}</div></section>`;
 }
 async function loadNmPref() {
