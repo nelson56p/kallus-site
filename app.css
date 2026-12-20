@@ -2316,3 +2316,5 @@ body.co-public .tabbar,body.co-public .side,body.co-public .aside{display:none!i
 /* Admin Companies & Dispatch Management */
 .adm-mg-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
 .adm-mg-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:#fafbfc}
+
+.srch-f-form .chips{flex-wrap:wrap;gap:8px;overflow:visible}.srch-st-opt{flex:0 0 auto}.srch-st-opt span{white-space:nowrap;padding:8px 13px}
