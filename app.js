@@ -8767,6 +8767,20 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     return head + '<div class="stack" style="margin-top:10px">' + body + '</div>';
   };
 
+    function coTabsHtml(tab) { return '<div class="seg stabs co-stabs" data-tab="' + esc(tab) + '" role="group" aria-label="Search in">' + SEARCH_TABS_105.map(([k, l]) => '<button type="button" data-action="search-tab" data-tab="' + k + '" aria-pressed="' + (tab === k) + '">' + l + '</button>').join('') + '</div>'; }
+  const coCanManageCached = (d) => !!meId() && ((S.coMine || []).some((c) => c.id === d.company_id && ['owner', 'manager'].includes(c.myRole)) || !!S.isAdmin);
+
+  async function loadCoSearch() {
+    const s = S.search, me = meId();
+    try {
+      S.coMine = me ? await KallusAPI.coMyCompanies(me).catch(() => S.coMine || []) : [];
+      if (s.tab === 'companies') S.coCompanies = await KallusAPI.coListCompanies(me, { q: s.q.trim(), trade: s.trade, city: s.town });
+      else if (s.tab === 'dispatch') S.coDispatch = await KallusAPI.coListDispatch(me, { q: s.q.trim(), trade: s.trade, city: s.town, kind: S.coKind || '' });
+      else if (s.tab === 'all') { const [companies, dispatch] = await Promise.all([KallusAPI.coListCompanies(me, { q: s.q.trim(), trade: s.trade, city: s.town }), s.status ? Promise.resolve([]) : KallusAPI.coListDispatch(me, { q: s.q.trim(), trade: s.trade, city: s.town })]); S.coAll = { companies, dispatch: dispatch.filter((d) => d.status === 'open') }; }
+    } catch (e) { console.warn(e); if (s.tab === 'companies') S.coCompanies = S.coCompanies || []; if (s.tab === 'dispatch') S.coDispatch = S.coDispatch || []; }
+  }
+  { const rs = runSearch; runSearch = async function () { const out = await rs.apply(this, arguments); await loadCoSearch(); if (S.route === 'search') render(); return out; }; }
+
   function srchFiltersSheet() {
     const s = S.search || {};
     const towns = [...new Set([...(S.sTowns || []).map((t) => t.city), ...(S.coCompanies || []).map((x) => x.city), ...(S.coDispatch || []).map((x) => x.city)].filter(Boolean))];
