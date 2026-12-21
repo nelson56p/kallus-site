@@ -491,6 +491,7 @@ function withSecHeaders(res) {
   h.set('x-frame-options', 'DENY');
   h.set('x-content-type-options', 'nosniff');
   h.set('referrer-policy', 'strict-origin-when-cross-origin');
+  h.set('permissions-policy', 'geolocation=(), payment=(), usb=(), serial=(), midi=(), browsing-topics=(), interest-cohort=()');
   h.set('content-security-policy', SEC_CSP);
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
