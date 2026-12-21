@@ -483,8 +483,19 @@ async function companyCard(req, env, rawKey) {
   } catch { return fallback(); }
 }
 
-export default {
-  async fetch(req, env, ctx) {
+const SEC_CSP = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://vkqntqdywdkfgtxuqvez.supabase.co; media-src 'self' blob: https://vkqntqdywdkfgtxuqvez.supabase.co; connect-src 'self' https://vkqntqdywdkfgtxuqvez.supabase.co https://cloudflareinsights.com wss://vkqntqdywdkfgtxuqvez.supabase.co; font-src 'self'; worker-src 'self'; manifest-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+function withSecHeaders(res) {
+  const h = new Headers(res.headers);
+  h.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
+  h.set('x-frame-options', 'DENY');
+  h.set('x-content-type-options', 'nosniff');
+  h.set('referrer-policy', 'strict-origin-when-cross-origin');
+  h.set('content-security-policy', SEC_CSP);
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+}
+
+async function route(req, env, ctx) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) {
       const card = url.pathname.match(CREW_CARD_RE); if (card) return crewCard(req, env, card[1]);
@@ -507,5 +518,10 @@ export default {
       console.log('ai error', url.pathname, code);   // a code only, never user data
       return json({ error: 'AI is unavailable right now', code }, 502);
     }
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    return withSecHeaders(await route(req, env, ctx));
   },
 };
