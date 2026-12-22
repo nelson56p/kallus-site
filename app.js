@@ -465,7 +465,7 @@ const SCENES = {
   hvac: { label: 'Heat pump install', svg: `<rect width="400" height="300" fill="#cfd7de"/><rect width="400" height="150" fill="#b9c4cd"/><g fill="#a9b5bf">${Array.from({ length: 6 }, (_, i) => `<rect x="0" y="${12 + i * 24}" width="400" height="2"/>`).join('')}</g><rect y="236" width="400" height="64" fill="#f4f7f9"/><rect x="96" y="218" width="208" height="20" fill="#8e9499"/><rect x="110" y="104" width="180" height="116" rx="8" fill="#eef1f3" stroke="#aeb6bc" stroke-width="3"/><circle cx="200" cy="162" r="44" fill="#d5dbe0"/><g stroke="#8a939a" stroke-width="3">${Array.from({ length: 9 }, (_, i) => `<path d="M${160 + i * 10} 124v76"/>`).join('')}</g><circle cx="200" cy="162" r="9" fill="#6b747b"/><path d="M290 140h40v-80" fill="none" stroke="#c98545" stroke-width="7"/><path d="M290 156h52v-96" fill="none" stroke="#2b2f33" stroke-width="7"/>` },
 };
 const sceneSvg = (key, label = true) => `<svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Illustration: ${esc(SCENES[key]?.label || key)}">${SCENES[key]?.svg || ''}</svg>${label ? '<span class="illus">Illustration · demo</span>' : ''}`;
-const photoHtml = (p, label = true) => (p?.type === 'upload' ? `<img src="${safeImg(p.src)}" alt="${esc(p.alt || 'Photo')}" loading="lazy">` : sceneSvg(p?.scene, label));
+const photoHtml = (p, label = true, opts = {}) => (p?.type === 'upload' ? `<img src="${safeImg(p.src)}" alt="${esc(p.alt || 'Photo')}" loading="${opts.eager ? 'eager' : 'lazy'}" decoding="async"${opts.eager ? ' fetchpriority="high"' : ''}>` : sceneSvg(p?.scene, label));
 
 // 4. seed — DEMO DATA: invented people & companies, Montana flavored ---------------
 function buildSeed() {
@@ -1669,7 +1669,7 @@ class SupabaseAdapter {
   async _uploadPhotos(bucket, userId, photos = [], sub = '') {   // up to 3 uploads at a time, order kept; if one fails, the ones already stored are removed
     const list = photos.filter((p) => p.type === 'upload' && p.src?.startsWith('data:')), paths = list.map(() => `${userId}/${sub}${crypto.randomUUID()}.jpg`);
     for (let i = 0; i < list.length; i += 3) {
-      const res = await Promise.allSettled(list.slice(i, i + 3).map((p, j) => this._q(this.sb.storage.from(bucket).upload(paths[i + j], dataUrlToBlob(p.src), { contentType: 'image/jpeg' }))));
+      const res = await Promise.allSettled(list.slice(i, i + 3).map((p, j) => this._q(this.sb.storage.from(bucket).upload(paths[i + j], dataUrlToBlob(p.src), { contentType: 'image/jpeg', cacheControl: '31536000' }))));
       const bad = res.find((r) => r.status === 'rejected');
       if (bad) { await this.sb.storage.from(bucket).remove(paths.slice(0, i + 3)).catch(() => {}); throw bad.reason; }
     }
@@ -1891,6 +1891,127 @@ const S = {
 };
 const meId = () => (LIVE ? S.session?.user?.id || null : ACCOUNTS[S.role]);
 const isEmployer = () => (LIVE ? S.me?.kind === 'employer' : S.role === 'employer');
+
+// v111: User-scoped persistent SWR snapshot cache + in-flight deduplication (zero cross-user leakage)
+const SWR_PREFIX = 'kallus.swr.v1.';
+const SWR_MAX_ENTRY_CHARS = 260000;
+const _swrMem = new Map();
+const _swrInflight = new Map();
+let _baseInflight = null, _baseFor = null, _baseAt = 0, _routeSeq = 0, _idlePrefetchedFor = null;
+function swrScope() { const id = meId(); if (!id) return ''; return LIVE ? 'u:' + id : 'demo:' + S.role; }
+function swrStorageKey(key, scope = swrScope()) { return scope ? SWR_PREFIX + scope + '.' + key : ''; }
+function swrGet(key, { persist = true } = {}) {
+  const sk = swrStorageKey(key); if (!sk) return null;
+  const m = _swrMem.get(sk); if (m) return m;
+  if (!persist) return null;
+  try {
+    const raw = localStorage.getItem(sk); if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !('data' in parsed) || typeof parsed.ts !== 'number') return null;
+    _swrMem.set(sk, parsed);
+    return parsed;
+  } catch { return null; }
+}
+function swrSet(key, data, { persist = true } = {}) {
+  const sk = swrStorageKey(key); if (!sk) return;
+  const rec = { ts: Date.now(), data };
+  _swrMem.set(sk, rec);
+  if (!persist) return;
+  try {
+    const raw = JSON.stringify(rec);
+    if (raw.length > SWR_MAX_ENTRY_CHARS) return;
+    try { localStorage.setItem(sk, raw); }
+    catch {
+      const ks = [];
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(SWR_PREFIX)) { let ts = 0; try { ts = JSON.parse(localStorage.getItem(k) || '{}').ts || 0; } catch {} ks.push([ts, k]); } }
+      ks.sort((a, b) => a[0] - b[0]);
+      for (const [, k] of ks.slice(0, Math.max(3, Math.ceil(ks.length / 2)))) { try { localStorage.removeItem(k); } catch {} }
+      try { localStorage.setItem(sk, raw); } catch {}
+    }
+  } catch {}
+}
+function swrInvalidate(prefix = '') {
+  const sc = swrScope(); if (!sc) return;
+  const full = SWR_PREFIX + sc + '.' + prefix;
+  for (const k of Array.from(_swrMem.keys())) { if (k.startsWith(full)) _swrMem.delete(k); }
+  try { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k && k.startsWith(full)) localStorage.removeItem(k); } } catch {}
+}
+function swrPurgeAll() {
+  _swrMem.clear(); _swrInflight.clear(); _baseInflight = null; _baseFor = null; _baseAt = 0; _idlePrefetchedFor = null;
+  try { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k && k.startsWith(SWR_PREFIX)) localStorage.removeItem(k); } } catch {}
+}
+async function swrFetch(key, fetcher, { ttlMs = 30000, persist = true, onFresh } = {}) {
+  const sk = swrStorageKey(key);
+  const hit = sk ? swrGet(key, { persist }) : null;
+  if (hit && Date.now() - hit.ts < ttlMs) return hit.data;
+  const runNet = () => {
+    if (sk && _swrInflight.has(sk)) return _swrInflight.get(sk);
+    const p = Promise.resolve().then(fetcher).then((val) => {
+      if (sk && val !== undefined) swrSet(key, val, { persist });
+      if (typeof onFresh === 'function' && val !== undefined) {
+        let changed = true;
+        if (hit) { try { changed = JSON.stringify(hit.data) !== JSON.stringify(val); } catch {} }
+        if (changed) onFresh(val);
+      }
+      return val;
+    }).finally(() => { if (sk) _swrInflight.delete(sk); });
+    if (sk) _swrInflight.set(sk, p);
+    return p;
+  };
+  if (hit) { runNet().catch(() => {}); return hit.data; }
+  return runNet();
+}
+function swrSaveBase() {
+  if (!S.me || !meId()) return;
+  swrSet('base', {
+    me: S.me, follows: S.follows || [], crews: S.crews || [], employers: S.employers || [],
+    dmUnread: S.dmUnread || null, conns: S.conns || {}, isAdmin: !!S.isAdmin,
+    myConn: S.myConn || null, coMine: S.coMine || null, reach: S.reach || null,
+  }, { persist: true });
+}
+function swrHydrateBoot() {
+  const id = meId(); if (!id) return false;
+  const b = swrGet('base', { persist: true })?.data;
+  if (!b || !b.me || b.me.id !== id) return false;
+  Object.assign(S, {
+    me: b.me, follows: b.follows || [], crews: b.crews || [], employers: b.employers || [],
+    dmUnread: b.dmUnread || S.dmUnread, conns: b.conns || {}, isAdmin: !!b.isAdmin, adminFor: id,
+    myConn: b.myConn || S.myConn, coMine: b.coMine || S.coMine, reach: b.reach || S.reach, crewsReady: !!(b.crews && b.crews.length),
+  });
+  const feedHit = swrGet('feed:' + S.feedTab + ':' + S.feedCat, { persist: true })?.data;
+  if (feedHit && Array.isArray(feedHit.feed)) { S.feed = feedHit.feed; if (feedHit.pymk) S.pymk = feedHit.pymk; if (feedHit.newMembers) S.newMembers = feedHit.newMembers; }
+  const srHit = swrGet('search:idle', { persist: true })?.data;
+  if (srHit && srHit.sr) { S.sr = srHit.sr; if (srHit.pymk) S.pymk = srHit.pymk; if (srHit.sTowns) S.sTowns = srHit.sTowns; }
+  const admHit = swrGet('admin:' + (S.admRange || '30d'), { persist: true })?.data;
+  if (admHit && S.isAdmin) { S.adm = admHit.adm || S.adm; S.admFb = admHit.admFb || S.admFb; S.admAi = admHit.admAi || S.admAi; S.admCos = admHit.admCos || S.admCos; S.admDisp = admHit.admDisp || S.admDisp; }
+  const repHit = swrGet('admin:reports:' + (S.admRepTab || 'open'), { persist: true })?.data;
+  if (repHit && S.isAdmin) { S.admRep = repHit; }
+  return true;
+}
+function baseIsFresh() { return !!(S.me && _baseFor === meId() && Date.now() - _baseAt < 45000); }
+function scheduleIdlePrefetch() {
+  const id = meId(); if (!id || _idlePrefetchedFor === id) return;
+  _idlePrefetchedFor = id;
+  const run = () => {
+    if (meId() !== id || document.hidden) return;
+    if (!swrGet('search:idle', { persist: true })) {
+      swrFetch('search:idle', async () => {
+        const [sTowns, people, projects, places, pymk] = await Promise.all([
+          KallusAPI.peopleTowns(id).catch(() => []),
+          KallusAPI.searchPeople(id, { q: '', trade: '', town: '', status: '', limit: 30 }).catch(() => []),
+          KallusAPI.searchProjects(id, { q: '', trade: '', town: '', status: '', limit: 30 }).catch(() => []),
+          KallusAPI.searchPlaces(id, '', 12).catch(() => []),
+          KallusAPI.peopleYouMayKnow(id, 12).catch(() => []),
+        ]);
+        const out = { sTowns, sr: { people, projects, places }, pymk };
+        if (meId() === id && !S.sr && searchIdle()) { S.sTowns = sTowns; S.sr = out.sr; S.pymk = pymk; }
+        return out;
+      }, { ttlMs: 120000, persist: true }).catch(() => {});
+    }
+  };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 2000 });
+  else setTimeout(run, 1200);
+}
 // Company sign-up switch: false = the Company (hiring only) option on Create account and onboarding shows greyed out
 // as "Coming soon", and new members are Tradespeople. Existing Company accounts (kind 'employer') are unaffected.
 // To reopen Company sign-up: set this to true AND set private.app_settings 'company_signup_enabled' to 'true' (migration 025).
@@ -2392,19 +2513,22 @@ function viewPlace() {
 const PH_RATIO = new Map();   // photo src -> width/height (clamped like Instagram, 4:5 .. 1.91:1), so re-renders don't jump
 const phRatio = (ph) => (ph?.type === 'upload' ? PH_RATIO.get(ph.src) || 0.8 : 4 / 3);
 document.addEventListener('load', (e) => {
-  const img = e.target; if (img.tagName !== 'IMG' || !img.closest?.('.ig-ph') || img.closest('.ph-s:not(:first-child)')) return;
+  const img = e.target; if (img.tagName !== 'IMG' || !img.closest?.('.ig-ph')) return;
+  img.classList.add('loaded');
+  if (img.closest('.ph-s:not(:first-child)')) return;
   const r = Math.min(1.91, Math.max(0.8, img.naturalWidth / img.naturalHeight || 0.8)); const src = img.getAttribute('src');
   if (Math.abs((PH_RATIO.get(src) || 0.8) - r) > 0.01 || !PH_RATIO.has(src)) { PH_RATIO.set(src, r); img.closest('.ig-ph').style.aspectRatio = String(r); }
 }, true);
+document.addEventListener('error', (e) => { const img = e.target; if (img?.tagName === 'IMG' && img.closest?.('.ig-ph')) img.classList.add('loaded'); }, true);
 // multi-photo posts (v58): a post holds up to 10 photos (posts.photo_paths, first = cover). Swipe carousel with dots and a 1/N counter, swipe gallery on tap.
 const MAX_POST_PHOTOS = () => (LIVE ? 10 : 4);
 const CAR_POS = new Map();   // post id -> photo index shown, so a re-render keeps the swipe position
 const phMulti = (p) => !p.video && (p.photos || []).length > 1 && p.photos.every((x) => x?.type === 'upload' && x.src);
 const carLabel = (i, n) => 'Photo ' + (i + 1) + ' of ' + n + '. Swipe for more. Tap to view full, double-tap to like';
-function multiPhotoHtml(p) {
+function multiPhotoHtml(p, eager = false) {
   const ph = p.photos, n = ph.length, i0 = Math.min(n - 1, CAR_POS.get(p.id) || 0);
   return `<a href="#/post/${esc(p.id)}" class="photo ig-ph ph-multi" data-post-photo="${esc(p.id)}" data-pos="${i0 === 0 ? 'first' : i0 === n - 1 ? 'last' : 'mid'}" style="aspect-ratio:${phRatio(ph[0])}" aria-label="${carLabel(i0, n)}">
-    <div class="ph-track" data-car="${esc(p.id)}" data-i="${i0}">${ph.map((x) => `<div class="ph-s">${photoHtml(x, false)}</div>`).join('')}</div>
+    <div class="ph-track" data-car="${esc(p.id)}" data-i="${i0}">${ph.map((x, k) => `<div class="ph-s">${photoHtml(x, false, { eager: eager && k === i0 })}</div>`).join('')}</div>
     <span class="count" data-car-count>${i0 + 1}/${n}</span>
     <span class="ph-nav prev" data-car-nav="-1" aria-hidden="true">‹</span><span class="ph-nav next" data-car-nav="1" aria-hidden="true">›</span>
     <span class="ph-dots" aria-hidden="true">${ph.map((_, k) => `<i${k === i0 ? ' class="on"' : ''}></i>`).join('')}</span></a>`;
@@ -2471,7 +2595,7 @@ function captionHtml(p, full) {
   const open = full || (S.capOpen && S.capOpen.has(p.id)) || body.length <= 125;
   return `<p class="ig-cap"><a class="ig-n" href="#/u/${esc(p.author.id)}">${esc(p.author.displayName)}</a> ${esc(open ? body : body.slice(0, 110).trimEnd() + '…')}${open ? (tags ? ` ${tags}` : '') : ` <button class="ig-moret" type="button" data-action="cap-more" data-id="${esc(p.id)}">more</button>`}</p>`;
 }
-function postCard(p, full = false) {
+function postCard(p, full = false, opts = {}) {
   if (p.reportedByMe) return `<div class="empty">You reported this post. A moderator will review it.</div>`;
   const photo = p.photos?.[0], a = p.author || {}; const c = p.crew ? crewOf(p.crew) : null;
   const place = [p.city, c ? `<a href="${crewHref(c)}">${esc(c.name)}</a>` : ''].filter(Boolean);
@@ -2479,7 +2603,7 @@ function postCard(p, full = false) {
     <header class="ig-h">${av(a, 'sm')}<div class="ig-meta"><div class="ig-nl"><a class="ig-n" href="#/u/${esc(a.id)}">${esc(a.displayName)}</a>${seal(a.badge?.verified)}</div><div class="ig-l2">${a.handle ? `@${esc(a.handle)}` : ''}${place.length ? ` · ${place.map((x) => (x.startsWith('<a') ? x : esc(x))).join(' · ')}` : ''}</div></div>
       <button class="iconbtn ig-more" type="button" data-action="post-menu" data-id="${esc(p.id)}" aria-label="More options">${icon('i-more')}</button></header>
     ${p.company ? `<div class="duo-bar" aria-label="Duo Proof attribution"><span class="duo-pill">DUO PROOF</span><a class="duo-side duo-wk" href="#/u/${esc(a.id)}" title="${esc(a.displayName || 'Worker')}"><span class="duo-nm">${esc(a.displayName || 'Worker')}</span></a><span class="duo-x" aria-hidden="true">×</span><a class="duo-side duo-co" href="#/company/${encodeURIComponent(p.company.slug || p.company.id)}">${p.company.logo_url ? `<img class="duo-co-ic" src="${esc(pubUrl(p.company.logo_url))}" alt="">` : `<span class="duo-co-mono" aria-hidden="true">${esc((p.company.name || 'C').slice(0, 2).toUpperCase())}</span>`}<span class="duo-nm">${esc(p.company.name)}</span>${p.company.verified ? '<span class="duo-v" title="Verified company" aria-label="Verified company">✓</span>' : ''}</a></div>` : ''}
-    ${photo && p.video ? clipHtml(p) : photo && phMulti(p) ? multiPhotoHtml(p) : photo ? `<a href="#/post/${esc(p.id)}" class="photo ig-ph" data-post-photo="${esc(p.id)}" style="aspect-ratio:${phRatio(photo)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo, false)}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : `<div class="ig-text">${esc(p.body || '')}</div>`}
+    ${photo && p.video ? clipHtml(p) : photo && phMulti(p) ? multiPhotoHtml(p, !!(full || opts?.eager)) : photo ? `<a href="#/post/${esc(p.id)}" class="photo ig-ph" data-post-photo="${esc(p.id)}" style="aspect-ratio:${phRatio(photo)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo, false, { eager: !!(full || opts?.eager) })}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : `<div class="ig-text">${esc(p.body || '')}</div>`}
     <div class="ig-acts">
       <button class="ig-a" type="button" data-action="like" data-id="${esc(p.id)}" aria-pressed="${p.liked}" aria-label="${p.liked ? 'Unlike' : 'Like'}">${icon('i-heart')}</button>
       <button class="ig-a" type="button" data-action="${full ? 'focus-comment' : 'open-comments'}" data-id="${esc(p.id)}" aria-label="Comment">${icon('i-comment')}</button>
@@ -2527,7 +2651,7 @@ function viewCrew() {
     : S.feedTab === 'nearby' ? `<p class="xs muted ig-near">${icon('i-pin')} Within ${CONFIG.nearbyMiles} mi of ${esc(S.me?.city || '')}</p>` : '';
   const show = S.feedShow || 6, f = S.feed;
   const list = !f ? skelCard() + skelCard()
-    : f.length ? f.slice(0, show).map((p, i) => postCard(p) + (i === 1 && PYMK_TABS.includes(S.feedTab) ? pymkRow() : '')).join('') + (f.length < 2 && PYMK_TABS.includes(S.feedTab) ? pymkRow() : '')
+    : f.length ? f.slice(0, show).map((p, i) => postCard(p, false, { eager: i < 2 }) + (i === 1 && PYMK_TABS.includes(S.feedTab) ? pymkRow() : '')).join('') + (f.length < 2 && PYMK_TABS.includes(S.feedTab) ? pymkRow() : '')
       + (f.length > show || S.feedHasMore ? `<div id="feed-more">${skelCard()}</div>` : `<p class="ig-end">You’re all caught up</p>`)
     : (S.feedTab === 'connections' && connFeedHead() ? '' : feedEmpty()) + (PYMK_TABS.includes(S.feedTab) ? pymkRow() : '');
   return `<div id="ptr" class="ptr" aria-hidden="true"><span></span></div>${getStartedCard()}${storiesRow()}${tabsH}${extra}${['everyone', 'nearby'].includes(S.feedTab) ? welcomeCard() : ''}${ppNudge()}<div class="ig-feed">${list}</div>`;
@@ -3421,6 +3545,7 @@ function render() {
   renderChrome();
   const v = document.getElementById('view');
   v.innerHTML = S.error ? empty(esc(S.error)) : (VIEWS[S.route] || viewCrew)();
+  v.querySelectorAll('.ig-ph img').forEach((img) => { if (img.complete && img.naturalWidth > 0) img.classList.add('loaded'); });
   afterRenderDM();
   if (keep) { const el = document.getElementById(keep.id); if (el) { el.focus(); try { el.setSelectionRange(keep.s, keep.s); } catch {} } }
   if (S.focusComment && S.comments) { const el = document.getElementById(`c-${S.focusComment}`); S.focusComment = null; if (el) { el.classList.add('flash'); setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60); } }
@@ -3480,15 +3605,40 @@ function toast(msg, err = false) {
 const closeSheet = () => { if (S.sheet?.key === 'intro') { setState((s) => { s.sheet = (s.nearYou || []).length ? { key: 'near-you' } : null; }); return; } setState((s) => { s.sheet = null; }); };
 
 // 18. loaders --------------------------------------------------------------------------------
-async function loadBase() {
-  if (!meId()) { S.me = null; return; }
-  const [me, follows, crews, employers] = await Promise.all([KallusAPI.getProfile(meId()), KallusAPI.listFollows(meId()), KallusAPI.listCrews(), KallusAPI.listEmployers()]);
-  Object.assign(S, { me, follows, crews: sortCrews(crews), employers });
-  await adminBoot(); loadNmPref().then(() => { if (S.route === 'me' || S.sheet?.key === 'notifs') render(); });
-  await loadSocial();
-  S.dmUnread = await KallusAPI.dmUnread(meId()).catch(() => S.dmUnread); startDM(meId());
-  S.reach = isEmployer() && !me.employerId ? [] : await KallusAPI.listReachOuts(isEmployer() ? { employerId: me.employerId } : { workerId: me.id });
-  if (LIVE && isEmployer() && me.employerId && !S.companyCode) S.companyCode = await KallusAPI.getCompanyCode(me.employerId).catch(() => null);
+async function loadBase({ force = false } = {}) {
+  const id = meId();
+  if (!id) { S.me = null; return; }
+  if (!force && baseIsFresh()) return;
+  if (_baseInflight && _baseFor === id) return _baseInflight;
+  const task = (async () => {
+    const [me, follows, crews, employers, , , dmUnread] = await Promise.all([
+      KallusAPI.getProfile(id),
+      KallusAPI.listFollows(id),
+      KallusAPI.listCrews(),
+      KallusAPI.listEmployers(),
+      adminBoot().catch(() => {}),
+      loadSocial().catch(() => {}),
+      KallusAPI.dmUnread(id).catch(() => S.dmUnread),
+    ]);
+    if (meId() !== id) return;
+    Object.assign(S, { me, follows, crews: sortCrews(crews), employers, dmUnread, crewsReady: true });
+    startDM(id);
+    const prevNm = S.nmPref;
+    loadNmPref().then(() => { if (S.nmPref !== prevNm && (S.route === 'me' || S.sheet?.key === 'notifs')) render(); }).catch(() => {});
+    const [reach, coCode] = await Promise.all([
+      isEmployer() && !me.employerId ? Promise.resolve([]) : KallusAPI.listReachOuts(isEmployer() ? { employerId: me.employerId } : { workerId: me.id }).catch(() => S.reach || []),
+      LIVE && isEmployer() && me.employerId && !S.companyCode ? KallusAPI.getCompanyCode(me.employerId).catch(() => null) : Promise.resolve(S.companyCode),
+    ]);
+    if (meId() !== id) return;
+    S.reach = reach;
+    if (coCode !== undefined) S.companyCode = coCode;
+    _baseFor = id; _baseAt = Date.now();
+    swrSaveBase();
+  })();
+  _baseFor = id;
+  const tracked = task.finally(() => { if (_baseInflight === tracked) _baseInflight = null; });
+  _baseInflight = tracked;
+  return _baseInflight;
 }
 // Messages runtime: inbox badge (realtime + polling), open-thread live updates, typing.
 let dmInboxUnsub = null, dmInboxUser = null, dmTimer = null, dmSub = null, dmSubConv = null, dmRt = false, dmTypingSent = 0, dmRefreshing = false;
@@ -3568,8 +3718,20 @@ async function loadJobs() {
 }
 async function loadRoute() {
   const [p0] = S.params, r = S.route;
-  if (r === 'crew') { const gsP = refreshGS(); const lim = S.feedLimit || 50; const [feed, pymk, nm] = await Promise.all([KallusAPI.listFeed(meId(), { tab: S.feedTab, category: S.feedCat, limit: lim }), PYMK_TABS.includes(S.feedTab) ? KallusAPI.peopleYouMayKnow(meId(), 12).catch(() => []) : Promise.resolve(S.pymk), ['everyone', 'nearby'].includes(S.feedTab) && !isEmployer() ? (loadBeta(), KallusAPI.newMembers(meId(), 10)).catch(() => S.newMembers || []) : Promise.resolve(S.newMembers)]); await gsP; Object.assign(S, { feed, pymk, newMembers: nm }); S.feedHasMore = feed.length >= lim && lim < 100;
-    if (S.nearAfter) { S.nearAfter = false; await loadBeta(); const nl = await KallusAPI.peopleNearMe(meId(), S.beta ? 40 : 8).catch(() => []); S.nearYou = nl; S.sheet = { key: 'intro' }; Promise.resolve(KallusAPI.onboardingMark('intro')).catch(() => {}); } }
+  if (r === 'crew') {
+    const fKey = 'feed:' + S.feedTab + ':' + S.feedCat;
+    if (!S.feed) { const cached = swrGet(fKey, { persist: true })?.data; if (cached && Array.isArray(cached.feed)) { S.feed = cached.feed; if (cached.pymk) S.pymk = cached.pymk; if (cached.newMembers) S.newMembers = cached.newMembers; render(); } }
+    const gsP = refreshGS(); const lim = S.feedLimit || 50;
+    const [feed, pymk, nm] = await Promise.all([
+      KallusAPI.listFeed(meId(), { tab: S.feedTab, category: S.feedCat, limit: lim }),
+      PYMK_TABS.includes(S.feedTab) ? KallusAPI.peopleYouMayKnow(meId(), 12).catch(() => []) : Promise.resolve(S.pymk),
+      ['everyone', 'nearby'].includes(S.feedTab) && !isEmployer() ? (loadBeta(), KallusAPI.newMembers(meId(), 10)).catch(() => S.newMembers || []) : Promise.resolve(S.newMembers),
+    ]);
+    await gsP; Object.assign(S, { feed, pymk, newMembers: nm }); S.feedHasMore = feed.length >= lim && lim < 100;
+    swrSet(fKey, { feed: feed.slice(0, 20), pymk, newMembers: nm }, { persist: true });
+    scheduleIdlePrefetch();
+    if (S.nearAfter) { S.nearAfter = false; await loadBeta(); const nl = await KallusAPI.peopleNearMe(meId(), S.beta ? 40 : 8).catch(() => []); S.nearYou = nl; S.sheet = { key: 'intro' }; Promise.resolve(KallusAPI.onboardingMark('intro')).catch(() => {}); }
+  }
   else if (r === 'crews' && p0 !== 'new') {
     if (!p0) { Object.assign(S, { crewPage: null, crewPosts: null, crewMiss: null }); return; }   // v81: directory, no single crew to load
     let crewPage, crewPosts;
@@ -3588,7 +3750,16 @@ async function loadRoute() {
   else if (r === 'connections') { const [connList, pymk] = await Promise.all([KallusAPI.listConnections(meId()), KallusAPI.peopleYouMayKnow(meId(), 18)]); Object.assign(S, { connList, pymk }); S.conns = Object.fromEntries(connList.map((c) => [c.user.id, c.status])); }
   else if (r === 'help') await refreshGS();
   else if (r === 'everyone') { await loadBeta(); S.everyone = isEmployer() ? [] : await KallusAPI.everyoneOnKallus(meId(), 300).catch(() => S.everyone || []); }
-  else if (r === 'search') { if (!S.sTowns) S.sTowns = await KallusAPI.peopleTowns(meId()).catch(() => []); await runSearch(); }
+  else if (r === 'search') {
+    if (searchIdle() && !S.sr) {
+      const hit = swrGet('search:idle', { persist: true })?.data;
+      if (hit && hit.sr) { S.sr = hit.sr; if (hit.pymk) S.pymk = hit.pymk; if (hit.sTowns) S.sTowns = hit.sTowns; render(); }
+    }
+    await Promise.all([
+      S.sTowns ? Promise.resolve(S.sTowns) : KallusAPI.peopleTowns(meId()).then((t) => { S.sTowns = t; }).catch(() => { S.sTowns = []; }),
+      runSearch(),
+    ]);
+  }
   else if (r === 'place') S.place = await KallusAPI.placeSummary(meId(), p0, S.params[1] || '');
   else if (r === 'u') { const [user, userPosts, userWork] = await Promise.all([KallusAPI.getProfile(p0), KallusAPI.listUserPosts(p0, meId()), KallusAPI.listWorkEntries(p0).catch(() => [])]); Object.assign(S, { user, userPosts, userWork }); S.userConn = meId() ? await KallusAPI.connectionState(meId(), p0).catch(() => null) : null; if (meId() && user?.kind === 'worker') S.userCreds = await KallusAPI.profileCredentials(meId(), user.id).catch(() => null); if (meId() && user?.id === meId()) S.userVis = await KallusAPI.getVisibility(meId()).catch(() => null); if (S.params[1] === 'connections' && meId()) S.userConns = await KallusAPI.userConnections(meId(), user.id, { limit: 300 }).catch(() => ({ private: false, total: 0, people: [] })); if (S.openAfter) { S.sheet = S.openAfter; S.openAfter = null; } }
   else if (r === 'compose') { if (!isEmployer()) await loadPP(); if (meId() && KallusAPI.coMyCompanies) S.coMine = await KallusAPI.coMyCompanies(meId()).catch(() => S.coMine || []); }
@@ -3596,7 +3767,17 @@ async function loadRoute() {
   else if (r === 'jobs') await loadJobs();
   else if (r === 'job') { S.jobDetail = await KallusAPI.getJob(p0); if (!isEmployer()) { S.apps = await KallusAPI.listApplications({ workerId: meId() }); if (!S.pp) await loadPP(); } }
   else if (r === 'company') S.myJobs = await KallusAPI.listJobs({ employerId: S.me.employerId });
-  else if (r === 'me') { await refreshGS(); S.myConn = await KallusAPI.connectionState(meId(), meId()).catch(() => null); if (!isEmployer()) S.myVis = await KallusAPI.getVisibility(meId()).catch(() => S.myVis || null); if (!isEmployer()) S.seeker = await KallusAPI.getSeeker(meId()); else if (LIVE && S.me?.employerId) S.companyCode = await KallusAPI.getCompanyCode(S.me.employerId); }
+  else if (r === 'me') {
+    const id = meId();
+    const [, myConn, myVis, seeker, coCode] = await Promise.all([
+      refreshGS().catch(() => {}),
+      KallusAPI.connectionState(id, id).catch(() => S.myConn || null),
+      !isEmployer() ? KallusAPI.getVisibility(id).catch(() => S.myVis || null) : Promise.resolve(S.myVis),
+      !isEmployer() ? KallusAPI.getSeeker(id).catch(() => S.seeker || null) : Promise.resolve(S.seeker),
+      LIVE && isEmployer() && S.me?.employerId ? KallusAPI.getCompanyCode(S.me.employerId).catch(() => S.companyCode || null) : Promise.resolve(S.companyCode),
+    ]);
+    if (meId() === id) { S.myConn = myConn; if (!isEmployer()) { S.myVis = myVis; S.seeker = seeker; } else if (coCode !== undefined) S.companyCode = coCode; swrSaveBase(); }
+  }
   else if (r === 'messages') {
     if (!p0 || p0 === 'requests') S.dmInbox = await KallusAPI.dmInbox(meId());
     else if (p0 === 'crews') S.cgInbox = await KallusAPI.crewChatInbox(meId());
@@ -3746,12 +3927,25 @@ async function runSearch() {
       searchIdle() && !S.pymk ? KallusAPI.peopleYouMayKnow(me, 12).catch(() => []) : Promise.resolve(S.pymk)]);
     if (seq !== searchSeq) return;
     S.sr = { people, projects, places }; S.pymk = pymk;
+    if (searchIdle()) swrSet('search:idle', { sr: S.sr, pymk: S.pymk, sTowns: S.sTowns || [] }, { persist: true });
   } catch (e) { if (seq === searchSeq) { toast(e.message, true); S.sr = S.sr || { people: [], projects: [], places: [] }; } }
   if (S.route === 'search') render();
 }
 document.addEventListener('input', (e) => { if (e.target.id !== 'sq') return; S.search.q = e.target.value; clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 260); });
-async function refresh({ base = true } = {}) {
-  try { if (base) await loadBase(); if (S.route !== 'auth' && S.route !== 'onboard' && S.route !== 'consent') await loadRoute(); S.error = null; } catch (e) { console.warn(e); toast(e.message, true); }
+async function refresh({ base = true, seq = _routeSeq, forceBase = true } = {}) {
+  try {
+    const needRoute = S.route !== 'auth' && S.route !== 'onboard' && S.route !== 'consent';
+    if (base && needRoute && S.me) {
+      await Promise.all([loadBase({ force: forceBase }), loadRoute()]);
+    } else {
+      if (base) await loadBase({ force: forceBase });
+      if (seq !== _routeSeq) return;
+      if (needRoute) await loadRoute();
+    }
+    if (seq !== _routeSeq) return;
+    S.error = null;
+  } catch (e) { if (seq !== _routeSeq) return; console.warn(e); toast(e.message, true); }
+  if (seq !== _routeSeq) return;
   render();
 }
 
@@ -3783,8 +3977,14 @@ async function route() {
       // v91: plain / (no deep link, not #/auth) shows the flagship landing page; #/auth and every remembered deep link keep the sign-in / invite screen.
       if ((!parts.length && !/^#\/?auth/.test(location.hash || '')) || parts[0] === 'how' || parts[0] === 'who' || parts[0] === 'showcase' || parts[0] === 'passport') r = 'landing'; } }   // v94: in-page landing anchors #showcase / #passport
     else {
-      if (!S.me) { try { await loadBase(); } catch (e) { console.warn(e); } }
-      if (S.me && S.consentOk === undefined) S.consentOk = await hasConsent();   // true / false; undefined (check failed) lets this visit through and re-checks next time
+      if (!S.me) {
+        try {
+          const [, consent] = await Promise.all([loadBase({ force: true }), S.consentOk === undefined ? hasConsent().catch(() => undefined) : Promise.resolve(S.consentOk)]);
+          if (S.consentOk === undefined) S.consentOk = consent;
+        } catch (e) { console.warn(e); }
+      } else if (S.consentOk === undefined) {
+        hasConsent().then((ok) => { if (ok === false && S.session) { S.consentOk = false; route(); } else if (ok === true) S.consentOk = true; }).catch(() => {});
+      }
       const incomplete = S.me && (!S.me.onboardedAt || (S.me.kind === 'employer' && !S.me.employerId));
       if (S.me && S.consentOk === false && !pub.includes(r)) r = 'consent';   // one-time screen: existing users (and any sign-up without a record) confirm 16+ and the Terms first
       else if (r === 'consent') r = incomplete ? 'onboard' : 'crew';
@@ -3810,9 +4010,11 @@ async function route() {
   S.route = r; S.params = parts.slice(1); trackHit(r);
   if (r === 'messages' && S.dmThread?.id !== parts[1]) { const pre = S.dmPrefill?.convId && S.dmPrefill.convId === parts[1] ? S.dmPrefill.text || '' : ''; if (pre) S.dmPrefill = null; S.dmThread = null; S.dmGone = null; S.dm = { ...S.dm, draft: pre, photo: null, warned: null, typingUntil: 0, busy: false, err: null, pick: (S.dm.pick || 0) + 1 }; }
   if (r === 'post') { S.post = null; S.comments = null; S.replyTo = null; } if (r === 'u') S.userConn = null; if (r === 'place') S.place = null; if (r === 'u') { S.user = null; S.userPosts = null; S.userWork = null; S.userCreds = null; S.userConns = null; S.userVis = null; } if (r === 'confirm') { S.confirm = null; S.confirmDispute = false; } if (r === 'share') S.shared = null; if (r === 'job') S.jobDetail = null; if (r === 'crews' && ![S.crewPage?.id, S.crewPage?.slug].includes(parts[1])) { S.crewPage = null; S.crewPosts = null; } if (r === 'crews') S.crewDraft = null;
+  const seq = ++_routeSeq;
   if (S.sheet) S.sheet = null;
   render(); window.scrollTo(0, 0);
-  await refresh();
+  await refresh({ base: !baseIsFresh(), forceBase: false, seq });
+  if (seq !== _routeSeq) return;
   if (LIVE) maybePromptHandle();
 }
 const go = (h) => { if (location.hash === h) route(); else location.hash = h; };
@@ -3947,7 +4149,7 @@ const ACTIONS = {
     toastUndo(`Deleted ${c.name}`, () => { const p = pendingCredDeletes.get(c.id); if (p) { clearTimeout(p.t); pendingCredDeletes.delete(c.id); } S.pp.credentials.splice(Math.min(i, S.pp.credentials.length), 0, c); render(); });
   },
   'share-post': async (d) => { const url = `${CONFIG.publicBase}/post/${d.id}`; if (navigator.share) { try { await navigator.share({ title: 'Kallus', text: 'Check out this post on Kallus', url }); } catch { /* dismissed */ } } else copyText(url); },
-  'delete-post': async (d) => { await run(() => KallusAPI.deletePost(d.id, meId()), 'Post deleted'); S.sheet = null; if (S.route === 'post') go('#/proof'); else refresh(); },
+  'delete-post': async (d) => { await run(() => KallusAPI.deletePost(d.id, meId()), 'Post deleted'); swrInvalidate('feed:'); S.sheet = null; if (S.route === 'post') go('#/proof'); else refresh(); },
   copy: (d) => copyText(d.text),
   'pick-scene': (d) => { S.compose.photos = []; S.compose.photo = { type: 'scene', scene: d.scene }; updateComposePreview(); aiFill(); },
   'clear-photo': () => { S.compose.photos = []; S.compose.photo = null; updateComposePreview(); },
@@ -3986,8 +4188,8 @@ const ACTIONS = {
   install: async () => { const e = S.installEvt; if (!e) return; e.prompt(); await e.userChoice.catch(() => {}); S.installEvt = null; render(); },
   'auth-tab': (d) => setState((s) => { s.authTab = d.tab; s.authMsg = null; }),
   'try-demo': () => { localStorage.setItem(DEMO_KEY, 'demo'); location.hash = '#/proof'; location.reload(); },
-  'exit-demo': () => { localStorage.removeItem(DEMO_KEY); location.hash = '#/auth'; location.reload(); },
-  'sign-out': async () => { await KallusAPI.signOut(); },
+  'exit-demo': () => { swrPurgeAll(); localStorage.removeItem(DEMO_KEY); location.hash = '#/auth'; location.reload(); },
+  'sign-out': async () => { swrPurgeAll(); await KallusAPI.signOut(); },
   'magic-link': async () => {
     const email = document.getElementById('si-email')?.value.trim();
     if (!email) return setState((s) => { s.authMsg = { err: true, text: 'Enter your email first.' }; });
@@ -4001,10 +4203,11 @@ const ACTIONS = {
     catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); }
   },
   'open-doc': async (d) => { const w = window.open('', '_blank'); try { const url = await KallusAPI.docUrl(d.path); if (w) w.location = url; else location.href = url; } catch (e) { w?.close(); toast(e.message, true); } },
-  reset: async () => { KallusAPI.reset(); S.jobApps = {}; S.lastLink = null; toast('Demo data reset'); refresh(); },
+  reset: async () => { swrPurgeAll(); KallusAPI.reset(); S.jobApps = {}; S.lastLink = null; toast('Demo data reset'); refresh(); },
 };
 async function switchRole(role) {
   if (role === S.role) return;
+  swrPurgeAll();
   S.role = role; try { localStorage.setItem('kallus.mvp1.role', role); } catch {}
   Object.assign(S, { conns: {}, connList: null, pymk: null, notifs: [], blocks: [], myConn: null, sr: null, sTowns: null, place: null, me: null, feed: null, pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {}, lastLink: null });
   toast(role === 'employer' ? 'Now viewing as Tess · Bridger Builders' : 'Now viewing as Cody · Electrician');
@@ -4033,6 +4236,16 @@ document.addEventListener('click', (e) => {
   if (el.tagName === 'A' && a !== 'close-sheet-nav') e.preventDefault();
   const fn = ACTIONS[a]; if (fn) fn({ ...el.dataset });
   if ((a === 'copy' || a === 'sch-copy') && el.tagName === 'BUTTON') flashCopied(el);
+});
+// v111: Deterministic hash navigation for all internal <a href="#/..."> links (fixes iOS standalone PWA / WKWebView dead taps)
+document.addEventListener('click', (e) => {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest?.('a[href^="#/"]');
+  if (!a || a.target || a.hasAttribute('download') || a.dataset.action) return;
+  const href = a.getAttribute('href');
+  if (!href) return;
+  e.preventDefault();
+  go(href);
 });
 document.getElementById('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); }); // backdrop tap
 document.getElementById('sheet').addEventListener('cancel', (e) => { e.preventDefault(); closeSheet(); });
@@ -4301,10 +4514,13 @@ function setupPWA() {
       if (evt === 'PASSWORD_RECOVERY') { localStorage.setItem('kallus-set-pw', '1'); setTimeout(() => { if (S.session) { S.sheet = { key: 'set-password' }; render(); } }, 1200); }
       const was = S.session?.user?.id, now = session?.user?.id; S.session = session;
       if (was === now) return;
-      Object.assign(S, { me: null, feed: null, pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {}, lastLink: null, companyCode: null, sheet: null, isAdmin: false, adminFor: null, adm: null, consentOk: undefined });
+      swrPurgeAll();
+      Object.assign(S, { me: null, feed: null, sr: null, crews: [], crewsReady: false, pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {}, lastLink: null, companyCode: null, sheet: null, isAdmin: false, adminFor: null, adm: null, admRep: null, coMine: null, consentOk: undefined });
+      if (now) swrHydrateBoot();
       setTimeout(() => { if (!now) { S.authTab = 'signin'; go('#/auth'); } else go(['auth', 'onboard'].includes(S.route) ? takeNext() || '#/proof' : location.hash || '#/proof'); }, 0);
     });
   }
+  swrHydrateBoot();
   await route();
   if (LIVE) setTimeout(() => { if (S.session && localStorage.getItem('kallus-set-pw')) { S.sheet = { key: 'set-password' }; render(); } }, 1500);
 })();
@@ -4799,15 +5015,17 @@ function trackHit(r) {
 }
 async function loadAdmin() {
   if (!LIVE || !S.isAdmin) return;
-  const { data, error } = await KallusAPI.adapter.sb.rpc('admin_stats', { p_range: S.admRange || '30d' });
-  if (error) { S.adm = { error: error.message || 'Could not load stats' }; return; }
-  S.adm = data; S.admAt = Date.now();
-  S.admFb = await KallusAPI.adminFeedback(50).catch(() => S.admFb || null);
-  [S.admAi, S.admCos, S.admDisp] = await Promise.all([
+  const range = S.admRange || '30d';
+  const [statsRes, fb, ai, cos, disp] = await Promise.all([
+    KallusAPI.adapter.sb.rpc('admin_stats', { p_range: range }),
+    KallusAPI.adminFeedback(50).catch(() => S.admFb || null),
     KallusAPI.adapter.sb.rpc('admin_ai_quality').then(({ data: q, error: qe }) => (qe ? null : q)).catch(() => null),
     KallusAPI.adapter.sb.rpc('admin_companies', { p_limit: 100 }).then(({ data: c, error: ce }) => (ce ? null : c)).catch(() => S.admCos || null),
     KallusAPI.adapter.sb.rpc('admin_dispatch_posts', { p_limit: 100 }).then(({ data: d, error: de }) => (de ? null : d)).catch(() => S.admDisp || null),
   ]);
+  if (statsRes.error) { S.adm = { error: statsRes.error.message || 'Could not load stats' }; return; }
+  S.adm = statsRes.data; S.admAt = Date.now(); S.admFb = fb; S.admAi = ai; S.admCos = cos; S.admDisp = disp;
+  swrSet('admin:' + range, { adm: S.adm, admFb: fb, admAi: ai, admCos: cos, admDisp: disp }, { persist: true });
 }
 const admN = (n) => { n = Number(n || 0); return n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}k` : String(n); };
 function admDelta(d7, p7) {
@@ -4878,7 +5096,7 @@ function viewAdmin() {
   const head = `<div class="adm-head"><div><h2>Kallus at a glance</h2><div class="xs muted">${a?.generated_at ? `Updated ${new Date(a.generated_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })} · test accounts excluded` : 'Loading…'}</div></div>
     <button class="iconbtn${S.admBusy ? ' spin' : ''}" type="button" data-action="adm-refresh" aria-label="Refresh"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button></div>
     <div class="seg adm-seg" role="group" aria-label="Range">${[['7d', '7 days'], ['30d', '30 days'], ['all', 'All time']].map(([k, l]) => `<button type="button" data-action="adm-range" data-range="${k}" aria-pressed="${range === k}">${l}</button>`).join('')}</div>`;
-  if (!a) return `<div class="adm">${head}<div class="adm-grid">${skel(4)}</div></div>`;
+  if (!a) return `<div class="adm">${head}<div class="adm-grid hero" aria-busy="true" aria-label="Loading metrics"><div class="skel sm"></div><div class="skel sm"></div><div class="skel sm"></div><div class="skel sm"></div></div></div>`;
   if (a.error) return `<div class="adm">${head}${empty(esc(a.error))}</div>`;
   const t = a.tiles || {}, T = (k) => t[k] || { total: 0, d7: 0, p7: 0 }, u = a.users || {}, act = a.active || {}, tr = a.traffic || {}, ser = a.series || [];
   const posts = { total: T('photos').total + T('clips').total, d7: T('photos').d7 + T('clips').d7, p7: T('photos').p7 + T('clips').p7 };
@@ -5219,10 +5437,18 @@ async function accountFn(body) {
 // member status (suspension) + admin badge, loaded once per session
 async function loadModStatus() {
   if (!LIVE || !meId() || S.modLoading) return; S.modLoading = true;
+  const prevSusp = !!S.modStatus?.suspended, prevOpen = S.admOpen;
   try {
-    S.modStatus = await sbCall((sb) => sb.rpc('my_moderation_status')).catch(() => null);
-    if (S.isAdmin) S.admOpen = await sbCall((sb) => sb.rpc('admin_open_reports')).catch(() => null);
-  } finally { S.modLoaded = meId(); S.modLoading = false; render(); }
+    const [modStatus, admOpen] = await Promise.all([
+      sbCall((sb) => sb.rpc('my_moderation_status')).catch(() => null),
+      S.isAdmin ? sbCall((sb) => sb.rpc('admin_open_reports')).catch(() => null) : Promise.resolve(S.admOpen),
+    ]);
+    S.modStatus = modStatus;
+    if (S.isAdmin) S.admOpen = admOpen;
+  } finally {
+    S.modLoaded = meId(); S.modLoading = false;
+    if (!!S.modStatus?.suspended !== prevSusp || S.admOpen !== prevOpen) render();
+  }
 }
 const ensureMod = () => { if (LIVE && meId() && S.modLoaded !== meId() && !S.modLoading) setTimeout(loadModStatus, 0); };
 const suspendedBanner = () => (S.modStatus?.suspended ? '<section class="card section susp-banner" role="alert"><b>Your account is suspended</b><p class="sm" style="margin:4px 0 0">You can still look around, but you can’t post, comment or message right now. Questions? Email <a href="mailto:' + LEGAL.email + '">' + LEGAL.email + '</a>.</p></section>' : '');
@@ -5231,8 +5457,12 @@ const suspendedBanner = () => (S.modStatus?.suspended ? '<section class="card se
 const REP_KIND = { post: 'Post', user: 'Person', comment: 'Comment', crew: 'Crew' };
 async function loadReports() {
   if (!LIVE || !S.isAdmin) return;
-  try { const d = await sbCall((sb) => sb.rpc('admin_reports', { p_status: S.admRepTab || 'open', p_limit: 100 })); S.admRep = d; S.admOpen = d.open; }
-  catch (e) { S.admRep = { error: e.message }; }
+  const tab = S.admRepTab || 'open';
+  try {
+    const d = await sbCall((sb) => sb.rpc('admin_reports', { p_status: tab, p_limit: 100 }));
+    S.admRep = d; S.admOpen = d.open;
+    swrSet('admin:reports:' + tab, d, { persist: true });
+  } catch (e) { S.admRep = { error: e.message }; }
 }
 { const la = loadAdmin; loadAdmin = async () => { await Promise.all([la(), loadReports()]); }; }
 const repWho = (u) => (u ? avBox(u.name, u.color, pubUrl(u.avatar), 'sm') + '<span class="grow" style="min-width:0"><b class="sm">' + esc(u.name || 'Member') + '</b>' + (u.handle ? ' <span class="xs muted">@' + esc(u.handle) + '</span>' : '') + (u.suspended ? ' <span class="pill bad tiny">Suspended</span>' : '') + '</span>' : '<span class="xs muted">Deleted account</span>');
@@ -5257,10 +5487,23 @@ function repCard(r) {
     + '<div class="xs muted rep-by">Reported by ' + esc(r.reporter?.name || 'a member') + (open ? '' : ' · ' + (r.status === 'actioned' ? 'Action taken' : 'Dismissed')) + '</div>'
     + '<div class="row wrap rep-acts">' + acts.join('') + '</div></article>';
 }
+function admRepSkel() {
+  return '<div class="adm-sk-list" aria-busy="true" aria-label="Loading reports">'
+    + '<div class="adm-sk-card"><div class="boot-sk-line w40"></div><div class="boot-sk-line w85"></div><div class="boot-sk-line w65"></div></div>'
+    + '<div class="adm-sk-card"><div class="boot-sk-line w40"></div><div class="boot-sk-line w65"></div></div></div>';
+}
+function admRepEmpty(tab) {
+  const copy = tab === 'open'
+    ? ['No open reports', 'All caught up. New member reports will appear here for review within 24 hours.']
+    : tab === 'dismissed'
+      ? ['No dismissed reports', 'Reports you dismiss without taking moderation action will show up here.']
+      : ['No actioned reports', 'Reports where content was removed or an account was suspended will show up here.'];
+  return '<div class="adm-empty" role="status"><span class="adm-empty-ic" aria-hidden="true">' + icon('i-shield') + '</span><b>' + copy[0] + '</b><p>' + copy[1] + '</p></div>';
+}
 function reportsSection() {
   const d = S.admRep, tab = S.admRepTab || 'open', n = Number(S.admOpen || 0);
   const seg = '<div class="seg adm-seg" role="group" aria-label="Report status">' + [['open', 'Open'], ['dismissed', 'Dismissed'], ['actioned', 'Action taken']].map(([k, l]) => '<button type="button" data-action="adm-rep-tab" data-tab="' + k + '" aria-pressed="' + (tab === k) + '">' + l + (k === 'open' && n ? ' <span class="cnt">' + n + '</span>' : '') + '</button>').join('') + '</div>';
-  const body = !d ? skel(2) : d.error ? empty(esc(d.error)) : d.rows.length ? '<div class="stack">' + d.rows.map(repCard).join('') + '</div>' : empty(tab === 'open' ? 'No open reports. Nice and quiet.' : 'Nothing here yet.');
+  const body = !d ? admRepSkel() : d.error ? empty(esc(d.error)) : (d.rows && d.rows.length) ? '<div class="stack" style="margin-top:12px">' + d.rows.map(repCard).join('') + '</div>' : admRepEmpty(tab);
   return '<section class="adm-reports" id="adm-reports"><div class="row between"><h2 style="margin:0">Reports' + (n ? ' <span class="pill bad">' + n + ' open</span>' : '') + '</h2></div><p class="xs muted" style="margin:2px 0 10px">Act on every report within 24 hours. Hide or remove the content, suspend the person, or dismiss it.</p>' + seg + body + '</section>';
 }
 { const va = VIEWS.admin; VIEWS.admin = () => (S.isAdmin ? reportsSection() : '') + va(); }
@@ -5315,6 +5558,7 @@ Object.assign(FORMS, {
     catch (e) { toast(e.message, true); if (b) { b.disabled = false; b.textContent = 'Delete my account forever'; } return; }
     try { sessionStorage.setItem('kallus.goodbye', '1'); } catch {}
     S.sheet = null; S.goodbye = true;
+    swrPurgeAll();
     try { await KallusAPI.signOut(); } catch {}
     try { localStorage.removeItem('kallus-set-pw'); } catch {}
     go('#/auth'); render();
@@ -6402,7 +6646,7 @@ function viewCrewsList() {
   return `<div class="cl" id="cl">
     <div class="cl-head"><div class="grow" style="min-width:0"><h2 class="cl-title">Crews</h2><p class="sm muted cl-sub">Join a crew to share work and chat with your trade.</p></div><a class="btn small gold cl-start" href="#/crews/new">${icon('i-plus')} Start a crew</a></div>
     <div class="sbar cl-sbar"><span class="sbar-ic">${icon('i-search')}</span><label for="cl-q" class="sr-only">Find a crew</label><input id="cl-q" type="search" class="input" value="${esc(q)}" placeholder="Crew, trade, town or keyword" autocomplete="off" maxlength="60" enterkeyhint="search"><button class="clink sbar-x" id="cl-x" type="button" data-action="crews-clear" aria-label="Clear"${q ? '' : ' hidden'}>${icon('i-x')}</button></div>
-    <div id="cl-body">${ready ? crewsDirBody() : `<div class="cl-sk" aria-busy="true" aria-label="Loading crews">${skel(3)}</div>`}</div>
+    <div id="cl-body">${ready ? crewsDirBody() : `<div class="cl-sk" aria-busy="true" aria-label="Loading crews"><div class="skel row"></div><div class="skel row"></div><div class="skel row"></div><div class="skel row"></div></div>`}</div>
   </div>`;
 }
 // Typing filters in place: only the list (and its tabs/count) change, so the search box keeps focus and the caret.

@@ -1,9 +1,23 @@
-/* Kallus service worker. App shell is network-first and revalidates with the server (cache: 'no-cache'), so a stale HTTP-cached app.js can never be paired with a newer index.html. Token links and other origins are never cached. */
-const CACHE = 'kallus-live-v110';
+/* Kallus service worker v111.
+ * - Content-hashed (?v=...) and vendored static assets are cache-first (instant 0ms cold launch).
+ * - HTML shell uses network-with-fast-cache-fallback (450ms race) + background refresh so iOS PWA never stalls.
+ * - Supabase, /api/*, and token paths (/c/*, /p/*, /auth/*) always bypass Cache Storage.
+ */
+const CACHE = 'kallus-live-v111';
 const TOKEN_PATH = /^\/(c|p|auth)(\/|$)/;
+const IMMUTABLE_EXT = /\.(?:png|webp|jpg|jpeg|svg|ico|woff2?)$/i;
+const PRECACHE = [
+  './',
+  './index.html',
+  './app.js?v=f0c39bb337',
+  './app.css?v=05a666208d',
+  './vendor/supabase-js.mjs',
+  './vendor/qrcode.mjs?v=e3793ea824',
+  './places.mjs?v=65969f86e3',
+];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './app.js?v=a3a6626154', './app.css?v=23bf296462', './vendor/qrcode.mjs?v=e3793ea824', './places.mjs?v=65969f86e3'])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
@@ -12,17 +26,29 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Supabase REST, Auth, Storage, and Realtime stay on the network. Never write them to Cache Storage.
   if (url.origin !== location.origin) return;
-  // Media redirects (/api/m) and other API calls go straight to the network (v71).
   if (url.pathname.startsWith('/api/')) return;
-  // Foreman and passport links carry the secret in the path. Do not cache them or serve a stale copy offline.
   if (TOKEN_PATH.test(url.pathname)) return;
-  e.respondWith(fetch(req, { cache: 'no-cache' }).then((res) => {
-    if (res.ok) {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(req, copy));
-    }
-    return res;
-  }).catch(() => caches.match(req).then((r) => r || caches.match('./index.html'))));
+  const isHashed = url.searchParams.has('v') || url.pathname.startsWith('/vendor/') || IMMUTABLE_EXT.test(url.pathname);
+  if (isHashed) {
+    e.respondWith(caches.match(req).then((cached) => {
+      if (cached) return cached;
+      return fetch(req).then((res) => {
+        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+        return res;
+      });
+    }));
+    return;
+  }
+  e.respondWith((async () => {
+    const cached = (await caches.match(req)) || (req.mode === 'navigate' ? await caches.match('./index.html') : null);
+    const netP = fetch(req, { cache: 'no-cache' }).then((res) => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+      return res;
+    });
+    if (!cached) return netP.catch(() => caches.match('./index.html'));
+    const timeoutP = new Promise((resolve) => setTimeout(() => resolve(null), 450));
+    const winner = await Promise.race([netP.catch(() => null), timeoutP]);
+    return winner || cached;
+  })());
 });
