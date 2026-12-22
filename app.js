@@ -9737,7 +9737,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     const own = ctx.own && !ctx.share;
     const range = dateRange(c.work);
     const dcover = c.cover_url ? '<img src="' + esc(mUrlSafe(c.cover_url)) + '" alt="" loading="lazy">' : coverOf(c.work.find((w) => w.photos && w.photos[0]) || c.work[0]);
-    return back + '<section class="pc-detail"><div class="pc-dcover' + (dcover ? '' : ' empty') + '">' + (dcover || '<span class="pc-ph" aria-hidden="true">🗂️</span>') + (c.only_me && ctx.own ? '<span class="om-badge pc-lock">🔒 Only me</span>' : '') + '</div><div class="pc-dh"><h3>' + esc(c.title) + (c.only_me && ctx.own ? ' <span class="om-badge">🔒 Only me</span>' : '') + '</h3>'
+    return back + '<section class="pc-detail"><div class="pc-dcover' + (dcover ? '' : ' empty') + '">' + (dcover || '<span class="pc-ph" aria-hidden="true">🗂️</span>') + (c.only_me && ctx.own ? '<span class="om-badge pc-lock">🔒 Only me</span>' : '') + '</div><div class="pc-dh"><h3>' + esc(c.title) + '</h3>'
       + '<div class="xs muted">' + c.work.length + (c.work.length === 1 ? ' job' : ' jobs') + (range ? ' · ' + esc(range) : '') + '</div>'
       + (c.description ? '<p class="sm pc-desc">' + esc(c.description) + '</p>' : '') + '</div>'
       + (own ? '<div class="row wrap pc-acts"><button class="btn small" type="button" data-action="pc-addwork" data-id="' + esc(c.id) + '">' + icon('i-plus') + ' Add work</button><button class="btn small ghost" type="button" data-action="pc-edit" data-id="' + esc(c.id) + '">Edit</button><button class="btn small ghost bad" type="button" data-action="pc-delete" data-id="' + esc(c.id) + '">Delete collection</button></div>' : '')
