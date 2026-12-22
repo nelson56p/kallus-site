@@ -1371,7 +1371,7 @@ const pubUrl = (path) => (path ? (/^(https?:|data:|blob:|\/)/.test(path) ? path 
 const pubClip = (path) => (path ? { url: mUrl('c', path), path } : null);
 const pubPhoto = (path) => ({ type: 'upload', src: mUrl('p', path), alt: 'Work photo' });
 const CREW_COLS = 'id, name, emoji, kind, trade, description, created_at, slug, icon, color, sort_order, is_system, region, member_count, crew_only, crew_type, is_school_cohort, school_name, program, cohort_term, instructor_name, school_verified, public_roster, avatar_url, card_url';
-const WORK_COLS = 'id, worker_id, description, trade, town, region, work_date, tags, photo_paths, crew_id, post_id, vouched_by, vouched_name, vouch_note, vouched_at, created_at, media_type, video_path, video_duration, company_id, company_name, company_status, company_confirmed_at, crew:crews(id, name, icon, color), company:employers(id, name, created_by)';
+const WORK_COLS = 'only_me, id, worker_id, description, trade, town, region, work_date, tags, photo_paths, crew_id, post_id, vouched_by, vouched_name, vouch_note, vouched_at, created_at, media_type, video_path, video_duration, company_id, company_name, company_status, company_confirmed_at, crew:crews(id, name, icon, color), company:employers(id, name, created_by)';
 const Row = {
   lite: (r) => r && ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, title: r.title, trade: r.trade, city: r.city, color: r.color, avatarUrl: pubUrl(r.avatar_url), employerId: r.employer_id ?? null, workStatus: r.work_status || null, businessName: r.business_name || null, hiring: !!r.hiring, badge: { verified: !!r.verified, identity: !!r.identity_verified } }),
   profile: (r) => ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, trade: r.trade, title: r.title, city: r.city, region: r.region, country: r.country || '', lat: r.lat, lng: r.lng, color: r.color, avatarUrl: pubUrl(r.avatar_url), bio: r.bio, passions: r.passions || [], identityVerified: r.identity_verified, employerId: r.employer_id, workStatus: r.work_status || null, businessName: r.business_name || null, hiring: !!r.hiring, joinedAt: r.created_at, onboardedAt: r.onboarded_at ?? null, handleChosen: r.handle_chosen ?? null,
@@ -1383,12 +1383,13 @@ const Row = {
     companyId: r.company_id || null,
     company: r.company_id ? { id: r.company_id, name: r.company_name, slug: r.company_slug, logo_url: r.company_logo_url, verified: !!r.company_verified, trade: r.company_trade || null } : null,
     likeCount: r.like_count, commentCount: r.comment_count, liked: likedIds.has(r.id), reportedByMe: reportedIds.has(r.id),
+    onlyMe: !!r.only_me,
     hourEntry: r.hour_entry_hours ? { hours: Number(r.hour_entry_hours), status: 'confirmed', confirmedByName: r.hour_entry_confirmed_by, workDate: r.hour_entry_date } : null }),
   comment: (r) => ({ id: r.id, postId: r.post_id, workEntryId: r.work_entry_id || null, parentId: r.parent_id || null, authorId: r.author_id, body: r.body, createdAt: r.created_at, author: Row.lite(r.author) }),
   entry: (r) => ({ id: r.id, workerId: r.worker_id, engagementId: r.engagement_id, workDate: r.work_date, hours: Number(r.hours), description: r.description, jobsite: r.jobsite, foremanName: r.foreman_name, foremanContact: r.foreman_contact, photos: (r.photo_paths || []).map((p) => ({ type: 'upload', src: p })), status: r.status, token: r.confirm_token, tokenExpiresAt: r.token_expires_at, confirmedByName: r.confirmed_by_name, confirmedAt: r.confirmed_at, foremanNote: r.foreman_note, createdAt: r.created_at }),
   engagement: (r) => ({ id: r.id, workerId: r.worker_id, employerName: r.employer_name, employerId: r.employer_id, role: r.role, city: r.city, region: r.region, startedOn: r.started_on, endedOn: r.ended_on, priorReportedHours: Number(r.prior_reported_hours) }),
   credential: (r) => ({ id: r.id, workerId: r.worker_id, name: r.name, kind: r.kind, issuer: r.issuer, number: r.number, region: r.region, issuedOn: r.issued_on, expiresOn: r.expires_on, fileName: r.document_path?.split('/').pop() || null, documentPath: r.document_path || null, reminderDays: r.reminder_days, createdAt: r.created_at }),
-  work: (r) => ({ id: r.id, workerId: r.worker_id, description: r.description, trade: r.trade, town: r.town, region: r.region, workDate: r.work_date, tags: r.tags || [], photos: (r.photo_paths || []).map(pubPhoto), crewId: r.crew_id, crew: r.crew || null, postId: r.post_id, vouched: !!r.vouched_by, vouchedById: r.vouched_by, vouchedName: r.vouched_name, vouchNote: r.vouch_note, vouchedAt: r.vouched_at, createdAt: r.created_at, video: r.stream_uid ? { provider: 'stream', uid: r.stream_uid, status: r.stream_status || 'ready', url: '', duration: Number(r.video_duration) || 0 } : r.video_path ? { ...pubClip(r.video_path), duration: Number(r.video_duration) || 0 } : null,
+  work: (r) => ({ id: r.id, workerId: r.worker_id, description: r.description, trade: r.trade, town: r.town, region: r.region, workDate: r.work_date, tags: r.tags || [], photos: (r.photo_paths || []).map(pubPhoto), crewId: r.crew_id, crew: r.crew || null, postId: r.post_id, vouched: !!r.vouched_by, vouchedById: r.vouched_by, vouchedName: r.vouched_name, vouchNote: r.vouch_note, vouchedAt: r.vouched_at, createdAt: r.created_at, onlyMe: !!r.only_me, video: r.stream_uid ? { provider: 'stream', uid: r.stream_uid, status: r.stream_status || 'ready', url: '', duration: Number(r.video_duration) || 0 } : r.video_path ? { ...pubClip(r.video_path), duration: Number(r.video_duration) || 0 } : null,
     company: r.company_name ? { id: r.company_id || null, name: r.company?.name || r.company_name, ownerId: r.company_id ? r.company?.created_by || null : null, status: r.company_id ? r.company_status || null : null, confirmedAt: r.company_confirmed_at || null } : null }),
   grant: (r) => ({ id: r.id, workerId: r.worker_id, token: r.token, label: r.label, fields: r.fields, expiresAt: r.expires_at, revokedAt: r.revoked_at, viewCount: r.view_count, lastViewedAt: r.last_viewed_at, createdAt: r.created_at, purpose: r.purpose }),
   job: (r) => ({ id: r.id, employerId: r.employer_id, postedBy: r.posted_by, title: r.title, trade: r.trade, city: r.city, region: r.region, country: r.country || '', lat: r.lat, lng: r.lng, payMin: Number(r.pay_min), payMax: Number(r.pay_max), payUnit: r.pay_unit, type: r.job_type, startDate: r.start_date, requirements: r.requirements || [], minConfirmedHours: r.min_confirmed_hours, description: r.description, createdAt: r.created_at, status: r.status, employer: r.employer && { id: r.employer.id, name: r.employer.name, verified: r.employer.verified, color: r.employer.color, city: r.employer.city }, applicantCount: r.applicants?.[0]?.count ?? 0 }),
@@ -1678,8 +1679,8 @@ class SupabaseAdapter {
   async _uploadClip(userId, v) { const mt = clipType(v.blob?.type || v.mime); const path = `${userId}/clips/${crypto.randomUUID()}.${mt === 'video/webm' ? 'webm' : mt === 'video/quicktime' ? 'mov' : 'mp4'}`; await this._q(this.sb.storage.from('post-clips').upload(path, v.blob, { contentType: mt, cacheControl: '31536000' })); return path; }
   async createPost(authorId, d) { const photoPaths = await this._uploadPhotos('post-photos', authorId, (d.photos || []).slice(0, 10)); const sv = d.video?.provider === 'stream' ? d.video : null; const clip = d.video && !sv ? await this._uploadClip(authorId, d.video).catch(async (e) => { if (photoPaths.length) await this.sb.storage.from('post-photos').remove(photoPaths).catch(() => {}); throw e; }) : null;
     try {
-      const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId, company_id: d.companyId || null, ...(clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : sv ? { video_provider: 'stream', stream_uid: sv.uid, video_duration: Math.round(sv.duration * 10) / 10 } : {}) }).select('id').single());
-      if (d.companyId && photoPaths.length) {
+      const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId, company_id: d.onlyMe ? null : d.companyId || null, only_me: !!d.onlyMe, ...(clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : sv ? { video_provider: 'stream', stream_uid: sv.uid, video_duration: Math.round(sv.duration * 10) / 10 } : {}) }).select('id').single());
+      if (d.companyId && photoPaths.length && !d.onlyMe) {
         await this.sb.from('company_photos').insert({ company_id: d.companyId, uploaded_by: authorId, photo_path: photoPaths[0], caption: (d.body || '').trim().slice(0, 140) || null, trade: S.me?.trade || null, city: S.me?.city || null, post_id: r.id }).catch(() => {});
       }
       return this.getPost(r.id, authorId);
@@ -1695,6 +1696,7 @@ class SupabaseAdapter {
     const keep = new Set(used.flatMap((w) => w.photo_paths || [])); const drop = paths.filter((p) => !keep.has(p)); if (drop.length) await this.sb.storage.from('post-photos').remove(drop);
   }
   async reportPost(postId, reporterId, { reason, note }) { await this._q(this.sb.from('post_reports').insert({ post_id: postId, reporter_id: reporterId, reason, note })); return {}; }
+  async setOnlyMe({ postId = null, workId = null }, onlyMe) { return this._q(this.sb.rpc('set_only_me', { p_only_me: !!onlyMe, p_post: postId, p_work: workId })); }
   async listWorkEntries(workerId) { return (await this._q(this.sb.from('work_entries').select(WORK_COLS).eq('worker_id', workerId).order('work_date', { ascending: false }).order('created_at', { ascending: false }).limit(120))).map(Row.work); }
   async addWorkEntry(workerId, d) {
     const v = Domain.workInput(d);
@@ -1711,7 +1713,7 @@ class SupabaseAdapter {
       catch (e) { console.warn('work → Vibe post', e); postFailed = true; }
     }
     try {
-      const r = await this._q(this.sb.from('work_entries').insert({ description: v.description, trade: v.trade, town: v.town, region: v.region, work_date: v.workDate, tags: v.tags, photo_paths: paths, crew_id: v.crewId, post_id: postId, ...cv }).select(WORK_COLS).single());
+      const r = await this._q(this.sb.from('work_entries').insert({ description: v.description, trade: v.trade, town: v.town, region: v.region, work_date: v.workDate, tags: v.tags, photo_paths: paths, crew_id: v.crewId, post_id: postId, only_me: !!d.onlyMe, ...cv }).select(WORK_COLS).single());
       return { ...Row.work(r), postFailed };
     } catch (e) {
       if (postId) await this.sb.from('posts').delete().eq('id', postId);
@@ -1811,7 +1813,7 @@ async function createAdapter() {
   return new MockAdapter({ latency: CONFIG.mockLatencyMs, storageKey: PREVIEW ? PREVIEW_DB_KEY : CONFIG.storageKey });   // v78: preview keeps its own demo data, apart from the signed-out demo
 }
 const API_METHODS = ['setCrewMemberRole', 'crewChatInbox', 'crewChatMute', 'crewChatMuteMember', 'dmInbox', 'dmUnread', 'dmOpen', 'dmThread', 'dmSend', 'dmMarkRead', 'dmRespond', 'dmDelete', 'dmSubscribe', 'dmSubscribeInbox', 'listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
-  'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'getStarted', 'onboardingMark', 'submitFeedback', 'adminFeedback', 'profileCredentials', 'userConnections', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'searchCompanies', 'setWorkCompany', 'respondWorkCompany', 'companyRequests', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
+  'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'getStarted', 'onboardingMark', 'submitFeedback', 'adminFeedback', 'profileCredentials', 'userConnections', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'setOnlyMe', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'searchCompanies', 'setWorkCompany', 'respondWorkCompany', 'companyRequests', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
   'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'sendReset', 'setPassword', 'signOut', 'completeOnboarding', 'createCompany', 'setHiring', 'joinCompany', 'getCompanyCode', 'docUrl'];
 const KallusAPI = {
@@ -2602,9 +2604,10 @@ function postCard(p, full = false, opts = {}) {
   if (p.reportedByMe) return `<div class="empty">You reported this post. A moderator will review it.</div>`;
   const photo = p.photos?.[0], a = p.author || {}; const c = p.crew ? crewOf(p.crew) : null;
   const place = [p.city, c ? `<a href="${crewHref(c)}">${esc(c.name)}</a>` : ''].filter(Boolean);
+  const privBadge = p.onlyMe ? `<span class="pill om-badge" title="Only you can see this">🔒 Only me</span>` : '';
   return `<article class="ig${full ? ' full' : ''}" aria-label="Post by ${esc(a.displayName)}">
     <header class="ig-h">${av(a, 'sm')}<div class="ig-meta"><div class="ig-nl"><a class="ig-n" href="#/u/${esc(a.id)}">${esc(a.displayName)}</a>${seal(a.badge?.verified)}</div><div class="ig-l2">${a.handle ? `@${esc(a.handle)}` : ''}${place.length ? ` · ${place.map((x) => (x.startsWith('<a') ? x : esc(x))).join(' · ')}` : ''}</div></div>
-      <button class="iconbtn ig-more" type="button" data-action="post-menu" data-id="${esc(p.id)}" aria-label="More options">${icon('i-more')}</button></header>
+      ${privBadge}<button class="iconbtn ig-more" type="button" data-action="post-menu" data-id="${esc(p.id)}" aria-label="More options">${icon('i-more')}</button></header>
     ${p.company ? `<div class="duo-bar" aria-label="Duo Proof attribution"><span class="duo-pill">DUO PROOF</span><a class="duo-side duo-wk" href="#/u/${esc(a.id)}" title="${esc(a.displayName || 'Worker')}"><span class="duo-nm">${esc(a.displayName || 'Worker')}</span></a><span class="duo-x" aria-hidden="true">×</span><a class="duo-side duo-co" href="#/company/${encodeURIComponent(p.company.slug || p.company.id)}">${p.company.logo_url ? `<img class="duo-co-ic" src="${esc(pubUrl(p.company.logo_url))}" alt="">` : `<span class="duo-co-mono" aria-hidden="true">${esc((p.company.name || 'C').slice(0, 2).toUpperCase())}</span>`}<span class="duo-nm">${esc(p.company.name)}</span>${p.company.verified ? '<span class="duo-v" title="Verified company" aria-label="Verified company">✓</span>' : ''}</a></div>` : ''}
     ${photo && p.video ? clipHtml(p) : photo && phMulti(p) ? multiPhotoHtml(p, !!(full || opts?.eager)) : photo ? `<a href="#/post/${esc(p.id)}" class="photo ig-ph" data-post-photo="${esc(p.id)}" style="aspect-ratio:${phRatio(photo)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo, false, { eager: !!(full || opts?.eager) })}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : `<div class="ig-text">${esc(p.body || '')}</div>`}
     <div class="ig-acts">
@@ -2652,7 +2655,7 @@ function viewCrew() {
   const extra = S.feedTab === 'connections' ? connFeedHead()
     : ['following', 'trades'].includes(S.feedTab) ? `<details class="ig-trades"><summary>Trades you follow</summary><div class="chips" style="margin-top:8px">${Object.entries(TRADES).map(([k, v]) => `<button class="chip" type="button" data-action="follow" data-type="trade" data-id="${k}" aria-pressed="${isFollowing('trade', k) || S.me?.trade === k}" ${S.me?.trade === k ? 'disabled title="Your trade"' : ''}>${isFollowing('trade', k) || S.me?.trade === k ? '✓ ' : '+ '}${esc(v)}</button>`).join('')}</div></details>`
     : S.feedTab === 'nearby' ? `<p class="xs muted ig-near">${icon('i-pin')} Within ${CONFIG.nearbyMiles} mi of ${esc(S.me?.city || '')}</p>` : '';
-  const show = S.feedShow || 6, f = S.feed;
+  const show = S.feedShow || 6, f = S.feed ? S.feed.filter((p) => !p.onlyMe) : S.feed;
   const list = !f ? skelCard() + skelCard()
     : f.length ? f.slice(0, show).map((p, i) => postCard(p, false, { eager: i < 2 }) + (i === 1 && PYMK_TABS.includes(S.feedTab) ? pymkRow() : '')).join('') + (f.length < 2 && PYMK_TABS.includes(S.feedTab) ? pymkRow() : '')
       + (f.length > show || S.feedHasMore ? `<div id="feed-more">${skelCard()}</div>` : `<p class="ig-end">You’re all caught up</p>`)
@@ -2773,7 +2776,7 @@ function viewCrewPage() {
   ${crewVisCard(c, leads)}
   ${crewPostsLocked(c, own) ? '<div class="sec-h"><h3>Posts</h3></div><div class="empty crew-posts-lock">' + icon('i-lock') + '<b>Posts are visible to the crew</b><span class="xs muted">Join to see what the crew shares.</span></div>' : ''}
   <div class="sec-h"${crewPostsLocked(c, own) ? ' hidden' : ''}><h3>Posts${c.crew_only ? ' <span class="pill cv-pill">' + icon('i-lock') + ' Crew only</span>' : ''}</h3><span class="xs muted">${S.crewPosts ? S.crewPosts.length : ''}</span></div>
-  <div class="stack"${crewPostsLocked(c, own) ? ' hidden' : ''}>${!S.crewPosts ? skel(1) : S.crewPosts.length ? S.crewPosts.map((p) => postCard(p)).join('') : empty(c.isMember ? 'No posts yet. Be the first to post to this crew.' : 'No posts yet. Join and be the first.')}</div>`;
+  <div class="stack"${crewPostsLocked(c, own) ? ' hidden' : ''}>${!S.crewPosts ? skel(1) : S.crewPosts.some((p) => !p.onlyMe) ? S.crewPosts.filter((p) => !p.onlyMe).map((p) => postCard(p)).join('') : empty(c.isMember ? 'No posts yet. Be the first to post to this crew.' : 'No posts yet. Join and be the first.')}</div>`;
 }
 const AI_PRIVACY = 'Kallus uses captions people keep to make AI suggestions better. Your info stays in Kallus.';
 function viewCompose() {
@@ -2805,7 +2808,7 @@ function viewUser() {
   if (blocked && !mine) return `<section class="card" style="text-align:center;padding:24px 14px">${avBox(u.displayName, u.color, null, 'lg')}<h2 style="margin-top:10px">${esc(u.displayName)}</h2>
     <p class="sm muted" style="max-width:40ch;margin:8px auto 14px">You blocked this person. They can’t connect with you or comment on your posts, and you won’t see their posts.</p>
     <button class="btn small ghost" type="button" data-action="unblock-user" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Unblock</button></section>`;
-  const cn = st?.count, posts = S.userPosts, work = S.userWork, bd = u.badge || { criteria: [] };
+  const cn = st?.count, posts = S.userPosts ? S.userPosts.filter((p) => !p.onlyMe) : S.userPosts, work = S.userWork, bd = u.badge || { criteria: [] };
   const stat = (n, l, href) => (href ? `<a class="igp-st" href="${href}"><b>${n}</b><span>${l}</span></a>` : `<div class="igp-st"><b>${n}</b><span>${l}</span></div>`);
   return `<section class="igp" aria-label="${esc(u.displayName)} profile">
     <div class="igp-top"><div class="igp-av">${av(u, 'xl')}</div><div class="igp-stats">${stat(posts?.length ?? '–', 'posts')}${stat(cn ?? '–', cn === 1 ? 'connection' : 'connections', mine ? '#/connections' : meId() ? `#/u/${esc(u.id)}/connections` : '')}${stat(u.followers ?? 0, u.followers === 1 ? 'follower' : 'followers')}</div>
@@ -2888,7 +2891,7 @@ function workTile(w, i, src) {
   return `<button class="reel-t${i === 0 ? ' big' : ''}" type="button" data-action="open-work" data-id="${esc(w.id)}" data-src="${src}" aria-label="Open work: ${esc(w.description.slice(0, 60))}">
     ${photoHtml(w.photos[0], false)}
     <span class="reel-o"><span class="reel-d">${esc(w.description.length > 84 ? w.description.slice(0, 80) + '…' : w.description)}</span><span class="reel-m">${esc([w.town, fmtDate(w.workDate, { month: 'short', year: 'numeric' })].filter(Boolean).join(' · '))}</span></span>
-    ${w.video ? playBadge(w.video) : w.photos.length > 1 ? `<span class="count">${icon('i-camera')}${w.photos.length}</span>` : ''}${w.vouched ? `<span class="reel-v" aria-label="Vouched">${icon('i-check')}</span>` : ''}${coConfirmed(w) ? `<span class="reel-c" aria-label="Confirmed by ${esc(w.company.name)}">${icon('i-shield')}</span>` : ''}</button>`;
+    ${w.video ? playBadge(w.video) : w.photos.length > 1 ? `<span class="count">${icon('i-camera')}${w.photos.length}</span>` : ''}${w.onlyMe && src !== 'share' ? '<span class="om-badge om-tile">🔒 Only me</span>' : ''}${w.vouched ? `<span class="reel-v" aria-label="Vouched">${icon('i-check')}</span>` : ''}${coConfirmed(w) ? `<span class="reel-c" aria-label="Confirmed by ${esc(w.company.name)}">${icon('i-shield')}</span>` : ''}</button>`;
 }
 function workReel(entries, src, mine = false) {
   if (!entries) return skel(1);
@@ -2901,7 +2904,7 @@ function workTimeline(entries, src) {
   for (const w of entries) {
     const m = fmtDate(w.workDate, { month: 'long', year: 'numeric' });
     if (m !== last) { out.push(`<div class="tl-m">${esc(m)}</div>`); last = m; }
-    out.push(`<button class="tl-i" type="button" data-action="open-work" data-id="${esc(w.id)}" data-src="${src}"><span class="tl-ph">${photoHtml(w.photos[0], false)}${w.video ? playBadge(w.video, true) : ''}</span><span class="tl-b"><span class="sm tl-d">${esc(w.description)}</span><span class="row wrap" style="gap:6px;margin-top:6px">${w.trade ? `<span class="pill">${esc(tradeLabel(w.trade) || w.trade)}</span>` : ''}${w.town ? `<span class="pill">${icon('i-pin')} ${esc(w.town)}</span>` : ''}${vouchChip(w)}${coChip(w)}</span></span></button>`);
+    out.push(`<button class="tl-i" type="button" data-action="open-work" data-id="${esc(w.id)}" data-src="${src}"><span class="tl-ph">${photoHtml(w.photos[0], false)}${w.video ? playBadge(w.video, true) : ''}</span>${w.onlyMe && src !== 'share' ? '<span class="om-badge om-tl">🔒 Only me</span>' : ''}<span class="tl-b"><span class="sm tl-d">${esc(w.description)}</span><span class="row wrap" style="gap:6px;margin-top:6px">${w.trade ? `<span class="pill">${esc(tradeLabel(w.trade) || w.trade)}</span>` : ''}${w.town ? `<span class="pill">${icon('i-pin')} ${esc(w.town)}</span>` : ''}${vouchChip(w)}${coChip(w)}${w.onlyMe && src !== 'share' ? '<span class="pill om-badge">🔒 Only me</span>' : ''}</span></span></button>`);
   }
   return `<div class="tl">${out.join('')}</div>`;
 }
@@ -2920,7 +2923,8 @@ function workSheet(sh) {
     ${w.vouched ? `<div class="backed">${icon('i-shield')}<span>Vouched by <b>${esc(w.vouchedName || 'a Kallus member')}</b>${w.vouchNote ? `: “${esc(w.vouchNote)}”` : ''}</span></div>` : ''}
     ${canVouch ? (w.vouchedById === meId() ? `<button class="btn small ghost" type="button" data-action="vouch-work" data-id="${esc(w.id)}" data-withdraw="1">Take back my vouch</button>`
       : `<form data-form="vouch-work" data-id="${esc(w.id)}" class="stack" style="gap:8px"><div class="field"><label for="vw-n">Saw this work? Vouch for it (optional note)</label><input id="vw-n" name="note" class="input" maxlength="200" placeholder="e.g. I ran this job with them"></div><button class="btn gold small" type="submit">${icon('i-check')} Vouch for this work</button></form>`) : ''}
-    ${mine ? `<div class="row wrap">${w.postId ? `<a class="btn small" href="#/post/${esc(w.postId)}" data-action="close-sheet-nav">View on Proof</a>` : ''}<button class="btn small danger" type="button" data-action="delete-work" data-id="${esc(w.id)}">${icon('i-x')} Delete</button></div>
+    ${mine && w.onlyMe ? '<div class="row wrap" style="gap:6px"><span class="pill om-badge">🔒 Only me</span><span class="xs muted">Only you can see this on your Passport. Hidden from Proof and public links.</span></div>' : ''}
+    ${mine ? `<div class="row wrap">${w.postId && !w.onlyMe ? `<a class="btn small" href="#/post/${esc(w.postId)}" data-action="close-sheet-nav">View on Proof</a>` : ''}<button class="btn small" type="button" data-action="only-me-toggle" data-work="${esc(w.id)}" data-to="${w.onlyMe ? '0' : '1'}">${w.onlyMe ? 'Make public on Proof' : '🔒 Make private (Only me)'}</button><button class="btn small danger" type="button" data-action="delete-work" data-id="${esc(w.id)}">${icon('i-x')} Delete</button></div>
       ${w.vouched ? '' : '<p class="xs muted" style="margin:0">Want it backed? Anyone signed in to Kallus can open this from your profile and vouch for it. It’s a bonus, not a requirement.</p>'}` : ''}
     ${sh.src !== 'share' && meId() ? workComments(w, mine) : ''}
   </div>`;
@@ -2972,6 +2976,7 @@ function viewPassport() {   // passport trim (v30)
   ${(() => { const dp = (S.myPosts || []).filter((p) => p.company); if (!dp.length) return ''; return `<section class="card section duo-pp-sec" style="margin-top:12px"><div class="row between" style="margin-bottom:8px"><h3 style="margin:0;display:flex;align-items:center;gap:8px">Duo Proof <span class="duo-pill sm">COMPANY + WORKER</span></h3><span class="xs muted">${dp.length}</span></div><div class="duo-pp-list">${dp.slice(0, 6).map((p) => `<div class="duo-pp-item">${p.photos?.[0] ? `<a class="duo-pp-th" href="#/post/${esc(p.id)}">${photoHtml(p.photos[0], false)}</a>` : ''}<div class="grow" style="min-width:0"><a class="sm duo-pp-cap ell" href="#/post/${esc(p.id)}">${esc((p.body || 'Duo Proof build').slice(0, 80))}</a><div class="xs muted" style="margin-top:3px"><a class="duo-side" href="#/u/${esc(meId())}">${esc(S.me?.displayName || 'You')}</a> <span aria-hidden="true">×</span> <a class="duo-side duo-co" href="#/company/${encodeURIComponent(p.company.slug || p.company.id)}">${esc(p.company.name)}${p.company.verified ? ' ✓' : ''}</a></div></div></div>`).join('')}</div></section>`; })()}
   <div class="sec-h" style="margin-top:14px"><h3>Work</h3>${work.length > 1 ? `<div class="seg small" role="group" aria-label="Layout">${[['grid', 'Grid'], ['timeline', 'Timeline']].map(([k, l]) => `<button type="button" data-action="pp-view" data-v="${k}" aria-pressed="${view === k}">${l}</button>`).join('')}</div>` : ''}</div>
   ${view === 'timeline' ? workTimeline(work, 'pp') : workReel(work, 'pp', true)}
+  ${onlyMeTextSection()}
 
   <div class="sec-h"><h3>Licenses & certs</h3><button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="add-cred">${icon('i-plus')} Add</button></div>
   ${pp.credentials.length ? `<div class="credrows">${pp.credentials.map((c) => { const s = Domain.credState(c); return `<div class="credrow"><div class="grow" style="min-width:0"><div class="sm name">${esc(c.name)}</div><div class="xs muted">${esc([c.issuer, c.number ? `#${c.number}` : ''].filter(Boolean).join(' · '))}${c.fileName ? '' : ' · <span style="color:var(--warn)">no file</span>'}</div></div><span class="pill ${s.cls}">${esc(s.label)}</span>${c.documentPath ? `<button class="iconbtn cred-doc" type="button" data-action="open-doc" data-path="${esc(c.documentPath)}" aria-label="View file for ${esc(c.name)}">${icon('i-link')}</button>` : ''}<button class="iconbtn cred-more" type="button" data-action="cred-menu" data-id="${esc(c.id)}" aria-label="Options for ${esc(c.name)}">${icon('i-more')}</button></div>`; }).join('')}</div>` : `<button class="credrow credrow-empty" type="button" data-action="open-sheet" data-sheet="add-cred">${icon('i-plus')}<span class="sm">Add a license or cert</span></button>`}
@@ -4447,16 +4452,17 @@ const FORMS = {
       try { await prepareClipForPost(S.compose.photo.clip); }
       catch (e) { if (!e?.cancelled) toast(e?.status === 503 ? 'Walkthrough uploads aren’t available yet. Try again later.' : (e?.message || 'Upload failed. Check your signal and tap Post to retry.'), true); else toast('Upload cancelled. Your walkthrough is still here.'); return; }
     }
-    const d = { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: (S.compose.photo?.type === 'upload' && (S.compose.photos || []).length > 1) ? S.compose.photos.slice(0, MAX_POST_PHOTOS()) : S.compose.photo ? [S.compose.photo.type === 'video' ? { type: 'upload', src: S.compose.photo.src, alt: 'Clip poster' } : S.compose.photo] : [], video: S.compose.photo?.type === 'video' ? S.compose.photo.clip : null, crewId: fd.get('crewId') || null, companyId: String(fd.get('companyId') || '') || null };
-    const toPP = !isEmployer() && fd.get('addToPassport') === 'on' && d.photos.length > 0 && !crewById(d.crewId)?.crew_only;
+    const d = { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: (S.compose.photo?.type === 'upload' && (S.compose.photos || []).length > 1) ? S.compose.photos.slice(0, MAX_POST_PHOTOS()) : S.compose.photo ? [S.compose.photo.type === 'video' ? { type: 'upload', src: S.compose.photo.src, alt: 'Clip poster' } : S.compose.photo] : [], video: S.compose.photo?.type === 'video' ? S.compose.photo.clip : null, crewId: fd.get('crewId') && fd.get('crewId') !== ONLY_ME ? fd.get('crewId') : null, onlyMe: composeOnlyMe() && fd.get('crewId') === ONLY_ME, companyId: String(fd.get('companyId') || '') || null };
+    if (d.onlyMe) d.companyId = null;
+    const toPP = !isEmployer() && ((d.onlyMe && d.photos.length > 0) || (fd.get('addToPassport') === 'on' && d.photos.length > 0 && !crewById(d.crewId)?.crew_only));
     let p;
     if (toPP) {   // one upload: work entry + linked Vibe post (keeps the chosen category and the full caption)
       const me = S.me || {};
-      p = await run(() => KallusAPI.addWorkEntry(meId(), { description: String(fd.get('ppDesc') || '').trim().slice(0, 280) || d.body.slice(0, 280) || CATEGORIES[d.category] || 'Finished work', trade: me.trade || (tradeLabel(fd.get('ppTrade')) ? fd.get('ppTrade') : null), town: me.city, region: me.region, tags: d.tags.join(','), crewId: d.crewId || null, companyId: d.companyId || null, photos: d.photos, video: d.video, alsoPost: true, postCategory: d.category, postBody: d.body }),
-        (x) => (x.postFailed ? 'Added to your Passport. The Proof post didn’t go through.' : 'Posted to Proof and added to your Passport'));
+      p = await run(() => KallusAPI.addWorkEntry(meId(), { description: String(fd.get('ppDesc') || '').trim().slice(0, 280) || d.body.slice(0, 280) || CATEGORIES[d.category] || 'Finished work', trade: me.trade || (tradeLabel(fd.get('ppTrade')) ? fd.get('ppTrade') : null), town: me.city, region: me.region, tags: d.tags.join(','), crewId: d.crewId || null, companyId: d.companyId || null, onlyMe: !!d.onlyMe, photos: d.photos, video: d.video, alsoPost: true, postCategory: d.category, postBody: d.body }),
+        (x) => (d.onlyMe ? 'Saved to your Passport. Only you can see it.' : x.postFailed ? 'Added to your Passport. The Proof post didn’t go through.' : 'Posted to Proof and added to your Passport'));
       if (p) S.pp = null;
-    } else p = await run(() => KallusAPI.createPost(meId(), d), crewById(d.crewId)?.crew_only ? 'Shared with ' + crewById(d.crewId).name + ' only. Only crew members can see it.' : 'Posted to Proof');
-    if (p) { S.compose.aiHint = false; S.compose.photo = null; S.compose.photos = []; { const cc = crewById(d.crewId); S.compose.crewId = null; S.feedTab = 'everyone'; S.feedCat = 'all'; go(cc?.crew_only ? crewHref(cc) : '#/proof'); } }
+    } else p = await run(() => KallusAPI.createPost(meId(), d), d.onlyMe ? 'Saved to your Passport. Only you can see it.' : crewById(d.crewId)?.crew_only ? 'Shared with ' + crewById(d.crewId).name + ' only. Only crew members can see it.' : 'Posted to Proof');
+    if (p) { S.compose.aiHint = false; S.compose.photo = null; S.compose.photos = []; { const cc = crewById(d.crewId); S.compose.crewId = null; S.compose.onlyMe = false; S.feedTab = 'everyone'; S.feedCat = 'all'; go(d.onlyMe ? '#/passport' : cc?.crew_only ? crewHref(cc) : '#/proof'); } }
   },
   report: async (fd, form) => { const r = await run(() => KallusAPI.reportPost(form.dataset.id, meId(), { reason: fd.get('reason'), note: fd.get('note') }), 'Thanks. We’ll review it, and it’s hidden from your feed.'); if (r !== undefined) { S.sheet = null; if (S.route === 'post') go('#/proof'); else refresh(); } },
   'log-hours': async (fd) => {
@@ -6636,6 +6642,40 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
     finally { S.admAlertBusy = false; render(); }
   });
 }
+// v113: "Only me · private Passport" ---------------------------------------------------------------
+function onlyMeTextSection() {
+  if (!LIVE) return '';
+  const linked = new Set((S.pp?.work || []).map((w) => w.postId).filter(Boolean));
+  const items = (S.myPosts || []).filter((p) => p.onlyMe && !linked.has(p.id));
+  if (!items.length) return '';
+  return `<section class="card section om-text" id="om-text" aria-labelledby="om-text-h"><div class="row between" style="margin-bottom:8px"><h3 id="om-text-h" style="margin:0">Private notes &amp; posts</h3><span class="pill om-badge">🔒 Only me</span></div><div class="stack" style="gap:8px">${items.map((p) => `<div class="om-item"><a class="sm om-body" href="#/post/${esc(p.id)}">${esc((p.body || 'Private post').slice(0, 220))}</a>${p.photos?.[0] ? `<a class="om-th" href="#/post/${esc(p.id)}">${photoHtml(p.photos[0], false)}</a>` : ''}<div class="row wrap" style="gap:6px;margin-top:6px"><span class="xs muted">${esc(fmtDate(p.createdAt, { month: 'short', day: 'numeric', year: 'numeric' }))}</span><button class="btn small" type="button" data-action="only-me-toggle" data-post="${esc(p.id)}" data-to="0">Make public on Proof</button></div></div>`).join('')}</div></section>`;
+}
+ACTIONS['only-me-toggle'] = async (d) => {
+  if (!LIVE || !meId()) return;
+  const toPrivate = d.to === '1';
+  const r = await run(() => KallusAPI.setOnlyMe({ postId: d.post || null, workId: d.work || null }, toPrivate), toPrivate ? 'Now private. Only you can see it on your Passport.' : 'Now public on Proof and your Passport.');
+  if (r === undefined) return;
+  S.sheet = null; S.pp = null; S.myPosts = null; S.feed = null; S.userPosts = null; S.userWork = null;
+  try { swrInvalidate('feed:'); } catch {}
+  await refresh();
+};
+{
+  const rs = renderSheet;
+  renderSheet = (sh) => {
+    let h = rs(sh);
+    if (sh.key === 'post-menu' && LIVE && !isEmployer()) {
+      const p = [...(S.feed || []), S.post, ...(S.userPosts || []), ...(S.myPosts || []), ...((S.hl?.items || []).map((x) => x.post))].find((x) => x && x.id === sh.id);
+      const mine = p && (p.authorId === meId() || p.author?.id === meId());
+      if (mine) {
+        const btn = `<button class="opt" type="button" data-action="only-me-toggle" data-post="${esc(p.id)}" data-to="${p.onlyMe ? '0' : '1'}">${p.onlyMe ? 'Make public on Proof' : '🔒 Make private (Only me)'}</button>`;
+        h = h.replace('<button class="opt bad" type="button" data-action="delete-post"', btn + '<button class="opt bad" type="button" data-action="delete-post"');
+        if (p.onlyMe) h = h.replace(/<button class="opt" type="button" data-action="copy"[^>]*>[\s\S]*?<\/button>/, '');
+      }
+    }
+    return h;
+  };
+}
+
 // v73: crew-only posts. Each crew can keep the posts shared TO it private (crews.crew_only; owner or admin flips it with set_crew_post_visibility).
 // Posts with no crew tag are always public. The database decides who sees a crew-only post (private.crew_post_ok); this is just the UI.
 function crewById(id) { return id ? (S.crews || []).find((c) => c.id === id) || null : null; }
@@ -6644,22 +6684,29 @@ function crewVisCard(c, own) {
   if (!c || !(own || S.isAdmin)) return '';
   return `<section class="card cv-card"><div class="row" style="gap:12px;align-items:center"><span class="grow"><b class="sm">Crew only posts</b><span class="xs muted" style="display:block;margin-top:2px">${c.crew_only ? 'On. Posts shared to this crew are seen only by members.' : 'Off. Posts shared to this crew are public on Proof.'}</span></span><button type="button" class="cv-switch" role="switch" aria-checked="${c.crew_only ? 'true' : 'false'}" aria-label="Crew only posts" data-action="crew-vis" data-id="${esc(c.id)}"><span class="tr"></span></button></div><p class="xs muted" style="margin:8px 0 0">Posts without a crew tag are always public, even from members.</p></section>`;
 }
-function audNote(c) { return !c ? 'Everyone on Kallus can see this on Proof.' : c.crew_only ? icon('i-lock') + ' Only crew members will see this.' : 'Everyone can see this on Proof. It’s tagged to ' + esc(c.name) + '.'; }
-function audienceShare() { const c = crewById(S.compose.crewId); return c?.crew_only ? icon('i-lock') + ' Share with ' + esc(c.name) + ' only' : c ? 'Share to Proof and ' + esc(c.name) : 'Share with everyone'; }
+const ONLY_ME = '__only_me';
+const composeOnlyMe = () => !!S.compose.onlyMe && LIVE && !isEmployer();
+function audNote(c) { if (composeOnlyMe()) return icon('i-lock') + ' Only you can see this on your Passport. Hidden from Proof and public links.'; return !c ? 'Everyone on Kallus can see this on Proof.' : c.crew_only ? icon('i-lock') + ' Only crew members will see this.' : 'Everyone can see this on Proof. It’s tagged to ' + esc(c.name) + '.'; }
+function audienceShare() { if (composeOnlyMe()) return icon('i-lock') + ' Save to my Passport'; const c = crewById(S.compose.crewId); return c?.crew_only ? icon('i-lock') + ' Share with ' + esc(c.name) + ' only' : c ? 'Share to Proof and ' + esc(c.name) : 'Share with everyone'; }
 function audienceHtml() {
   const sel = crewById(S.compose.crewId), mine = (S.crews || []).filter((c) => inCrew(c.id) || c.id === S.compose.crewId);
   return `<div class="card cp2-aud${sel?.crew_only ? ' is-lock' : ''}" id="cp-aud"><label for="cp-crew"><b class="sm">Who sees this</b></label>
-    <select id="cp-crew" name="crewId" class="input"><option value="">Everyone · public on Proof</option>${mine.map((c) => `<option value="${esc(c.id)}" ${sel?.id === c.id ? 'selected' : ''}>${c.crew_only ? '🔒 ' : ''}${safeEmoji(c.emoji)} ${esc(c.name)}${c.crew_only ? ' only' : ' crew'}</option>`).join('')}</select>
+    <select id="cp-crew" name="crewId" class="input"><option value="">Everyone · public on Proof</option>${mine.map((c) => `<option value="${esc(c.id)}" ${sel?.id === c.id ? 'selected' : ''}>${c.crew_only ? '🔒 ' : ''}${safeEmoji(c.emoji)} ${esc(c.name)}${c.crew_only ? ' only' : ' crew'}</option>`).join('')}${LIVE && !isEmployer() ? `<option value="${ONLY_ME}" ${composeOnlyMe() ? 'selected' : ''}>🔒 Only me · private Passport</option>` : ''}</select>
     <p class="xs cp-aud-note" id="cp-aud-note" role="status">${audNote(sel)}</p></div>`;
 }
 function updateAudience() {
-  const c = crewById(S.compose.crewId), only = !!c?.crew_only, g = (id) => document.getElementById(id);
-  g('cp-aud')?.classList.toggle('is-lock', only); const n = g('cp-aud-note'); if (n) n.innerHTML = audNote(c); const b = g('cp-share'); if (b) b.innerHTML = audienceShare();
+  const c = crewById(S.compose.crewId), mineOnly = composeOnlyMe(), only = !!c?.crew_only, g = (id) => document.getElementById(id);
+  g('cp-aud')?.classList.toggle('is-lock', only || mineOnly);
+  const co = document.getElementById('cp-company'); if (co) { co.disabled = mineOnly; if (mineOnly) co.value = ''; } const n = g('cp-aud-note'); if (n) n.innerHTML = audNote(c); const b = g('cp-share'); if (b) b.innerHTML = audienceShare();
   const pp = g('cp-pp'), pn = g('cp-pp-note');
-  if (pp) { if (only) { if (!pp.disabled) pp.dataset.was = pp.checked ? '1' : '0'; pp.checked = false; pp.disabled = true; } else if (pp.disabled) { pp.disabled = false; pp.checked = pp.dataset.was !== '0'; } }
-  if (pn) pn.textContent = only ? 'Passport entries are public, so crew-only posts stay out of your Passport.' : (pn.dataset.t || pn.textContent);
+  if (pp) {
+    if (only) { if (!pp.disabled) pp.dataset.was = pp.checked ? '1' : '0'; pp.checked = false; pp.disabled = true; }
+    else if (mineOnly) { if (!pp.disabled) pp.dataset.was = pp.checked ? '1' : '0'; pp.checked = true; pp.disabled = true; }
+    else if (pp.disabled) { pp.disabled = false; pp.checked = pp.dataset.was !== '0'; }
+  }
+  if (pn) pn.textContent = only ? 'Passport entries are public, so crew-only posts stay out of your Passport.' : mineOnly ? 'On. Only you can see it on your Passport.' : (pn.dataset.t || pn.textContent);
 }
-document.addEventListener('change', (e) => { const el = e.target; if (el && el.id === 'cp-crew') { S.compose.crewId = el.value || null; updateAudience(); } });
+document.addEventListener('change', (e) => { const el = e.target; if (el && el.id === 'cp-crew') { const v = el.value || ''; S.compose.onlyMe = v === ONLY_ME; S.compose.crewId = v && v !== ONLY_ME ? v : null; updateAudience(); } });
 async function crewVisSet(only) {
   const c = S.crewPage; if (!c) return;
   const ok = await run(async () => { if (LIVE) await sbCall((sb) => sb.rpc('set_crew_post_visibility', { p_crew: c.id, p_crew_only: only })); }, only ? 'Crew only is on. Only members see posts shared to this crew.' : 'Posts shared to this crew are public again.');

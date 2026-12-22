@@ -2461,3 +2461,16 @@ a.me-jobs:active,a.me-conn:active,button.me-jobs:active,.sres:active,.cl-row:act
 .clip .clip-btn{bottom:10px}
 .cp2-clipjob .btn{margin-top:8px}
 .cp2-clipjob .prog{width:100%;max-width:320px}
+
+/* v113: Only me · private Passport */
+.om-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;letter-spacing:.01em;padding:2px 8px;border-radius:999px;background:#f1efe9;color:#3d3a33;border:1px solid #ddd8cc;white-space:nowrap;line-height:1.5}
+.ig-h .om-badge{align-self:center;margin-right:4px}
+.om-tile{position:absolute;top:8px;left:8px;z-index:2;background:rgba(255,255,255,.92);box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.om-tl{position:absolute;left:4px;bottom:4px;z-index:2;font-size:10px;padding:1px 6px;background:rgba(255,255,255,.92)}
+.tl-ph{position:relative}
+.reel-t{position:relative}
+.om-item{border:1px solid var(--line,#e6e2d8);border-radius:12px;padding:10px 12px;background:#fbfaf7}
+.om-item .om-body{display:block;color:inherit;text-decoration:none;white-space:pre-wrap;overflow-wrap:anywhere}
+.om-th{display:block;width:72px;height:72px;border-radius:8px;overflow:hidden;margin-top:6px}
+.om-th img{width:100%;height:100%;object-fit:cover}
+.cp2-aud.is-lock select{border-color:#c9c2b2}
