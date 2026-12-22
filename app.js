@@ -9611,6 +9611,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
 // v114: Masterpiece Passport — compact header, sticky tabs, Highlights strip, smart Work filters, Named Collections, Private tab.
 {
   const PC = { cols: {}, items: {}, loading: {} };
+  window.__kallusPC = PC; // v117: feature tips read own collection count
   const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v || ''));
   const P = () => SupabaseAdapter.prototype;
 
@@ -10165,4 +10166,150 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       + '<div class="gs-body" id="gs-body"' + (gsOpen ? '' : ' hidden') + '>' + gsProgress() + gsList() + '</div></section>';
   };
   ACTIONS['gs-toggle'] = () => { gsOpen = !gsOpen; render(); const b = document.querySelector('.gs-slim .gs-toggle'); if (b) b.focus({ preventScroll: true }); };
+}
+
+// v117: contextual, dismissible feature-discovery tips. One quiet tip per screen, only where it helps,
+// never in demo, signed out, onboarding, the Terms gate, or on someone else's Passport. Dismissal is per account.
+{
+  const TIP_PREFIX = 'kallus-tips-v1:';
+  const tipRead = (uid) => { try { return JSON.parse(localStorage.getItem(TIP_PREFIX + uid) || '{}') || {}; } catch { return {}; } };
+  const tipGone = (id) => !!tipRead(meId())[id];
+  const tipMark = (id, why) => { try { const uid = meId(); if (!uid) return; const s = tipRead(uid); if (!s[id]) { s[id] = { why, at: Date.now() }; localStorage.setItem(TIP_PREFIX + uid, JSON.stringify(s)); } } catch {} };
+  const tipBase = () => LIVE && !!meId() && !!S.me && !!S.me.onboardedAt && !['auth', 'onboard', 'consent', 'confirm', 'share'].includes(S.route)
+    && !['intro', 'near-you'].includes(S.sheet?.key) && !document.querySelector('.consent-card');
+
+  const TIPS = {
+    'compose-walkthrough': { title: 'Walkthroughs and private saves', body: 'Film a jobsite walkthrough up to 3 minutes, or choose 🔒 Only me · private Passport to keep a post just for you.', cta: 'Use Only me' },
+    'passport-collections': { title: 'Collections', body: 'Group jobs into Collections so GCs and clients can browse by project.', cta: 'New collection' },
+    'passport-qr': { title: 'Passport QR code', body: 'Put your Passport on your truck, quote, or resume with a scannable QR code.', cta: 'View QR' },
+    'passport-travel': { title: 'Travel Mode', body: 'Heading out of town for work? Turn on Travel Mode so crews and GCs there can find you.', cta: 'Turn on Travel Mode' },
+    'passport-tools': { title: 'Tools', body: 'List the smart tools and gear you run so crews and employers know what you bring to the site.', cta: 'Add tool' },
+    'passport-certs': { title: 'Licenses and certs', body: 'Store your licenses, OSHA cards, and trade certs in one place.', cta: 'Add cert' },
+    'passport-private': { title: 'Private Passport', body: 'Save private job logs, walkthroughs, and receipts visible only to you.', cta: 'New private post' },
+    'crews-join': { title: 'Crews', body: 'Join a local trade crew or start one for your shop, union, or class.', cta: 'Start a crew' },
+  };
+
+  /** Reusable tip markup. */
+  function featureTip(id, o = {}) {
+    const t = { ...(TIPS[id] || {}), ...o };
+    return '<aside class="ftip" data-tip="' + esc(id) + '" role="note" aria-label="Tip: ' + esc(t.title || 'Kallus tip') + '">'
+      + '<div class="ftip-main"><div class="ftip-k" aria-hidden="true">Tip · ' + esc(t.title || '') + '</div><p class="ftip-b">' + esc(t.body || '') + '</p>'
+      + (t.cta ? '<button type="button" class="btn small ftip-cta" data-action="ftip-go" data-tip="' + esc(id) + '">' + esc(t.cta) + '</button>' : '') + '</div>'
+      + '<button type="button" class="ftip-x" data-action="ftip-x" data-tip="' + esc(id) + '" aria-label="Dismiss tip">' + icon('i-x') + '</button></aside>';
+  }
+
+  // composer usage: posts (public, private, clips) load once per account
+  let postsFor = null, postsP = null;
+  function ensureMyPosts() {
+    const uid = meId(); if (!uid || postsFor === uid) return;
+    if (S.myPosts) { postsFor = uid; return; }
+    postsFor = uid;
+    postsP = KallusAPI.listUserPosts(uid, uid).then((l) => { if (meId() === uid && !S.myPosts) S.myPosts = l || []; }).catch(() => { postsFor = null; }).finally(() => { postsP = null; syncTips(); });
+  }
+
+  function passportTip(tab) {
+    if (!S.pp || isEmployer()) return null;
+    const work = S.pp.work || [], posts = S.myPosts || [];
+    const PC = window.__kallusPC;
+    if (tab === 'tools') {
+      const d = S.tl && S.tl.uid === meId() ? S.tl : null;
+      if (!d) return null;
+      return d.items.length === 0 && !tipGone('passport-tools') ? 'passport-tools' : null;
+    }
+    if (tab === 'certs') return (S.pp.credentials || []).length === 0 && !tipGone('passport-certs') ? 'passport-certs' : null;
+    if (tab === 'private') {
+      const priv = work.some((w) => w.onlyMe) || posts.some((p) => p.onlyMe) || ((PC?.cols?.me) || []).some((c) => c.only_me);
+      return !priv && !tipGone('passport-private') ? 'passport-private' : null;
+    }
+    if (tab === 'collections') return null;
+    // Work tab: priority queue, max 1
+    const items = work.length + posts.filter((p) => !work.some((w) => w.postId === p.id)).length;
+    if (!PC || PC.cols.me === undefined) return null; // collections still loading: wait rather than flash a lower tip
+    const cols = (PC.cols.me || []).length;
+    if (items >= 2 && cols === 0 && !tipGone('passport-collections')) return 'passport-collections';
+    if (items >= 1 && !tipGone('passport-qr')) return 'passport-qr';
+    if (!S.trip && S.tripFor === meId() && !tipGone('passport-travel')) return 'passport-travel';
+    return null;
+  }
+
+  function wantTip() {
+    if (!tipBase()) return null;
+    const v = document.getElementById('view'); if (!v) return null;
+    if (S.route === 'compose') {
+      if (isEmployer() || !v.querySelector('form[data-form="create-post"]')) return null;
+      if (tipGone('compose-walkthrough') || S.compose?.onlyMe) return null;
+      ensureMyPosts();
+      if (!S.pp || (!S.myPosts && postsFor === meId() && postsP)) return null;
+      const work = S.pp.work || [], posts = S.myPosts || [];
+      if (work.some((w) => w.video || w.onlyMe) || posts.some((p) => p.video || p.onlyMe)) return null;
+      return { id: 'compose-walkthrough', place: (tip) => { const f = v.querySelector('form[data-form="create-post"]'); f.prepend(tip); } };
+    }
+    if (S.route === 'passport') {
+      const tabs = v.querySelector('.pt-tabs'); if (!tabs || !S.pp) return null;
+      const tab = tabs.querySelector('.pt-tab.on')?.dataset.t || 'work';
+      if (tab === 'work' && !S.myPosts) { ensureMyPosts(); }
+      const id = passportTip(tab);
+      if (!id) return null;
+      if (tab === 'work') { if (v.querySelector('#ts-start')) return null; return { id, place: (tip) => tabs.before(tip) }; } // starter checklist already guides new accounts: one nudge at a time above Work
+
+      return { id, place: (tip) => { const p = v.querySelector('.pt-panel'); if (p) p.prepend(tip); } };
+    }
+    if (S.route === 'crews' && !S.params[0]) {
+      const cl = v.querySelector('#cl'); if (!cl || !(S.crewsReady || (S.crews || []).length)) return null;
+      if ((S.crews || []).some((c) => inCrew(c.id) || ownsCrew(c.id))) return null;
+      if (tipGone('crews-join')) return null;
+      return { id: 'crews-join', place: (tip) => { const h = cl.querySelector('.cl-head'); if (h) h.after(tip); else cl.prepend(tip); } };
+    }
+    return null;
+  }
+
+  let syncing = false;
+  function syncTips() {
+    if (syncing) return; syncing = true;
+    try {
+      const v = document.getElementById('view'); if (!v) return;
+      let want = null; try { want = wantTip(); } catch (e) { console.warn('tips', e); }
+      const have = [...v.querySelectorAll('.ftip')];
+      if (want && have.length === 1 && have[0].dataset.tip === want.id && !have[0].classList.contains('ftip-out')) return;
+      have.forEach((e) => e.remove());
+      if (!want) { v.querySelectorAll('.tl-empty .btn[data-action="tl-add"][hidden]').forEach((btn) => { btn.hidden = false; }); return; }
+      const box = document.createElement('div'); box.innerHTML = featureTip(want.id);
+      want.place(box.firstElementChild);
+      // the empty Tools card repeats the same "Add" button: keep one clear action while the tip is showing
+      v.querySelectorAll('.tl-empty .btn[data-action="tl-add"]').forEach((btn) => { btn.hidden = want.id === 'passport-tools'; });
+    } finally { syncing = false; }
+  }
+
+  { const r0 = render; render = function () { const out = r0.apply(this, arguments); try { syncTips(); } catch (e) { console.warn('tips', e); } return out; }; }
+  new MutationObserver(() => { if (!syncing) syncTips(); }).observe(document.documentElement, { childList: true, subtree: true });
+
+  function dropTip(el) {
+    if (!el) { syncTips(); return; }
+    el.classList.add('ftip-out');
+    const done = () => { el.remove(); syncTips(); };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) done(); else setTimeout(done, 180);
+  }
+  const tipEl = (id) => document.querySelector('#view .ftip[data-tip="' + CSS.escape(id) + '"]');
+  ACTIONS['ftip-x'] = (d) => { tipMark(d.tip, 'dismissed'); dropTip(tipEl(d.tip)); };
+  ACTIONS['ftip-go'] = (d) => {
+    const id = d.tip; tipMark(id, 'used');
+    const tip = tipEl(id);
+    if (id === 'compose-walkthrough') {
+      const sel = document.getElementById('cp-crew');
+      if (sel && [...sel.options].some((o) => o.value === ONLY_ME)) { sel.value = ONLY_ME; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+      tip?.remove();
+      setTimeout(() => { sel?.focus({ preventScroll: true }); }, 0);
+      return;
+    }
+    tip?.remove();
+    if (id === 'passport-collections') ACTIONS['pc-new']({});
+    else if (id === 'passport-qr') ACTIONS['open-stickers']({});
+    else if (id === 'passport-travel') ACTIONS['trip-edit']({});
+    else if (id === 'passport-tools') ACTIONS['tl-add']({});
+    else if (id === 'passport-certs') setState((s) => { s.sheet = { key: 'add-cred' }; });
+    else if (id === 'passport-private') { S.compose.onlyMe = true; S.compose.crewId = null; go('#/compose'); }
+    else if (id === 'crews-join') go('#/crews/new');
+    syncTips();
+  };
+  window.__kallusTips = { featureTip, syncTips, TIPS };
 }
