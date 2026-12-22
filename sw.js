@@ -3,14 +3,14 @@
  * - HTML shell uses network-with-fast-cache-fallback (450ms race) + background refresh so iOS PWA never stalls.
  * - Supabase, /api/*, and token paths (/c/*, /p/*, /auth/*) always bypass Cache Storage.
  */
-const CACHE = 'kallus-live-v117';
+const CACHE = 'kallus-live-v118';
 const TOKEN_PATH = /^\/(c|p|auth)(\/|$)/;
 const IMMUTABLE_EXT = /\.(?:png|webp|jpg|jpeg|svg|ico|woff2?)$/i;
 const PRECACHE = [
   './',
   './index.html',
-  './app.js?v=cb22f7d998',
-  './app.css?v=49ee155dba',
+  './app.js?v=207d1806af',
+  './app.css?v=00e2a85a72',
   './vendor/supabase-js.mjs',
   './vendor/qrcode.mjs?v=e3793ea824',
   './places.mjs?v=65969f86e3',

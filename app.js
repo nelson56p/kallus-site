@@ -10187,6 +10187,10 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     'passport-certs': { title: 'Licenses and certs', body: 'Store your licenses, OSHA cards, and trade certs in one place.', cta: 'Add cert' },
     'passport-private': { title: 'Private Passport', body: 'Save private job logs, walkthroughs, and receipts visible only to you.', cta: 'New private post' },
     'crews-join': { title: 'Crews', body: 'Join a local trade crew or start one for your shop, union, or class.', cta: 'Start a crew' },
+    // v118: Proof, Search, Me
+    'proof-browse-city': { title: 'Browse any city', body: 'Heading somewhere new? Drop into any town or country to see local tradespeople and crews.', cta: 'Browse a city' },
+    'search-discover': { title: 'Search', body: 'Search by trade, city, or crew—not just names—to find local pros and crews.', cta: 'Search by trade' },
+    'me-hiring': { title: 'Hiring and crew', body: 'Hire subs or apprentices? Turn on Hiring in Edit profile so tradespeople know you post jobs—or invite your crew to Kallus.', cta: 'Turn on Hiring' },
   };
 
   /** Reusable tip markup. */
@@ -10254,6 +10258,27 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
 
       return { id, place: (tip) => { const p = v.querySelector('.pt-panel'); if (p) p.prepend(tip); } };
     }
+    // v118: Proof. One nudge at a time: wait while the "Get started" checklist is on screen, and skip when already browsing another city or a trip.
+    if (S.route === 'crew') {
+      if (isEmployer() || tipGone('proof-browse-city')) return null;
+      if (!v.querySelector('.loc-bar') || v.querySelector('.gs') || v.querySelector('#ts-start')) return null;
+      if (window.__travel?.curLoc?.() || v.querySelector('.loc-bar.away')) return null;
+      return { id: 'proof-browse-city', place: (tip) => { const a = v.querySelector('.loc-range') || v.querySelector('.loc-bar'); a.after(tip); } };
+    }
+    // v118: Search. Hide as soon as a query is typed or a filter is set.
+    if (S.route === 'search') {
+      if (tipGone('search-discover')) return null;
+      const row = v.querySelector('.srch-row'); if (!row || !v.querySelector('#sq')) return null;
+      if ((S.search?.q || '').trim() || (v.querySelector('#sq').value || '').trim()) return null;
+      if (typeof searchIdle === 'function' && !searchIdle()) return null;
+      return { id: 'search-discover', place: (tip) => { const chips = v.querySelector('.srch-active'); const tabs = v.querySelector('.stabs'); (chips || tabs || row).after(tip); } };
+    }
+    // v118: Me. Hide once Hiring is already on.
+    if (S.route === 'me') {
+      if (isEmployer() || S.me?.hiring || tipGone('me-hiring')) return null;
+      const card = v.querySelector(':scope > section.card'); if (!card) return null;
+      return { id: 'me-hiring', place: (tip) => card.after(tip) };
+    }
     if (S.route === 'crews' && !S.params[0]) {
       const cl = v.querySelector('#cl'); if (!cl || !(S.crewsReady || (S.crews || []).length)) return null;
       if ((S.crews || []).some((c) => inCrew(c.id) || ownsCrew(c.id))) return null;
@@ -10309,6 +10334,18 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     else if (id === 'passport-certs') setState((s) => { s.sheet = { key: 'add-cred' }; });
     else if (id === 'passport-private') { S.compose.onlyMe = true; S.compose.crewId = null; go('#/compose'); }
     else if (id === 'crews-join') go('#/crews/new');
+    else if (id === 'proof-browse-city') setState((s) => { s.sheet = { key: 'loc-pick' }; });
+    else if (id === 'search-discover') { const q = document.getElementById('sq'); if (q) { q.focus({ preventScroll: true }); try { q.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch {} } }
+    else if (id === 'me-hiring') {
+      setState((s) => { s.sheet = { key: 'edit-profile' }; });
+      (async () => {
+        for (let i = 0; i < 30 && !document.querySelector('#sheet[open] .hire-row'); i++) await new Promise((r) => setTimeout(r, 100));
+        const row = document.querySelector('#sheet[open] .hire-row'); if (!row) return;
+        try { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch {}
+        row.classList.add('ftip-target');
+        setTimeout(() => row.classList.remove('ftip-target'), 2400);
+      })();
+    }
     syncTips();
   };
   window.__kallusTips = { featureTip, syncTips, TIPS };

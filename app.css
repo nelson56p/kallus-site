@@ -2634,3 +2634,9 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 #cp-aud+.ftip{margin-top:0}
 @keyframes ftip-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.ftip{animation:none}.ftip.ftip-out{transition:none}}
+
+/* v118: Proof, Search, Me tips */
+.loc-range+.ftip,.loc-bar+.ftip{margin-top:2px}
+.stabs+.ftip,.srch-row+.ftip,.srch-active+.ftip{margin-top:10px}
+#view>section.card+.ftip{margin-top:12px}
+.hire-row.ftip-target{outline:2px solid var(--ink);outline-offset:2px;transition:outline-color .2s ease}
