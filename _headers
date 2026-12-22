@@ -4,7 +4,7 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: geolocation=(), payment=(), usb=(), serial=(), midi=(), browsing-topics=(), interest-cohort=()
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://vkqntqdywdkfgtxuqvez.supabase.co; media-src 'self' blob: https://vkqntqdywdkfgtxuqvez.supabase.co; connect-src 'self' https://vkqntqdywdkfgtxuqvez.supabase.co https://cloudflareinsights.com wss://vkqntqdywdkfgtxuqvez.supabase.co; font-src 'self'; worker-src 'self'; manifest-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://vkqntqdywdkfgtxuqvez.supabase.co https://*.cloudflarestream.com; media-src 'self' blob: https://vkqntqdywdkfgtxuqvez.supabase.co https://*.cloudflarestream.com; connect-src 'self' https://vkqntqdywdkfgtxuqvez.supabase.co https://cloudflareinsights.com wss://vkqntqdywdkfgtxuqvez.supabase.co https://*.cloudflarestream.com https://upload.cloudflarestream.com; font-src 'self'; worker-src 'self'; manifest-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 
 /auth/*
   ! Referrer-Policy

@@ -2452,3 +2452,12 @@ a.me-jobs:active,a.me-conn:active,button.me-jobs:active,.sres:active,.cl-row:act
 .ig-ph img{opacity:0;transition:opacity .18s ease-out}
 .ig-ph img.loaded{opacity:1}
 @media (prefers-reduced-motion:reduce){.ig-ph img{transition:none;opacity:1}.skel,.boot-sk-av,.boot-sk-line,.boot-sk-ph{animation:none}}
+
+/* v112: walkthrough progress / scrub bar */
+.clip-prog{position:absolute;left:0;right:0;bottom:0;height:22px;z-index:3;display:flex;align-items:flex-end;cursor:pointer;touch-action:none}
+.clip-prog::before{content:'';position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.28)}
+.clip-prog>span{position:relative;display:block;height:4px;width:0;background:#ebcc8c;transition:width .2s linear}
+.clip .clip-dur{bottom:14px}
+.clip .clip-btn{bottom:10px}
+.cp2-clipjob .btn{margin-top:8px}
+.cp2-clipjob .prog{width:100%;max-width:320px}

@@ -1377,7 +1377,7 @@ const Row = {
   profile: (r) => ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, trade: r.trade, title: r.title, city: r.city, region: r.region, country: r.country || '', lat: r.lat, lng: r.lng, color: r.color, avatarUrl: pubUrl(r.avatar_url), bio: r.bio, passions: r.passions || [], identityVerified: r.identity_verified, employerId: r.employer_id, workStatus: r.work_status || null, businessName: r.business_name || null, hiring: !!r.hiring, joinedAt: r.created_at, onboardedAt: r.onboarded_at ?? null, handleChosen: r.handle_chosen ?? null,
     stats: r.stats && { confirmedHours12m: Number(r.stats.confirmed_hours_12m), confirmedHoursTotal: Number(r.stats.confirmed_hours_total), loggedHours: Number(r.stats.logged_hours), reportedHours: Number(r.stats.reported_hours), pendingHours: Number(r.stats.pending_hours), foremen12m: r.stats.foremen_12m, activeCreds: r.stats.active_creds, emailConfirmed: !!r.stats.email_confirmed, accountSignedEntries: Number(r.stats.account_signed_entries || 0), workEntries: Number(r.stats.work_entries || 0), workEntriesWithPhotos: Number(r.stats.work_entries_with_photos || 0), vouchedEntries: Number(r.stats.vouched_entries || 0) } }),
   /** v_post_cards row → domain post (fixes v2 gap: Crew mapper). */
-  post: (r, likedIds = new Set(), reportedIds = new Set()) => ({ id: r.id, authorId: r.author_id, category: r.category, tags: r.tags || [], body: r.body, photos: (r.photo_paths || []).map((path) => ({ type: 'upload', src: mUrl('p', path) })), trade: r.trade, city: r.city, region: r.region, lat: r.lat, lng: r.lng, crewId: r.crew_id, hourEntryId: r.hour_entry_id, createdAt: r.created_at, hidden: r.hidden, video: r.video_path ? { ...pubClip(r.video_path), duration: Number(r.video_duration) || 0 } : null,
+  post: (r, likedIds = new Set(), reportedIds = new Set()) => ({ id: r.id, authorId: r.author_id, category: r.category, tags: r.tags || [], body: r.body, photos: (r.photo_paths || []).map((path) => ({ type: 'upload', src: mUrl('p', path) })), trade: r.trade, city: r.city, region: r.region, lat: r.lat, lng: r.lng, crewId: r.crew_id, hourEntryId: r.hour_entry_id, createdAt: r.created_at, hidden: r.hidden, video: r.stream_uid ? { provider: 'stream', uid: r.stream_uid, status: r.stream_status || 'ready', url: '', duration: Number(r.video_duration) || 0 } : r.video_path ? { ...pubClip(r.video_path), duration: Number(r.video_duration) || 0 } : null,
     author: { id: r.author_id, kind: 'worker', displayName: r.author_name, handle: r.author_handle, title: r.author_title, trade: r.trade, city: r.city, color: r.author_color, avatarUrl: pubUrl(r.author_avatar_url), badge: { verified: r.author_verified, identity: r.author_identity_verified } },
     crew: r.crew_id ? { id: r.crew_id, name: r.crew_name, emoji: r.crew_emoji } : null,
     companyId: r.company_id || null,
@@ -1388,7 +1388,7 @@ const Row = {
   entry: (r) => ({ id: r.id, workerId: r.worker_id, engagementId: r.engagement_id, workDate: r.work_date, hours: Number(r.hours), description: r.description, jobsite: r.jobsite, foremanName: r.foreman_name, foremanContact: r.foreman_contact, photos: (r.photo_paths || []).map((p) => ({ type: 'upload', src: p })), status: r.status, token: r.confirm_token, tokenExpiresAt: r.token_expires_at, confirmedByName: r.confirmed_by_name, confirmedAt: r.confirmed_at, foremanNote: r.foreman_note, createdAt: r.created_at }),
   engagement: (r) => ({ id: r.id, workerId: r.worker_id, employerName: r.employer_name, employerId: r.employer_id, role: r.role, city: r.city, region: r.region, startedOn: r.started_on, endedOn: r.ended_on, priorReportedHours: Number(r.prior_reported_hours) }),
   credential: (r) => ({ id: r.id, workerId: r.worker_id, name: r.name, kind: r.kind, issuer: r.issuer, number: r.number, region: r.region, issuedOn: r.issued_on, expiresOn: r.expires_on, fileName: r.document_path?.split('/').pop() || null, documentPath: r.document_path || null, reminderDays: r.reminder_days, createdAt: r.created_at }),
-  work: (r) => ({ id: r.id, workerId: r.worker_id, description: r.description, trade: r.trade, town: r.town, region: r.region, workDate: r.work_date, tags: r.tags || [], photos: (r.photo_paths || []).map(pubPhoto), crewId: r.crew_id, crew: r.crew || null, postId: r.post_id, vouched: !!r.vouched_by, vouchedById: r.vouched_by, vouchedName: r.vouched_name, vouchNote: r.vouch_note, vouchedAt: r.vouched_at, createdAt: r.created_at, video: r.video_path ? { ...pubClip(r.video_path), duration: Number(r.video_duration) || 0 } : null,
+  work: (r) => ({ id: r.id, workerId: r.worker_id, description: r.description, trade: r.trade, town: r.town, region: r.region, workDate: r.work_date, tags: r.tags || [], photos: (r.photo_paths || []).map(pubPhoto), crewId: r.crew_id, crew: r.crew || null, postId: r.post_id, vouched: !!r.vouched_by, vouchedById: r.vouched_by, vouchedName: r.vouched_name, vouchNote: r.vouch_note, vouchedAt: r.vouched_at, createdAt: r.created_at, video: r.stream_uid ? { provider: 'stream', uid: r.stream_uid, status: r.stream_status || 'ready', url: '', duration: Number(r.video_duration) || 0 } : r.video_path ? { ...pubClip(r.video_path), duration: Number(r.video_duration) || 0 } : null,
     company: r.company_name ? { id: r.company_id || null, name: r.company?.name || r.company_name, ownerId: r.company_id ? r.company?.created_by || null : null, status: r.company_id ? r.company_status || null : null, confirmedAt: r.company_confirmed_at || null } : null }),
   grant: (r) => ({ id: r.id, workerId: r.worker_id, token: r.token, label: r.label, fields: r.fields, expiresAt: r.expires_at, revokedAt: r.revoked_at, viewCount: r.view_count, lastViewedAt: r.last_viewed_at, createdAt: r.created_at, purpose: r.purpose }),
   job: (r) => ({ id: r.id, employerId: r.employer_id, postedBy: r.posted_by, title: r.title, trade: r.trade, city: r.city, region: r.region, country: r.country || '', lat: r.lat, lng: r.lng, payMin: Number(r.pay_min), payMax: Number(r.pay_max), payUnit: r.pay_unit, type: r.job_type, startDate: r.start_date, requirements: r.requirements || [], minConfirmedHours: r.min_confirmed_hours, description: r.description, createdAt: r.created_at, status: r.status, employer: r.employer && { id: r.employer.id, name: r.employer.name, verified: r.employer.verified, color: r.employer.color, city: r.employer.city }, applicantCount: r.applicants?.[0]?.count ?? 0 }),
@@ -1676,17 +1676,18 @@ class SupabaseAdapter {
     return paths;
   }
   async _uploadClip(userId, v) { const mt = clipType(v.blob?.type || v.mime); const path = `${userId}/clips/${crypto.randomUUID()}.${mt === 'video/webm' ? 'webm' : mt === 'video/quicktime' ? 'mov' : 'mp4'}`; await this._q(this.sb.storage.from('post-clips').upload(path, v.blob, { contentType: mt, cacheControl: '31536000' })); return path; }
-  async createPost(authorId, d) { const photoPaths = await this._uploadPhotos('post-photos', authorId, (d.photos || []).slice(0, 10)); const clip = d.video ? await this._uploadClip(authorId, d.video).catch(async (e) => { if (photoPaths.length) await this.sb.storage.from('post-photos').remove(photoPaths).catch(() => {}); throw e; }) : null;
+  async createPost(authorId, d) { const photoPaths = await this._uploadPhotos('post-photos', authorId, (d.photos || []).slice(0, 10)); const sv = d.video?.provider === 'stream' ? d.video : null; const clip = d.video && !sv ? await this._uploadClip(authorId, d.video).catch(async (e) => { if (photoPaths.length) await this.sb.storage.from('post-photos').remove(photoPaths).catch(() => {}); throw e; }) : null;
     try {
-      const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId, company_id: d.companyId || null, ...(clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : {}) }).select('id').single());
+      const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId, company_id: d.companyId || null, ...(clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : sv ? { video_provider: 'stream', stream_uid: sv.uid, video_duration: Math.round(sv.duration * 10) / 10 } : {}) }).select('id').single());
       if (d.companyId && photoPaths.length) {
         await this.sb.from('company_photos').insert({ company_id: d.companyId, uploaded_by: authorId, photo_path: photoPaths[0], caption: (d.body || '').trim().slice(0, 140) || null, trade: S.me?.trade || null, city: S.me?.city || null, post_id: r.id }).catch(() => {});
       }
       return this.getPost(r.id, authorId);
     }
-    catch (e) { if (clip) { await this.sb.storage.from('post-clips').remove([clip]).catch(() => {}); if (photoPaths.length) await this.sb.storage.from('post-photos').remove(photoPaths).catch(() => {}); } throw e; } }
+    catch (e) { if (sv) await streamDelete(sv.uid).catch(() => {}); if (clip) { await this.sb.storage.from('post-clips').remove([clip]).catch(() => {}); if (photoPaths.length) await this.sb.storage.from('post-photos').remove(photoPaths).catch(() => {}); } throw e; } }
   async deletePost(postId) {
-    const r = await this._q(this.sb.from('posts').select('photo_paths, video_path').eq('id', postId).single()); await this._q(this.sb.from('posts').delete().eq('id', postId));
+    const r = await this._q(this.sb.from('posts').select('photo_paths, video_path, stream_uid').eq('id', postId).single()); await this._q(this.sb.from('posts').delete().eq('id', postId));
+    if (r.stream_uid) await streamDelete(r.stream_uid).catch(() => {});
     if (r.video_path) { const u = await this._q(this.sb.from('work_entries').select('id').eq('video_path', r.video_path).limit(1)).catch(() => null); if (u && !u.length) await this.sb.storage.from('post-clips').remove([r.video_path]).catch(() => {}); }
     const paths = r.photo_paths || []; if (!paths.length) return;
     // Photos shared with a Passport work entry stay: the entry still shows them.
@@ -1700,7 +1701,7 @@ class SupabaseAdapter {
     const postPh = d.alsoPost ? (d.photos || []).filter(Boolean).slice(0, 10) : [];   // a post holds up to 10 photos; the Passport entry keeps the first 6
     const allPaths = await this._uploadPhotos('post-photos', workerId, postPh.length > v.photos.length ? postPh : v.photos, 'work/'), paths = allPaths.slice(0, 6);
     if (!paths.length) throw new Error('Add at least one photo of the finished work');
-    const clip = d.video ? await this._uploadClip(workerId, d.video).catch(async (e) => { await this.sb.storage.from('post-photos').remove(allPaths).catch(() => {}); throw e; }) : null, cv = clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : {};
+    const sv = d.video?.provider === 'stream' ? d.video : null; const clip = d.video && !sv ? await this._uploadClip(workerId, d.video).catch(async (e) => { await this.sb.storage.from('post-photos').remove(allPaths).catch(() => {}); throw e; }) : null, cv = clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : sv ? { video_provider: 'stream', stream_uid: sv.uid, video_duration: Math.round(sv.duration * 10) / 10 } : {};
     let postId = null, postFailed = false;
     if (d.alsoPost) {
       try {
@@ -1716,12 +1717,14 @@ class SupabaseAdapter {
       if (postId) await this.sb.from('posts').delete().eq('id', postId);
       await this.sb.storage.from('post-photos').remove(allPaths);
       if (clip) await this.sb.storage.from('post-clips').remove([clip]).catch(() => {});
+      if (sv && !postId) await streamDelete(sv.uid).catch(() => {});
       throw e;
     }
   }
   async deleteWorkEntry(id) {
-    const r = await this._q(this.sb.from('work_entries').select('photo_paths, video_path').eq('id', id).single());
+    const r = await this._q(this.sb.from('work_entries').select('photo_paths, video_path, stream_uid').eq('id', id).single());
     await this._q(this.sb.from('work_entries').delete().eq('id', id));
+    if (r.stream_uid) await streamDelete(r.stream_uid).catch(() => {});
     if (r.video_path) { const u = await this._q(this.sb.from('posts').select('id').eq('video_path', r.video_path).limit(1)).catch(() => null); if (u && !u.length) await this.sb.storage.from('post-clips').remove([r.video_path]).catch(() => {}); }
     const paths = r.photo_paths || []; if (!paths.length) return;
     const used = await this._q(this.sb.from('posts').select('photo_paths').overlaps('photo_paths', paths)).catch(() => null);
@@ -2781,7 +2784,7 @@ function viewCompose() {
     ${S.compose.aiHint && !isEmployer() ? '<div class="cp2-tip"><span aria-hidden="true">✨</span><span>Pick a job photo and <b>AI fill</b> writes the caption for you.</span></div>' : ''}
     ${S.compose.clipJob ? clipJobHtml() : ph ? `<div class="cp2-prev crop-${crop}${ph.type === 'video' ? ' is-clip' : ''}" id="cp-preview">${ph.type === 'video' ? composeClipHtml(ph) : photoHtml(ph, false)}${multi ? '' : `<button type="button" class="cp2-x" id="cp-clear" data-action="clear-photo" aria-label="Remove photo">${icon('i-x')}</button><label class="cp2-swap">Change<input type="file" accept="image/*,video/*" class="sr-only" data-action="pick-photo"></label>`}</div>${cpStrip()}
       ${ph.type === 'upload' ? `<div class="seg cp2-crop" role="group" aria-label="Crop">${[['orig', 'Original'], ['square', 'Square'], ['portrait', '4:5']].map(([k, l]) => `<button type="button" data-action="cp-crop" data-v="${k}" aria-pressed="${crop === k}">${l}</button>`).join('')}</div>` : ''}`
-    : `<label class="cp2-pick" id="cp-preview">${icon('i-camera')}<b>Choose photos or a clip</b><span class="xs muted">Up to ${MAX_POST_PHOTOS()} photos, or 15 seconds of video. Or just write below</span><input type="file" accept="image/*,video/*" multiple class="sr-only" data-action="pick-photo"></label>${thumbs}`}
+    : `<label class="cp2-pick" id="cp-preview">${icon('i-camera')}<b>Choose photos or a clip</b><span class="xs muted">Up to ${MAX_POST_PHOTOS()} photos, or a walkthrough up to 3 minutes. Or just write below</span><input type="file" accept="image/*,video/*" multiple class="sr-only" data-action="pick-photo"></label>${thumbs}`}
     ${aiRow}
     <div class="field"><label for="cp-body" class="sr-only">Caption</label><textarea id="cp-body" name="body" class="input cp2-cap" maxlength="2000" placeholder="${ph ? 'Write a caption…' : 'What did you build, fix, catch or haul?'}"></textarea></div>
     <div class="cp2-cats" role="radiogroup" aria-label="Type of post">${Object.entries(CATEGORIES).map(([k, l], i) => `<label class="chip"><input type="radio" name="category" value="${k}" ${i === 0 ? 'checked' : ''} class="sr-only"> ${esc(l)}</label>`).join('')}</div>
@@ -4440,6 +4443,10 @@ const FORMS = {
   },
   search: async (fd) => { S.search.q = String(fd.get('q') || ''); await runSearch(); document.getElementById('sq')?.blur(); },
   'create-post': async (fd) => {
+    if (S.compose.photo?.type === 'video' && S.compose.photo.clip?.provider === 'stream' && !S.compose.photo.clip.uid) {
+      try { await prepareClipForPost(S.compose.photo.clip); }
+      catch (e) { if (!e?.cancelled) toast(e?.status === 503 ? 'Walkthrough uploads aren’t available yet. Try again later.' : (e?.message || 'Upload failed. Check your signal and tap Post to retry.'), true); else toast('Upload cancelled. Your walkthrough is still here.'); return; }
+    }
     const d = { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: (S.compose.photo?.type === 'upload' && (S.compose.photos || []).length > 1) ? S.compose.photos.slice(0, MAX_POST_PHOTOS()) : S.compose.photo ? [S.compose.photo.type === 'video' ? { type: 'upload', src: S.compose.photo.src, alt: 'Clip poster' } : S.compose.photo] : [], video: S.compose.photo?.type === 'video' ? S.compose.photo.clip : null, crewId: fd.get('crewId') || null, companyId: String(fd.get('companyId') || '') || null };
     const toPP = !isEmployer() && fd.get('addToPassport') === 'on' && d.photos.length > 0 && !crewById(d.crewId)?.crew_only;
     let p;
@@ -4794,8 +4801,9 @@ function crewSuggestRow() {
 }
 { const pr = pymkRow; pymkRow = function () { return crewSuggestRow() + pr(); }; }
 
-// work clips (v32) -----------------------------------------------------------------------------------------------------
-const CLIP_MAX_S = 15, CLIP_MAX_B = 10 * 1024 * 1024, CLIP_SRC_MAX_B = 600 * 1024 * 1024;
+// work clips + walkthroughs (v32, v112: up to 3 minutes on Cloudflare Stream) -----------------------------------------------------------------------------------------------------
+const CLIP_MAX_S = 180, CLIP_MAX_B = 10 * 1024 * 1024, CLIP_SRC_MAX_B = 4 * 1024 * 1024 * 1024;
+const WALK_MAX_LABEL = '3 minutes';
 const clipType = (t) => (/webm/.test(t || '') ? 'video/webm' : /quicktime/.test(t || '') ? 'video/quicktime' : 'video/mp4');
 const isClipFile = (f) => /^video\//.test(f?.type || '') || /\.(mp4|m4v|mov|webm)$/i.test(f?.name || '');
 const fmtDur = (x) => { const n = Math.max(0, Math.round(Number(x) || 0)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
@@ -4803,29 +4811,26 @@ const safeClip = (u) => { const x = String(u || ''); return x.startsWith('blob:'
 const SPK = (on) => on ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>'
   : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>';
 const FS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const streamAttr = (v) => (v?.provider === 'stream' && /^[a-f0-9]{32}$/.test(v.uid || '') ? ` data-stream="${v.uid}"` : '');
+const progHtml = () => '<div class="clip-prog" aria-hidden="true"><span></span></div>';
 const playBadge = (v, tiny = false) => `<span class="play-b${tiny ? ' tiny' : ''}" aria-label="Clip, ${fmtDur(v.duration)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>${tiny ? '' : fmtDur(v.duration)}</span>`;
 function clipHtml(p) {
   const ph = p.photos[0], v = p.video, src = safeClip(v.url);
   return `<div class="photo ig-ph clip" data-clip-post="${esc(p.id)}" style="aspect-ratio:${phRatio(ph)}" role="group" aria-label="Work clip, ${fmtDur(v.duration)}. Tap for sound, double-tap to like">
-    <img src="${safeImg(ph.src)}" alt="" loading="lazy"><video data-clip data-id="${esc(p.id)}" muted playsinline webkit-playsinline loop preload="metadata" poster="${safeImg(ph.src)}" ${src ? `src="${src}"` : ''}></video>
-    <span class="clip-dur">${fmtDur(v.duration)}</span>
+    <img src="${safeImg(ph.src)}" alt="" loading="lazy"><video data-clip data-id="${esc(p.id)}"${streamAttr(v)} muted playsinline webkit-playsinline loop preload="metadata" poster="${safeImg(ph.src)}" ${src ? `src="${src}"` : ''}></video>
+    <span class="clip-dur">${fmtDur(v.duration)}</span>${progHtml()}
     <button class="clip-btn clip-snd" type="button" data-action="clip-sound" data-id="${esc(p.id)}" aria-pressed="${!!S.clipSound}" aria-label="${S.clipSound ? 'Mute' : 'Turn sound on'}">${SPK(!!S.clipSound)}</button>
     <button class="clip-btn clip-fs" type="button" data-action="clip-full" data-id="${esc(p.id)}" aria-label="Play full screen with sound">${FS_SVG}</button></div>`;
 }
-const workClipHtml = (w) => `<div class="photo wk-clip"><video controls playsinline webkit-playsinline preload="metadata" poster="${safeImg(w.photos[0]?.src)}" ${safeClip(w.video.url) ? `src="${safeClip(w.video.url)}"` : ''} aria-label="Work clip, ${fmtDur(w.video.duration)}"></video><span class="clip-dur">${fmtDur(w.video.duration)}</span></div>`;
+const workClipHtml = (w) => `<div class="photo wk-clip"><video controls playsinline webkit-playsinline preload="metadata"${streamAttr(w.video)} poster="${safeImg(w.photos[0]?.src)}" ${safeClip(w.video.url) ? `src="${safeClip(w.video.url)}"` : ''} aria-label="Work clip, ${fmtDur(w.video.duration)}"></video><span class="clip-dur">${fmtDur(w.video.duration)}</span></div>`;
 const composeClipHtml = (ph) => `<img src="${safeImg(ph.src)}" alt="Clip poster"><video class="cp2-vid" src="${safeClip(ph.clip.url)}" poster="${safeImg(ph.src)}" muted autoplay loop playsinline webkit-playsinline aria-label="Your clip, ${fmtDur(ph.clip.duration)}"></video><span class="clip-dur">${fmtDur(ph.clip.duration)}</span>`;
 function clipJobHtml() {
   const j = S.compose.clipJob;
-  if (j.stage === 'trim') {
-    const max = Math.max(0, j.duration - CLIP_MAX_S), w = (CLIP_MAX_S / j.duration) * 100;
-    return `<div class="cp2-trim" id="cp-preview"><video id="cp-trim-v" src="${safeClip(j.url)}" muted autoplay playsinline webkit-playsinline></video>
-      <div class="trim-bar" aria-hidden="true"><span id="cp-trim-w" style="left:${(j.start / j.duration) * 100}%;width:${w}%"></span></div>
-      <label for="cp-trim-r" class="sm" style="font-weight:600">Pick the 15 seconds to keep</label>
-      <input type="range" id="cp-trim-r" min="0" max="${max.toFixed(1)}" step="0.1" value="${j.start.toFixed(1)}" aria-valuetext="Starts at ${fmtDur(j.start)}">
-      <div class="row between xs muted"><span id="cp-trim-l">${fmtDur(j.start)} – ${fmtDur(j.start + CLIP_MAX_S)}</span><span>Video is ${fmtDur(j.duration)}</span></div>
-      <div class="row" style="gap:8px"><button class="btn small" type="button" data-action="clip-cancel">Cancel</button><button class="btn gold small grow" type="button" data-action="clip-use">Use these 15 seconds</button></div></div>`;
+  if (j.stage === 'upload') {
+    const pct = Math.max(0, Math.min(100, Math.round(j.pct || 0)));
+    return `<div class="cp2-clipjob" id="cp-preview" role="status" aria-live="polite"><b class="sm">${esc(j.label || 'Uploading your walkthrough…')} ${pct}%</b><div class="prog"><span id="cp-clip-p" style="width:${pct}%"></span></div><span class="xs muted">${esc(j.note || 'Keep Kallus open until the upload finishes.')}</span>${j.cancel ? '<button class="btn small" type="button" data-action="clip-upload-cancel">Cancel upload</button>' : ''}</div>`;
   }
-  return `<div class="cp2-clipjob" id="cp-preview" role="status"><b class="sm">Preparing your clip…</b><div class="prog"><span id="cp-clip-p" style="width:${j.pct || 0}%"></span></div><span class="xs muted">Keep this screen open. It takes about as long as the clip.</span></div>`;
+  return `<div class="cp2-clipjob" id="cp-preview" role="status"><b class="sm">Preparing your walkthrough…</b><div class="prog"><span id="cp-clip-p" style="width:${j.pct || 0}%"></span></div><span class="xs muted">Reading your video…</span></div>`;
 }
 const clipRerender = () => { if (document.querySelector('#view form[data-form="create-post"]')) updateComposePreview(); else render(); };
 const onceEv = (el, ev, ms) => new Promise((res, rej) => { const t = setTimeout(() => { el.removeEventListener(ev, h); rej(new Error(ev + ' timeout')); }, ms); const h = () => { clearTimeout(t); el.removeEventListener('error', er); res(); }; const er = () => { clearTimeout(t); rej(new Error('video error')); }; el.addEventListener(ev, h, { once: true }); el.addEventListener('error', er, { once: true }); });
@@ -4847,91 +4852,154 @@ async function clipFrame(url, t, max = 1080) {
     await onceEv(v, 'loadeddata', 12000);
     const at = Math.max(0, Math.min(t, (Number.isFinite(v.duration) ? v.duration : t + 1) - 0.1));
     if (Math.abs(v.currentTime - at) > 0.01) { v.currentTime = at; await onceEv(v, 'seeked', 8000); }
+    if (!v.videoWidth) throw new Error('no frame');
     const k = Math.min(1, max / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
     c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
     return c.toDataURL('image/jpeg', 0.85);
   } finally { dropVideo(v); }
 }
-const clipMime = () => { if (typeof MediaRecorder === 'undefined') return null; return ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((m) => { try { return MediaRecorder.isTypeSupported(m); } catch { return false; } }) || null; };
-const canEncode = () => !!clipMime() && typeof HTMLCanvasElement !== 'undefined' && !!HTMLCanvasElement.prototype.captureStream;
-// Re-encode [start, start+len] to <= 720p at ~2.5 Mbps in real time (canvas + MediaRecorder). Audio rides along through WebAudio.
-async function encodeClip(url, start, len, onProg) {
-  const v = clipVideo(url); v.muted = false; let ac = null, stream = null;
+// Poster fallback when this browser can't decode a frame (e.g. HEVC on some desktop browsers): a clean Kallus walkthrough card.
+function posterFallback(w = 1080, h = 1350) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, '#2b3138'); grd.addColorStop(1, '#14181c'); g.fillStyle = grd; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(235,204,140,.95)'; g.beginPath(); g.arc(w / 2, h / 2 - 40, 120, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#14181c'; g.beginPath(); g.moveTo(w / 2 - 38, h / 2 - 105); g.lineTo(w / 2 + 62, h / 2 - 40); g.lineTo(w / 2 - 38, h / 2 + 25); g.closePath(); g.fill();
+  g.fillStyle = '#f3f1ec'; g.font = '700 64px system-ui, -apple-system, sans-serif'; g.textAlign = 'center'; g.fillText('Jobsite walkthrough', w / 2, h / 2 + 190);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
+// ---- Stream API (worker routes under /api/stream) ----
+async function streamApi(path, { method = 'GET', body, auth = true } = {}) {
+  const headers = {};
+  if (auth) { const tok = (await KallusAPI.getSession().catch(() => null))?.access_token; if (tok) headers.authorization = 'Bearer ' + tok; }
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const r = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, cache: 'no-store' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error || 'Walkthrough service unavailable'); e.status = r.status; throw e; }
+  return j;
+}
+async function streamDelete(uid) { if (/^[a-f0-9]{32}$/.test(uid || '')) await streamApi('/api/stream/video/' + uid, { method: 'DELETE' }); }
+let tusLib = null;
+function loadTus() {
+  if (window.tus?.Upload) return Promise.resolve(window.tus);
+  tusLib ||= new Promise((res, rej) => { const s = document.createElement('script'); s.src = '/vendor/tus.min.js'; s.async = true; s.onload = () => (window.tus?.Upload ? res(window.tus) : rej(new Error('tus load'))); s.onerror = () => { tusLib = null; rej(new Error('tus load')); }; document.head.append(s); });
+  return tusLib;
+}
+let hlsLib = null;
+const loadHls = () => (hlsLib ||= import('/vendor/hls.light.mjs').then((m) => m.default).catch((e) => { hlsLib = null; throw e; }));
+
+// Upload progress UI inside the compose preview.
+function clipProgress(label, pct, note, cancel = true) {
+  S.compose.clipJob = { stage: 'upload', label, pct, note, cancel };
+  const box = document.getElementById('cp-preview');
+  const canPatch = box && box.classList.contains('cp2-clipjob') && !!box.querySelector('[data-action="clip-upload-cancel"]') === cancel;
+  if (canPatch) {
+    const p = Math.max(0, Math.min(100, Math.round(pct || 0)));
+    const b = box.querySelector('b'); if (b) b.textContent = `${label} ${p}%`;
+    const bar = document.getElementById('cp-clip-p'); if (bar) bar.style.width = p + '%';
+    const n = box.querySelector('.xs'); if (n && note) n.textContent = note;
+  } else clipRerender();
+}
+let clipUploadAbort = null;
+ACTIONS['clip-upload-cancel'] = () => { clipUploadAbort?.(); };
+
+async function streamUploadFile(file, onProg) {
+  const tus = await loadTus();
+  const { uid, uploadURL } = await streamApi('/api/stream/direct-upload', { method: 'POST', body: { size: file.size } });
   try {
-    await onceEv(v, 'loadedmetadata', 12000);
-    const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight), 720 / Math.min(v.videoWidth, v.videoHeight));
-    const cw = Math.max(2, Math.round((v.videoWidth * k) / 2) * 2), ch = Math.max(2, Math.round((v.videoHeight * k) / 2) * 2);
-    const c = document.createElement('canvas'); c.width = cw; c.height = ch; const g = c.getContext('2d');
-    stream = c.captureStream(30);
-    try { const AC = window.AudioContext || window.webkitAudioContext; ac = new AC(); const src = ac.createMediaElementSource(v), dst = ac.createMediaStreamDestination(); src.connect(dst); dst.stream.getAudioTracks().forEach((t) => stream.addTrack(t)); await ac.resume?.().catch?.(() => {}); } catch { v.muted = true; }
-    const mime = clipMime(), rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2500000, audioBitsPerSecond: 96000 }), chunks = [];
-    rec.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
-    if (Math.abs(v.currentTime - start) > 0.01) { v.currentTime = start; await onceEv(v, 'seeked', 8000); }
-    g.drawImage(v, 0, 0, cw, ch);
-    try { await v.play(); } catch { v.muted = true; await v.play(); }
-    rec.start(250); const t0 = v.currentTime;
-    await new Promise((res) => {
-      const stop = setTimeout(res, (len + 10) * 1000);
-      const tick = () => { g.drawImage(v, 0, 0, cw, ch); onProg?.(Math.min(100, Math.round(((v.currentTime - start) / len) * 100)));
-        if (v.ended || v.currentTime >= start + len) { clearTimeout(stop); return res(); }
-        if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(tick); else requestAnimationFrame(tick); };
-      tick();
+    await new Promise((resolve, reject) => {
+      const up = new tus.Upload(file, {
+        uploadUrl: uploadURL, chunkSize: 50 * 1024 * 1024, retryDelays: [0, 1000, 3000, 5000, 10000, 20000],
+        metadata: { filename: file.name || 'walkthrough', filetype: file.type || 'video/mp4' },
+        removeFingerprintOnSuccess: true,
+        onProgress: (sent, total) => onProg?.(total ? sent / total : 0),
+        onError: (e) => reject(e), onSuccess: () => resolve(),
+      });
+      clipUploadAbort = () => { try { up.abort(); } catch {} reject(Object.assign(new Error('Upload cancelled'), { cancelled: true })); };
+      up.start();
     });
-    const took = Math.min(len, v.currentTime - t0); v.pause();
-    await new Promise((r) => { rec.onstop = r; rec.stop(); });
-    const type = mime.split(';')[0], blob = new Blob(chunks, { type });
-    if (!blob.size) throw new Error('empty clip');
-    return { blob, mime: type, duration: Math.max(0.5, took) };
-  } finally { stream?.getTracks().forEach((t) => t.stop()); ac?.close?.().catch?.(() => {}); dropVideo(v); }
+  } catch (e) { clipUploadAbort = null; await streamDelete(uid).catch(() => {}); throw e; }
+  clipUploadAbort = null;
+  return uid;
 }
-async function pickClip(file) {
-  if (file.size > CLIP_SRC_MAX_B) { toast('That video is too big. Pick a shorter clip.', true); return; }
-  if (S.route !== 'compose') go('#/compose');
-  const url = URL.createObjectURL(file); let meta;
-  try { meta = await clipMeta(url); } catch { URL.revokeObjectURL(url); toast('This video can’t be played here. Try recording it again with the camera.', true); return; }
-  const job = { url, file, duration: meta.duration, w: meta.w, h: meta.h, start: 0 };
-  if (meta.duration > CLIP_MAX_S + 0.25) {
-    if (!canEncode()) { URL.revokeObjectURL(url); toast(`Clips can be up to 15 seconds and this one is ${fmtDur(meta.duration)}. Trim it in your Photos app, then pick it again.`, true); return; }
-    S.compose.clipJob = { ...job, stage: 'trim' }; clipRerender(); return;
+async function streamWaitReady(uid, onTick) {
+  const t0 = Date.now();
+  for (;;) {
+    const s = await streamApi('/api/stream/status/' + uid);
+    if (s.tooLong) throw Object.assign(new Error(`Walkthroughs can be up to ${WALK_MAX_LABEL} and this one is ${fmtDur(s.duration)}. Trim it in your Photos app, then pick it again.`), { fatal: true });
+    if (s.state === 'ready' && s.readyToStream) return s;
+    if (s.state === 'error') throw Object.assign(new Error('That video couldn’t be processed. Try recording it again with the camera.'), { fatal: true });
+    if (Date.now() - t0 > 10 * 60 * 1000) throw new Error('Your walkthrough is taking longer than usual to process. Tap Post to try again.');
+    onTick?.(s);
+    await new Promise((r) => setTimeout(r, 2000));
   }
-  await finishClip(job, 0, meta.duration);
 }
-async function finishClip(job, start, len) {
-  len = Math.min(len, CLIP_MAX_S);
-  const long = job.duration > CLIP_MAX_S + 0.25, big = job.file.size > CLIP_MAX_B, hiRes = Math.max(job.w, job.h) > 1280 || Math.min(job.w, job.h) > 720;
-  const fail = (msg) => { S.compose.clipJob = null; URL.revokeObjectURL(job.url); clipRerender(); toast(msg, true); };
-  let poster = null; try { poster = await clipFrame(job.url, start + len / 3); } catch (e) { console.warn(e); }
-  let blob = job.file, mime = clipType(job.file.type || job.file.name?.split('.').pop()), dur = len;
-  if ((long || big || hiRes || start > 0.05) && canEncode()) {
-    S.compose.clipJob = { ...job, stage: 'work', pct: 0 }; clipRerender();
-    try {
-      const out = await encodeClip(job.url, start, len, (pct) => { if (S.compose.clipJob) S.compose.clipJob.pct = pct; const b = document.getElementById('cp-clip-p'); if (b) b.style.width = pct + '%'; });
-      if (out.blob.size <= CLIP_MAX_B || out.blob.size < job.file.size) { blob = out.blob; mime = out.mime; dur = out.duration; }
-    } catch (e) { console.warn('clip encode', e); if (long) return fail('Couldn’t prepare that clip here. Trim it to 15 seconds in your Photos app, then pick it again.'); }
-  } else if (long) return fail('Clips can be up to 15 seconds. Trim it in your Photos app, then pick it again.');
-  if (blob.size > CLIP_MAX_B) return fail(`That clip is ${(blob.size / 1048576).toFixed(0)} MB. Clips can be up to 10 MB: record a shorter clip or at 720p.`);
-  if (!poster) { try { const u = URL.createObjectURL(blob); poster = await clipFrame(u, dur / 3); URL.revokeObjectURL(u); } catch { return fail('Couldn’t read a frame from that clip. Try another one.'); } }
-  const url = blob === job.file ? job.url : URL.createObjectURL(blob); if (blob !== job.file) URL.revokeObjectURL(job.url);
+
+// Called right before posting: uploads the original file once (resumable), waits for Stream to finish processing.
+async function prepareClipForPost(clip) {
+  if (!clip || clip.provider !== 'stream' || clip.uid) return clip;
+  let uid = clip.pendingUid || null;
+  try {
+    if (!uid) {
+      clipProgress('Uploading your walkthrough…', 0);
+      uid = await streamUploadFile(clip.file, (f) => clipProgress('Uploading your walkthrough…', f * 100));
+      clip.pendingUid = uid;
+    }
+    clipProgress('Processing your walkthrough…', 100, 'Almost there. This usually takes less than a minute.', false);
+    const s = await streamWaitReady(uid);
+    clip.uid = uid; clip.pendingUid = null;
+    if (Number(s.duration) > 0) clip.duration = Math.round(Math.min(Number(s.duration), CLIP_MAX_S) * 10) / 10;
+    return clip;
+  } catch (e) {
+    if (e?.fatal && uid) { await streamDelete(uid).catch(() => {}); clip.pendingUid = null; }
+    throw e;
+  } finally { S.compose.clipJob = null; clipUploadAbort = null; clipRerender(); }
+}
+
+async function pickClip(file) {
+  if (file.size > CLIP_SRC_MAX_B) { toast('That video is too big. Pick a shorter walkthrough.', true); return; }
+  if (S.route !== 'compose') go('#/compose');
+  const url = URL.createObjectURL(file); let meta = null;
+  try { meta = await clipMeta(url); } catch { meta = null; }   // some browsers can't decode HEVC here; Stream can, so keep going
+  if (meta && meta.duration > CLIP_MAX_S + 0.5) { URL.revokeObjectURL(url); toast(`Walkthroughs can be up to ${WALK_MAX_LABEL} and this one is ${fmtDur(meta.duration)}. Trim it in your Photos app, then pick it again.`, true); return; }
+  let poster = null;
+  if (meta) { try { poster = await clipFrame(url, Math.min(meta.duration / 3, 5)); } catch (e) { console.warn('poster frame', e); } }
+  if (!poster) { const land = meta?.w && meta?.h && meta.w > meta.h; poster = posterFallback(land ? 1350 : 1080, land ? 1080 : 1350); }
+  const old = S.compose.photo?.clip; if (old?.url && old.url !== url) URL.revokeObjectURL(old.url);
+  if (old?.uid || old?.pendingUid) streamDelete(old.uid || old.pendingUid).catch(() => {});
   S.compose.clipJob = null;
-  S.compose.photos = []; S.compose.photo = { type: 'video', src: poster, alt: 'Work clip', clip: { blob, url, duration: Math.round(Math.min(dur, CLIP_MAX_S) * 10) / 10, mime } };
+  S.compose.photos = [];
+  S.compose.photo = { type: 'video', src: poster, alt: 'Work clip', clip: { provider: LIVE ? 'stream' : 'local', file, blob: file, url, duration: Math.round(Math.min(meta?.duration || 1, CLIP_MAX_S) * 10) / 10, mime: clipType(file.type || file.name?.split('.').pop()) } };
   clipRerender(); aiFill();
 }
-ACTIONS['clip-cancel'] = () => { const j = S.compose.clipJob; if (j) URL.revokeObjectURL(j.url); S.compose.clipJob = null; clipRerender(); };
-ACTIONS['clip-use'] = () => { const j = S.compose.clipJob; if (j && j.stage === 'trim') finishClip(j, j.start, CLIP_MAX_S); };
-{ const cp = ACTIONS['clear-photo']; ACTIONS['clear-photo'] = (d) => { const c = S.compose.photo?.clip; if (c?.url) URL.revokeObjectURL(c.url); cp(d); }; }
-document.addEventListener('input', (e) => {
-  if (e.target.id !== 'cp-trim-r' || !S.compose.clipJob) return;
-  const j = S.compose.clipJob; j.start = Math.max(0, Math.min(Number(e.target.value) || 0, j.duration - CLIP_MAX_S));
-  const l = document.getElementById('cp-trim-l'); if (l) l.textContent = `${fmtDur(j.start)} – ${fmtDur(j.start + CLIP_MAX_S)}`;
-  e.target.setAttribute('aria-valuetext', `Starts at ${fmtDur(j.start)}`);
-  const w = document.getElementById('cp-trim-w'); if (w) w.style.left = `${(j.start / j.duration) * 100}%`;
-  const v = document.getElementById('cp-trim-v'); if (v) { v.currentTime = j.start; v.play().catch(() => {}); }
-});
-document.addEventListener('timeupdate', (e) => {   // trim preview loops inside the chosen window
-  const v = e.target; if (v.id !== 'cp-trim-v' || !S.compose.clipJob) return; const j = S.compose.clipJob;
-  if (v.currentTime >= j.start + CLIP_MAX_S || v.currentTime < j.start - 0.3) { v.currentTime = j.start; v.play().catch(() => {}); }
-}, true);
-document.addEventListener('ended', (e) => { if (e.target.id === 'cp-trim-v' && S.compose.clipJob) { e.target.currentTime = S.compose.clipJob.start; e.target.play().catch(() => {}); } }, true);
+{ const cp = ACTIONS['clear-photo']; ACTIONS['clear-photo'] = (d) => { const c = S.compose.photo?.clip; if (c?.url) URL.revokeObjectURL(c.url); if (c?.uid || c?.pendingUid) streamDelete(c.uid || c.pendingUid).catch(() => {}); cp(d); }; }
+
+// ---- Stream playback: native HLS on iOS/Safari, hls.js elsewhere. Signed URLs come from /api/stream/play. ----
+const STREAM_PLAY = new Map();   // uid -> { t, hlsUrl }
+const HLS_INST = new WeakMap();
+async function streamPlayInfo(uid) {
+  const c = STREAM_PLAY.get(uid); if (c && Date.now() - c.t < 90 * 60 * 1000) return c;
+  const j = await streamApi('/api/stream/play/' + uid, { auth: true });
+  if (!/^https:\/\/customer-[a-z0-9]+\.cloudflarestream\.com\//.test(j.hlsUrl || '')) throw new Error('bad playback url');
+  const info = { t: Date.now(), hlsUrl: j.hlsUrl }; STREAM_PLAY.set(uid, info); return info;
+}
+const nativeHls = (v) => !!v.canPlayType('application/vnd.apple.mpegurl');
+async function attachStream(v) {
+  const uid = v.dataset.stream; if (!uid || v.dataset.streamAttached === uid) return;
+  v.dataset.streamAttached = uid;
+  try {
+    const { hlsUrl } = await streamPlayInfo(uid);
+    if (!v.isConnected) return;
+    if (nativeHls(v)) { v.src = hlsUrl; return; }
+    const Hls = await loadHls();
+    if (Hls?.isSupported()) {
+      const h = new Hls({ maxBufferLength: 20, capLevelToPlayerSize: true, enableWorker: false }); HLS_INST.set(v, h);
+      h.on(Hls.Events.ERROR, (_, d) => { if (d?.fatal) { STREAM_PLAY.delete(uid); v.dataset.streamAttached = ''; } });
+      h.loadSource(hlsUrl); h.attachMedia(v);
+    } else v.src = hlsUrl;
+  } catch (e) { v.dataset.streamAttached = ''; }
+}
+function scanStreamVideos() { document.querySelectorAll('video[data-stream]').forEach((v) => { if (v.dataset.streamAttached !== v.dataset.stream) attachStream(v); }); }
 
 // Feed playback: one clip plays at a time, muted unless the member turned sound on, only while >= 60% visible.
 S.clipSound = false;
@@ -4944,15 +5012,26 @@ function clipPlay(v) {
   const pr = v.play(); if (pr?.catch) pr.catch(() => { if (!v.muted) { v.muted = true; S.clipSound = false; syncClipUi(); v.play().catch(() => {}); } });
 }
 const clipIO = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver((ents) => {
-  for (const en of ents) { const v = en.target; if (en.isIntersecting && en.intersectionRatio >= 0.6) { if (!reduceMotion() || S.clipSound) clipPlay(v); } else if (!v.paused && document.fullscreenElement !== v) v.pause(); }
+  for (const en of ents) { const v = en.target; if (en.isIntersecting && en.intersectionRatio >= 0.6) { if (v.dataset.stream) attachStream(v); if (!reduceMotion() || S.clipSound) clipPlay(v); } else if (!v.paused && document.fullscreenElement !== v) v.pause(); }
 }, { threshold: [0, 0.6] }) : null;
 let clipScan = 0;
-new MutationObserver(() => { if (clipScan) return; clipScan = requestAnimationFrame(() => { clipScan = 0; document.querySelectorAll('video[data-clip]:not([data-io])').forEach((v) => { v.dataset.io = '1'; clipIO?.observe(v); }); }); }).observe(document.body, { childList: true, subtree: true });
+new MutationObserver(() => { if (clipScan) return; clipScan = requestAnimationFrame(() => { clipScan = 0; document.querySelectorAll('video[data-clip]:not([data-io])').forEach((v) => { v.dataset.io = '1'; clipIO?.observe(v); }); scanStreamVideos(); }); }).observe(document.body, { childList: true, subtree: true });
 document.addEventListener('loadedmetadata', (e) => {
   const v = e.target; if (v.tagName !== 'VIDEO' || !v.dataset.clip) return;
   const t = CLIP_T.get(v.dataset.id); if (t && Number.isFinite(v.duration) && t < v.duration) v.currentTime = t;
 }, true);
-document.addEventListener('timeupdate', (e) => { const v = e.target; if (v.dataset?.clip) CLIP_T.set(v.dataset.id, v.currentTime); }, true);
+document.addEventListener('timeupdate', (e) => { const v = e.target; if (v.dataset?.clip) CLIP_T.set(v.dataset.id, v.currentTime);
+  if (v.tagName === 'VIDEO' && Number.isFinite(v.duration) && v.duration > 0) { const bar = v.parentElement?.querySelector(':scope > .clip-prog > span'); if (bar) bar.style.width = Math.min(100, (v.currentTime / v.duration) * 100) + '%'; }
+}, true);
+// Scrubbing: drag or tap the progress bar to move through a walkthrough.
+(() => {
+  let active = null;
+  const seek = (bar, x) => { const v = bar.parentElement?.querySelector('video'); if (!v || !Number.isFinite(v.duration) || !v.duration) return; const r = bar.getBoundingClientRect(); const f = Math.max(0, Math.min(1, (x - r.left) / r.width)); v.currentTime = f * v.duration; const s = bar.querySelector('span'); if (s) s.style.width = f * 100 + '%'; };
+  document.addEventListener('pointerdown', (e) => { const bar = e.target.closest?.('.clip-prog'); if (!bar) return; e.preventDefault(); e.stopPropagation(); active = bar; try { bar.setPointerCapture(e.pointerId); } catch {} seek(bar, e.clientX); }, true);
+  document.addEventListener('pointermove', (e) => { if (active) { e.preventDefault(); seek(active, e.clientX); } }, true);
+  const end = () => { active = null; };
+  document.addEventListener('pointerup', end, true); document.addEventListener('pointercancel', end, true);
+})();
 document.addEventListener('visibilitychange', () => { if (document.hidden) document.querySelectorAll('video[data-clip]').forEach((v) => v.pause()); });
 function clipToggleSound(box) {
   S.clipSound = !S.clipSound; const v = box.querySelector('video');
@@ -4971,7 +5050,7 @@ ACTIONS['clip-full'] = (d) => {
 };
 let clipTap = null;
 document.addEventListener('click', (e) => {   // single tap = sound on/off, double tap = like (never unlikes)
-  const box = e.target.closest?.('[data-clip-post]'); if (!box || e.target.closest('button')) return;
+  const box = e.target.closest?.('[data-clip-post]'); if (!box || e.target.closest('button') || e.target.closest('.clip-prog')) return;
   e.preventDefault(); e.stopPropagation(); const id = box.dataset.clipPost;
   if (clipTap && clipTap.id === id) {
     clearTimeout(clipTap.t); clipTap = null;
@@ -4981,6 +5060,8 @@ document.addEventListener('click', (e) => {   // single tap = sound on/off, doub
   }
   clipTap = { id, t: setTimeout(() => { clipTap = null; clipToggleSound(box); }, 280) };
 }, true);
+
+// admin dashboard (v34) -------------------------------------------------------------------------------------------------
 
 // admin dashboard (v34) -------------------------------------------------------------------------------------------------
 // Founder-only. The Admin entry and route show only when is_admin() says so; every number comes from admin_stats(), a
@@ -5257,7 +5338,7 @@ function getStartedRow() {
   return `<button class="card section me-jobs me-row" type="button" data-action="open-sheet" data-sheet="get-started"><span class="cicon sm">${icon('i-check')}</span><span class="grow"><b class="sm">Get started</b><span class="xs muted">${g.done >= 4 ? 'All done' : `${g.done} of 4 done`}</span></span><span aria-hidden="true">›</span></button>`;
 }
 // "What's on Kallus": three swipeable cards, once, right after onboarding
-const INTRO = [['i-crew', 'Proof', 'Post photos and 15-second clips of your work. Like, comment and join crews.'], ['i-passport', 'Passport', 'Your finished jobs and licenses in one profile you own.'], ['i-search', 'Connect', 'Find and message tradespeople anywhere.']];
+const INTRO = [['i-crew', 'Proof', 'Post photos, clips and walkthroughs up to 3 minutes of your work. Like, comment and join crews.'], ['i-passport', 'Passport', 'Your finished jobs and licenses in one profile you own.'], ['i-search', 'Connect', 'Find and message tradespeople anywhere.']];
 function introSheet() {
   return `<div class="grab" aria-hidden="true"></div><div class="intro"><div class="intro-top"><b class="sm">What’s on Kallus</b><button class="btn small ghost" type="button" data-action="close-sheet">Skip</button></div>
     <div class="intro-track" role="group" aria-roledescription="carousel" aria-label="What’s on Kallus" tabindex="0">${INTRO.map(([ic, t, p], i) => `<section class="intro-s" aria-label="${i + 1} of ${INTRO.length}"><span class="intro-ic">${icon(ic)}</span><h2>${t}</h2><p>${p}</p></section>`).join('')}</div>
@@ -5518,7 +5599,7 @@ Object.assign(ACTIONS, {
   'adm-rep-tab': async (d) => { S.admRepTab = d.tab; S.admRep = null; render(); await loadReports(); render(); },
   'adm-dismiss': (d) => admDo(() => sbCall((sb) => sb.rpc('admin_resolve_report', { p_kind: d.kind, p_id: d.id, p_status: d.status })), d.status === 'open' ? 'Report reopened' : 'Report dismissed'),
   'adm-post-hide': (d) => admDo(() => sbCall((sb) => sb.rpc('admin_set_post_hidden', { p_post: d.target, p_hidden: d.hidden === '1' })), d.hidden === '1' ? 'Post hidden' : 'Post restored'),
-  'adm-post-remove': (d) => { if (!confirm('Remove this post for everyone? This can’t be undone.')) return; return admDo(() => accountFn({ action: 'admin_remove_post', post_id: d.target }), 'Post removed'); },
+  'adm-post-remove': (d) => { if (!confirm('Remove this post for everyone? This can’t be undone.')) return; return admDo(async () => { const su = await KallusAPI.adapter.sb?.from('posts').select('stream_uid').eq('id', d.target).maybeSingle().then((r) => r.data?.stream_uid).catch(() => null); const out = await accountFn({ action: 'admin_remove_post', post_id: d.target }); if (su) await streamDelete(su).catch(() => {}); return out; }, 'Post removed'); },
   'adm-comment-remove': (d) => { if (!confirm('Remove this comment for everyone?')) return; return admDo(async () => { await sbCall((sb) => sb.rpc('admin_remove_comment', { p_comment: d.target })); }, 'Comment removed'); },
   'adm-crew-remove': (d) => { if (!confirm('Remove this crew for everyone?')) return; return admDo(async () => { await sbCall((sb) => sb.rpc('admin_remove_crew', { p_crew: d.target })); }, 'Crew removed'); },
   'adm-co-verify': (d) => admDo(async () => { await sbCall((sb) => sb.rpc('admin_set_company_verified', { p_company_id: d.id, p_verified: d.v === '1' })); await loadAdmin(); }, d.v === '1' ? 'Company verified' : 'Verification removed'),
@@ -5560,6 +5641,7 @@ Object.assign(FORMS, {
     if (String(fd.get('confirm') || '').trim().toUpperCase() !== 'DELETE') { toast('Type DELETE to confirm', true); return; }
     if (S.isAdmin && !fd.get('adminAck')) { toast('Tick the box to confirm deleting the admin account', true); return; }
     const b = form.querySelector('button[type=submit]'); if (b) { b.disabled = true; b.textContent = 'Deleting…'; }
+    try { const uids = await KallusAPI.adapter.sb?.rpc('stream_my_uids').then((r) => r.data || []).catch(() => []); for (const u of uids || []) await streamDelete(u).catch(() => {}); } catch {}
     try { await accountFn({ action: 'delete_account', password: String(fd.get('password') || ''), confirm: 'DELETE', admin_ack: !!fd.get('adminAck') }); }
     catch (e) { toast(e.message, true); if (b) { b.disabled = false; b.textContent = 'Delete my account forever'; } return; }
     try { sessionStorage.setItem('kallus.goodbye', '1'); } catch {}

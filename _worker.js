@@ -483,7 +483,7 @@ async function companyCard(req, env, rawKey) {
   } catch { return fallback(); }
 }
 
-const SEC_CSP = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://vkqntqdywdkfgtxuqvez.supabase.co; media-src 'self' blob: https://vkqntqdywdkfgtxuqvez.supabase.co; connect-src 'self' https://vkqntqdywdkfgtxuqvez.supabase.co https://cloudflareinsights.com wss://vkqntqdywdkfgtxuqvez.supabase.co; font-src 'self'; worker-src 'self'; manifest-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+const SEC_CSP = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://vkqntqdywdkfgtxuqvez.supabase.co https://*.cloudflarestream.com; media-src 'self' blob: https://vkqntqdywdkfgtxuqvez.supabase.co https://*.cloudflarestream.com; connect-src 'self' https://vkqntqdywdkfgtxuqvez.supabase.co https://cloudflareinsights.com wss://vkqntqdywdkfgtxuqvez.supabase.co https://*.cloudflarestream.com https://upload.cloudflarestream.com; font-src 'self'; worker-src 'self'; manifest-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 function withSecHeaders(res) {
   const h = new Headers(res.headers);
@@ -496,6 +496,113 @@ function withSecHeaders(res) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
 
+// Cloudflare Stream walkthroughs (v112) --------------------------------------------------------------------------------
+// 3-minute HD jobsite walkthroughs. The Stream API token lives only in the Pages secret CF_STREAM_TOKEN.
+// Uploads: the browser asks for a one-time TUS direct-creator upload URL (requireSignedURLs, max 180 s) and uploads straight to
+// Cloudflare. Playback: every Stream video requires a signed token, minted here only after the same visibility rules as /api/m
+// (public.stream_visible), or for the owner/admin (public.stream_owner_access). Database rows are read/written as the caller
+// (their bearer token) or as anon, so no service-role key is needed here.
+const STREAM_UID_RE = /^[a-f0-9]{32}$/;
+const STREAM_MAX_S = 180, STREAM_MAX_BYTES = 4 * 1024 * 1024 * 1024;
+const streamReady = (env) => !!(env && env.CF_STREAM_TOKEN && env.CF_ACCOUNT_ID);
+const streamHost = (env) => 'https://customer-' + String(env.CF_STREAM_SUBDOMAIN || 'ffqq7nrvnw4qfdau').replace(/^customer-|\.cloudflarestream\.com$/g, '') + '.cloudflarestream.com';
+const cfStream = (env, path, init = {}) => fetch('https://api.cloudflare.com/client/v4/accounts/' + env.CF_ACCOUNT_ID + '/stream' + path, { ...init, headers: { authorization: 'Bearer ' + env.CF_STREAM_TOKEN, ...(init.headers || {}) } });
+const b64 = (s) => btoa(String(s));
+async function sbRpc(fn, body, auth) {
+  const r = await fetch(SB + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: ANON, authorization: auth || 'Bearer ' + ANON, 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch { j = null; }
+  return { ok: r.ok, status: r.status, data: j };
+}
+const bearerOf = (req) => { const h = req.headers.get('authorization') || ''; return /^Bearer [\w.-]{20,4096}$/.test(h) ? h : null; };
+function streamState(v) {
+  const st = v?.status?.state || '';
+  if (v?.readyToStream) return 'ready';
+  if (st === 'error') return 'error';
+  return st === 'pendingupload' ? 'pending' : 'processing';
+}
+async function streamRoute(req, env, url) {
+  const p = url.pathname;
+  if (!streamReady(env)) return fail(503, 'Walkthrough uploads aren’t available yet');
+  const origin = req.headers.get('origin'); if (origin && origin !== url.origin) return fail(403, 'Wrong origin');
+
+  if (p === '/api/stream/direct-upload') {
+    if (req.method !== 'POST') return fail(405, 'POST only');
+    const user = await authUser(req); if (!user) return fail(401, 'Sign in to upload a walkthrough');
+    const b = await req.json().catch(() => null);
+    const size = Number(b?.size);
+    if (!Number.isFinite(size) || size <= 0 || size > STREAM_MAX_BYTES || Math.floor(size) !== size) return fail(400, 'Bad upload size');
+    const expiry = new Date(Date.now() + 6 * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const meta = ['requiresignedurls', 'maxDurationSeconds ' + b64(String(STREAM_MAX_S)), 'expiry ' + b64(expiry), 'creator ' + b64(user.id), 'name ' + b64('kallus-walkthrough')].join(',');
+    let r;
+    try {
+      r = await cfStream(env, '?direct_user=true', { method: 'POST', headers: { 'Tus-Resumable': '1.0.0', 'Upload-Length': String(size), 'Upload-Metadata': meta } });
+    } catch { return fail(502, 'Couldn’t start the upload. Try again.'); }
+    const uploadURL = r.headers.get('location'), uid = (r.headers.get('stream-media-id') || '').toLowerCase();
+    if (!r.ok || !uploadURL || !STREAM_UID_RE.test(uid)) { console.log('stream create', r.status); return fail(502, 'Couldn’t start the upload. Try again.'); }
+    const reg = await sbRpc('stream_register_upload', { p_uid: uid }, user.auth);
+    if (!reg.ok) {
+      await cfStream(env, '/' + uid, { method: 'DELETE' }).catch(() => {});
+      const msg = String(reg.data?.message || '');
+      return fail(reg.status === 401 || reg.status === 403 ? 403 : 429, /lot of walkthrough/.test(msg) ? msg : 'Couldn’t start the upload. Try again.');
+    }
+    return json({ uid, uploadURL, maxDurationSeconds: STREAM_MAX_S });
+  }
+
+  let m = p.match(/^\/api\/stream\/status\/([a-f0-9]{32})$/);
+  if (m) {
+    if (req.method !== 'GET') return fail(405, 'GET only');
+    const user = await authUser(req); if (!user) return fail(401, 'Sign in first');
+    const uid = m[1];
+    const own = await fetch(SB + '/rest/v1/stream_uploads?uid=eq.' + uid + '&select=uid,status,duration,width,height', { headers: { apikey: ANON, authorization: user.auth } });
+    const rows = own.ok ? await own.json().catch(() => []) : [];
+    if (!rows.length) return fail(404, 'Upload not found');
+    if (rows[0].status === 'deleted') return fail(410, 'That walkthrough was removed');
+    const r = await cfStream(env, '/' + uid);
+    if (r.status === 404) return fail(404, 'Upload not found');
+    if (!r.ok) return fail(502, 'Couldn’t check the walkthrough');
+    const v = (await r.json().catch(() => null))?.result;
+    const state = streamState(v);
+    const duration = Number(v?.duration) > 0 ? Number(v.duration) : null;
+    const width = Number(v?.input?.width) > 0 ? Number(v.input.width) : null, height = Number(v?.input?.height) > 0 ? Number(v.input.height) : null;
+    let status = rows[0].status;
+    if (state === 'ready' || state === 'error') {
+      const s = await sbRpc('stream_sync_upload', { p_uid: uid, p_status: state, p_duration: duration, p_width: width, p_height: height }, user.auth);
+      if (s.ok && s.data?.status) status = s.data.status;
+    }
+    const tooLong = duration !== null && duration > STREAM_MAX_S + 0.5;
+    return json({ uid, state, status, readyToStream: state === 'ready' && !tooLong, tooLong, duration, width, height, pctComplete: v?.status?.pctComplete ?? null,
+      error: state === 'error' ? (v?.status?.errorReasonText || 'Processing failed') : null });
+  }
+
+  m = p.match(/^\/api\/stream\/play\/([a-f0-9]{32})$/);
+  if (m) {
+    if (req.method !== 'GET') return fail(405, 'GET only');
+    const uid = m[1], auth = bearerOf(req);
+    let allowed = (await sbRpc('stream_visible', { p_uid: uid }, auth)).data === true;
+    if (!allowed && auth) allowed = (await sbRpc('stream_owner_access', { p_uid: uid }, auth)).data === true;
+    if (!allowed) return fail(404, 'Not found');
+    const r = await cfStream(env, '/' + uid + '/token', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 2 * 3600 }) });
+    const tok = r.ok ? (await r.json().catch(() => null))?.result?.token : null;
+    if (!tok) return fail(502, 'Playback unavailable');
+    const host = streamHost(env);
+    return json({ uid, hlsUrl: host + '/' + tok + '/manifest/video.m3u8', thumbnailUrl: host + '/' + tok + '/thumbnails/thumbnail.jpg?time=1s&height=720', expiresIn: 7200 });
+  }
+
+  m = p.match(/^\/api\/stream\/video\/([a-f0-9]{32})$/);
+  if (m) {
+    if (req.method !== 'DELETE') return fail(405, 'DELETE only');
+    const user = await authUser(req); if (!user) return fail(401, 'Sign in first');
+    const uid = m[1];
+    const chk = await sbRpc('stream_delete_check', { p_uid: uid }, user.auth);
+    if (chk.data !== true) return fail(403, 'Not allowed');
+    const r = await cfStream(env, '/' + uid, { method: 'DELETE' });
+    if (!r.ok && r.status !== 404) return fail(502, 'Couldn’t remove the walkthrough');
+    await sbRpc('stream_mark_deleted', { p_uid: uid }, user.auth);
+    return json({ uid, deleted: true });
+  }
+  return fail(404, 'Not found');
+}
+
 async function route(req, env, ctx) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) {
@@ -506,6 +613,7 @@ async function route(req, env, ctx) {
       return env.ASSETS.fetch(req);
     }
     if (url.pathname.startsWith('/api/m/')) return media(req, url, ctx);
+    if (url.pathname.startsWith('/api/stream/')) return streamRoute(req, env, url).catch(() => fail(502, 'Walkthrough service unavailable'));
     if (req.method !== 'POST') return fail(405, 'POST only');
     const o = req.headers.get('origin'); if (o && o !== url.origin) return fail(403, 'Wrong origin');
     if (url.pathname === '/api/hit') return hit(req, env, ctx).catch(() => noContent());
