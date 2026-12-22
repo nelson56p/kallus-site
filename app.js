@@ -9099,3 +9099,77 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   { const r0 = render; render = function () { const out = r0.apply(this, arguments); try { const strip = document.querySelector('.co-stabs'); const on = strip && strip.querySelector('button[aria-pressed="true"]'); if (strip && on) { const sr = strip.getBoundingClientRect(), br = on.getBoundingClientRect(); if (br.right > sr.right - 4) strip.scrollLeft += br.right - sr.right + 12; else if (br.left < sr.left + 4) strip.scrollLeft -= sr.left - br.left + 12; } } catch {} return out; }; }
   window.__kallusCompanies = { refreshCompanyCard, buildCompanyCardBlob };
 }
+
+// ===== v110: How Kallus works, rebuilt for the full platform (Proof, Passport, Duo Proof & Company Pages, Project Dispatch, Crews, Tools & Search, Worked With & Confirmed) =====
+{
+  const HP_STORE = 'https://apps.apple.com/us/app/kallus/id6762303525';
+  const S_ = '/demo/showcase/';
+  const img = (f, cls = '', ar = '') => '<img class="hp2-img ' + cls + '"' + (ar ? ' style="aspect-ratio:' + ar + '"' : '') + ' src="' + S_ + f + '.webp" alt="" loading="lazy" decoding="async">';
+  const av = (f, n) => '<span class="av sm' + (f ? ' has-img' : '') + '" aria-hidden="true">' + (f ? '<img class="av-img" src="' + S_ + f + '.webp" alt="" loading="lazy" decoding="async">' : n) + '</span>';
+  const who = (f, n, sub, right = '', ini = '') => '<div class="hp-who">' + av(f, ini) + '<div class="grow hp2-min"><div class="hp-nm"><b>' + n + '</b>' + seal(true) + '</div><div class="xs muted">' + sub + '</div></div>' + right + '</div>';
+  const acts = (likes) => '<div class="hp-act"><span class="hp-i2">' + icon('i-heart') + '</span><span class="hp-i2">' + icon('i-comment') + '</span><span class="hp-i2">' + icon('i-send') + '</span><span class="xs muted">' + likes + '</span></div>';
+  const duoBar = (w, co, ini) => '<div class="duo-bar" aria-label="Duo Proof attribution"><span class="duo-pill">DUO PROOF</span><span class="duo-side duo-wk"><span class="duo-nm">' + w + '</span></span><span class="duo-x" aria-hidden="true">×</span><span class="duo-side duo-co"><span class="duo-co-mono" aria-hidden="true">' + ini + '</span><span class="duo-nm">' + co + '</span><span class="duo-v" title="Verified company">✓</span></span></div>';
+  const store = (cls) => '<a class="btn block hp2-store ' + cls + '" href="' + HP_STORE + '" target="_blank" rel="noopener noreferrer"><svg class="hp2-apple" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.37 12.78c.03 3.02 2.65 4.02 2.68 4.03-.02.07-.42 1.44-1.38 2.85-.83 1.22-1.7 2.43-3.06 2.46-1.34.02-1.77-.79-3.3-.79-1.53 0-2.01.77-3.27.82-1.31.05-2.31-1.32-3.15-2.53-1.71-2.48-3.02-7-1.26-10.06.87-1.52 2.43-2.48 4.12-2.5 1.29-.03 2.51.87 3.3.87.79 0 2.27-1.08 3.83-.92.65.03 2.48.26 3.66 1.98-.1.06-2.19 1.28-2.17 3.79zM13.9 4.3c.7-.85 1.17-2.02 1.04-3.2-1.01.04-2.23.67-2.95 1.52-.65.75-1.21 1.95-1.06 3.1 1.12.09 2.27-.57 2.97-1.42z"/></svg><span>Get Kallus on the App Store</span></a>';
+
+  const cards = [
+    ['proof', 'Proof', 'Show real work, not resumes.',
+      'Post job photos and clips to the Proof feed, get likes and comments from fellow tradespeople, and use <b>AI caption fill</b> to draft a clean description in one tap.',
+      '<div class="hp-m hp2-post" aria-hidden="true">' + who('passport-portrait', 'Marcus R.', 'Electrician · Bozeman, MT')
+        + img('electric-art', 'hp2-wide', '4/3') + acts('Liked by <b>Dan</b> and <b>12 others</b>')
+        + '<p class="sm hp-cap"><b>Marcus R.</b> 200A panel swap done. Every breaker labeled.</p>'
+        + '<div class="hp2-ai"><span class="ai-chip">✨ AI caption fill</span><span class="sm hp2-ai-t">Drafts a clean caption from your photo. Edit it or keep it.</span></div></div>'],
+    ['passport', 'Passport', 'Your work record—yours to keep.',
+      'Every job, trade skill, and verified confirmation lives in your portable Passport, no matter which crew or company you work with next. Post 3 jobs and confirm your email to earn your <b>Verified</b> check, and share your Passport with one link or QR code.',
+      '<div class="hp-m" aria-hidden="true">' + who('passport-portrait', 'Marcus R.', 'Electrician · Bozeman, MT', '<span class="pill hp2-vpill">Verified</span>')
+        + '<ul class="hp-ck"><li><span class="k">' + icon('i-check') + '</span>Email confirmed</li><li><span class="k">' + icon('i-check') + '</span>3 jobs posted</li></ul>'
+        + '<div class="hp-tiles hp2-tiles">' + img('electric-art', '', '1') + img('copper-mechanical-art', '', '1') + img('weld-arc', '', '1') + '</div>'
+        + '<div class="hp2-share"><span class="hp2-qr">' + qr('https://kallus.app/@marcus', 'Example Passport QR code', 'hp2-qr-svg') + '</span><span class="grow hp2-min"><b class="sm">Share your Passport</b><span class="xs muted hp2-block">One link or QR code opens your work record anywhere.</span><span class="hp2-url">kallus.app/@marcus</span></span></div></div>'],
+    ['duo', 'Duo Proof &amp; Company Pages', 'Credit both the builder and the company.',
+      'Create a verified <b>Company Page</b> with your logo, work gallery, team roster, and share card. When a worker posts with their company, <b>Duo Proof</b> publishes one co-authored post (<b>DUO PROOF · Worker × Company ✓</b>) across the Proof feed, the Company Page, and the worker’s Passport at once.',
+      '<div class="hp-m hp2-post" aria-hidden="true">' + who('passport-portrait', 'Marcus R.', 'Electrician · Bozeman, MT')
+        + duoBar('Marcus', 'Jones Framing', 'JF') + img('crane-truss', 'hp2-wide', '4/3') + acts('Liked by <b>Jones Framing Co</b> and <b>8 others</b>') + '</div>'
+        + '<div class="hp-m" aria-hidden="true"><div class="hp2-co"><span class="hp2-co-logo">JF</span><span class="grow hp2-min"><span class="co-kicker">Company Page</span><span class="hp2-co-n">Jones Framing Co <span class="duo-v lg" title="Verified company">✓</span></span><span class="xs muted hp2-block">Framing · Bozeman, MT · 6 on the team</span></span></div>'
+        + '<div class="hp2-gal"><span class="hp2-gi">' + img('crew-framing', '', '4/3') + '<span class="duo-tile-tag">DUO</span></span>' + img('crane-truss', 'hp2-gi-img', '4/3') + '</div>'
+        + '<div class="hp2-roster"><span class="hp2-avs">' + av('passport-portrait') + av('', 'DL') + av('', 'SK') + '</span><span class="xs muted">Team roster · Worker × Company posts in the gallery</span></div></div>'],
+    ['dispatch', 'Project Dispatch', 'Two-way work board for crews and contractors.',
+      'Post <b>Open for work</b> when your crew has availability, or <b>Need a trade</b> when a job needs hands—complete with dates, city, crew size, and pay/rate. Contractors and workers connect in one tap with <b>Connect with Passport</b>.',
+      '<div class="hp-m" aria-hidden="true"><div class="seg hp2-seg"><span class="on">All</span><span>Need a trade</span><span>Open for work</span></div>'
+        + '<article class="card co-disp hp2-disp"><div class="row co-disp-top"><span class="co-kind open">Open for work</span></div><h3 class="co-disp-t">3-person framing crew available</h3><div class="sm co-disp-m">Framing · Bozeman, MT · Jan 12 – Feb 6</div><div class="xs muted co-disp-m2">Crew of 3 · $48/hr</div><span class="btn gold co-connect hp2-conn">' + icon('i-send') + ' Connect with Passport</span></article>'
+        + '<article class="card co-disp hp2-disp"><div class="row co-disp-top"><span class="co-kind need">Need a trade</span></div><h3 class="co-disp-t">Licensed electrician for commercial rough-in</h3><div class="sm co-disp-m">Electrical · Billings, MT · Feb 2 – Feb 20</div><div class="xs muted co-disp-m2">2 people needed · Negotiable</div><span class="btn gold co-connect hp2-conn">' + icon('i-send') + ' Connect with Passport</span></article></div>'],
+    ['crews', 'Crews', 'Build your crew. Keep private work private.',
+      'Start a crew around your shop, trade, or project with a dedicated crew chat and invite link. Flip <b>Crew only</b> on whenever posts should stay strictly inside the crew—invisible to outsiders and search.',
+      '<div class="hp-m" aria-hidden="true"><div class="hp2-crew"><span class="grow hp2-min"><b class="sm">Bozeman Sparks</b><span class="xs muted hp2-block">Trade crew · Bozeman, MT</span></span><span class="pill cv-pill hp2-lock">' + icon('i-lock') + ' Crew only</span></div>'
+        + img('crew-shop', 'hp2-wide hp2-r', '16/9')
+        + '<div class="hp2-chat"><span class="hp2-bub">Panel schedule is posted. Bring the bender tomorrow.</span><span class="hp2-bub me">On it. I’ll grab conduit on the way in.</span></div>'
+        + '<div class="hp2-inv">' + icon('i-link') + '<span class="sm">Invite link ready to share</span></div></div>'],
+    ['tools', 'Tools &amp; Search', 'Find people, companies, work, and gear.',
+      'Browse or list tools with <b>AI tool fill</b>, and use unified <b>Search &amp; Filters</b> to filter across People, Companies, Dispatch, Crews, Projects, and Places in seconds.',
+      '<div class="hp-m" aria-hidden="true"><div class="hp2-tools"><span class="hp2-tool">' + img('tool-milwaukee-hammer-drill', '', '1') + '<b class="xs">Milwaukee</b><span class="xs muted">Hammer drill</span></span><span class="hp2-tool">' + img('tool-klein-clamp-meter', '', '1') + '<b class="xs">Klein Tools</b><span class="xs muted">Clamp Meter</span><span class="ai-chip hp2-aichip">✨ AI tool fill</span></span></div>'
+        + '<div class="hp2-search">' + icon('i-search') + '<span class="sm muted">Search Kallus</span></div>'
+        + '<div class="hp2-tabs">' + ['All', 'People', 'Companies', 'Dispatch', 'Crews', 'Projects', 'Places'].map((t, i) => '<span class="' + (i === 0 ? 'on' : '') + '">' + t + '</span>').join('') + '</div></div>'],
+    ['confirmed', 'Worked With &amp; Confirmed', 'Proof that holds up.',
+      'Tag the company you built for; one tap to <b>Confirm</b> puts a <b>Confirmed by</b> seal on the job in your Passport.',
+      '<div class="hp-m" aria-hidden="true"><div class="coreq hp-req"><div class="sm"><b>Marcus R.</b> says he worked with you</div><div class="row hp2-reqbtns"><span class="btn small gold">Confirm</span><span class="btn small">Not us</span></div></div><div class="hp-arrow">↓</div>'
+        + '<div class="hp-ww"><div class="hp-ww-t">' + img('copper-mechanical-art', 'hp2-wwi') + '<span class="reel-c">' + icon('i-shield') + '</span></div><div class="ww"><div class="ww-l">' + icon('i-crew') + '<span class="sm">Worked with <b>Summit Mechanical</b></span></div><div class="ww-st ok">' + icon('i-shield') + '<span>Confirmed by <b>Summit Mechanical</b></span></div></div></div></div>'],
+  ];
+  const jumps = [['proof', 'Proof'], ['passport', 'Passport'], ['duo', 'Duo Proof'], ['dispatch', 'Dispatch'], ['crews', 'Crews'], ['tools', 'Tools &amp; Search'], ['confirmed', 'Confirmed']];
+
+  const viewHelp110 = function () {
+    const g = S.gs || {}, out = !meId();
+    const bar = out ? '<div class="hp-bar hp2-bar"><a class="hp-logo" href="#/auth" aria-label="Kallus, sign in"><svg width="26" height="26" aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a><span class="sch-bar-r"><a class="sch-bar-l hp2-sch" href="#/schools">For trade schools</a><button class="btn small" type="button" data-action="help-signin">Sign in</button></span></div>' : '';
+    const lead = '<header class="hp-lead hp2-lead">' + (out ? '<h1>How Kallus works</h1>' : '') + '<p class="hp-tag">Show your work. Build your Passport. Get found.</p><p class="hp2-sum">The work network and portable Passport built for the trades—from solo builders to full crews and companies.</p>'
+      + '<nav class="hp2-jumps" aria-label="Jump to a feature">' + jumps.map(([id, l], i) => '<button type="button" class="hp2-jump" data-action="hp-jump" data-to="hp2-' + id + '"><span class="hp2-jn" aria-hidden="true">' + String(i + 1).padStart(2, '0') + '</span>' + l + '</button>').join('') + '</nav></header>';
+    const walk = cards.map(([id, k, h, p, m], i) => '<section class="card section hp-s hp-w hp2-w" id="hp2-' + id + '" aria-label="' + k.replace(/&amp;/g, 'and') + '"><div class="hp2-k"><span class="hp2-num" aria-hidden="true">' + String(i + 1).padStart(2, '0') + '</span><span class="kicker">' + k + '</span></div><h2>' + h + '</h2><p class="hp-p">' + p + '</p>' + m + '</section>').join('');
+    const end = '<section class="hp-end hp2-end" aria-label="In short"><p class="hp2-end-k">In short</p><p class="hp2-end-t">Build it. Show it. Keep it. Get confirmed. Get more work.</p></section>';
+    const cta = out ? '<section class="card section hp-s hp-cta hp2-cta"><h2 class="hp2-cta-h">Start building your Passport</h2><p class="sm muted hp2-cta-p">Free for tradespeople. Your work, your record.</p><button class="btn gold block" type="button" data-action="help-join">Create your free account</button><button class="btn block hp2-mt" type="button" data-action="try-demo">Try the live demo</button><p class="xs muted hp2-note">The demo uses invented people and data and stays in this browser.</p>' + store('hp2-mt') + '<p class="hp2-foot"><a href="#/schools">For trade schools</a></p></section>' : '';
+    const steps = out || isEmployer() ? '' : '<section class="card section hp-s"><h3>Get started</h3><ol class="hp-list">' + GS_STEPS.map(([k, l], i) => { const on = !!g[k];
+      return '<li><button type="button" class="hp-step' + (on ? ' on' : '') + '" data-action="gs-step" data-step="' + k + '"><span class="hp-n" aria-hidden="true">' + (on ? icon('i-check') : i + 1) + '</span><span class="hp-t">' + l + '</span><span class="gs-go" aria-hidden="true">›</span></button></li>'; }).join('') + '</ol></section>';
+    const ios = out ? '' : '<section class="card section hp-s hp2-ios"><h3>Get the iOS app</h3><p class="sm muted hp-p">Kallus also works from your phone’s Home Screen on the web.</p>' + store('') + '</section>';
+    const rp = LIVE && !out ? '<section class="card section hp-s"><h3>Something not working?</h3><p class="sm muted hp-p">Tell us what happened and we’ll look into it.</p><button class="btn gold block" type="button" data-action="open-sheet" data-sheet="feedback">Report a problem</button></section>' : '';
+    const sch = out ? '' : '<p class="hp2-foot hp2-foot-in"><a href="#/schools">For trade schools</a></p>';
+    return '<div class="hp hp2">' + bar + lead + walk + end + cta + steps + ios + rp + sch + '</div>';
+  };
+  viewHelp = () => viewHelp110() + '<section class="card section hp-s hp-legal"><h3>Rules, privacy and support</h3><p class="sm muted hp-p">Kallus has zero tolerance for objectionable content and abusive people. Report anything that breaks the rules from its ⋯ menu and we’ll act on it within 24 hours.</p>' + legalLinks('legal-links') + '</section>';
+  VIEWS.help = viewHelp;
+  ACTIONS['hp-jump'] = (d) => { const t = document.getElementById(d.to); if (!t) return; const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; t.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); };
+}
