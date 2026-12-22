@@ -2567,3 +2567,29 @@ a.me-jobs:active,a.me-conn:active,button.me-jobs:active,.sres:active,.cl-row:act
 /* v114 fix: Work Timeline thumbnails were overridden by the later Tools photo-placeholder rule (.tl-ph) */
 .tl-i > .tl-ph{display:block;flex:none;width:86px;height:86px;aspect-ratio:auto;max-height:none;border:0;border-radius:10px;background:#111;padding:0}
 .tl-i > .tl-ph > svg,.tl-i > .tl-ph > img{width:100%;height:100%;object-fit:cover}
+
+/* v115: Terms & Liability Waiver clickwrap + in-app legal viewer */
+.consent-sum{margin:0;padding-left:20px;display:grid;gap:6px;line-height:1.45}
+.consent-card h2{font-size:20px}
+.legal-dlg{border:0;padding:0;width:min(720px,100vw);max-width:100vw;height:min(92dvh,100dvh);max-height:100dvh;margin:auto auto 0;border-radius:18px 18px 0 0;background:#f2f3f5;color:#0a0a0c;overflow:hidden}
+.legal-dlg::backdrop{background:rgba(10,10,12,.55)}
+.legal-dlg[open]{display:flex;flex-direction:column}
+.legal-dlg-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;border-bottom:1px solid #d8dce2;background:#fff;font-size:16px}
+.legal-dlg-h b{min-width:0}
+.legal-dlg-b{overflow:auto;-webkit-overflow-scrolling:touch;padding:14px 16px calc(20px + env(safe-area-inset-bottom));font-size:15px;line-height:1.6}
+.legal-doc h1{font-size:22px;line-height:1.2;margin:0 0 6px}
+.legal-doc h2{font-size:17px;margin:20px 0 6px}
+.legal-doc h3{font-size:15px;margin:14px 0 4px}
+.legal-doc p,.legal-doc li{color:#1c1f24}
+.legal-doc ul,.legal-doc ol{padding-left:20px;margin:6px 0}
+.legal-doc li{margin:4px 0}
+.legal-doc .muted{color:#4b525c;font-size:14px}
+.legal-doc a{color:#1f2329;font-weight:600}
+.legal-doc .callout{background:#e8ebef;border:1px solid #c9cfd8;border-radius:12px;padding:12px 14px;margin:10px 0}
+.legal-doc .glance{background:#f7f4ec;border:1px solid #e2d6b8;border-radius:12px;padding:12px 14px;margin:12px 0 6px}
+.legal-doc .glance h2{margin-top:0}
+.legal-doc .toc{font-size:14px}
+.legal-doc table{width:100%;border-collapse:collapse;font-size:13px;display:block;overflow-x:auto}
+.legal-doc th,.legal-doc td{text-align:left;padding:8px 6px;border-bottom:1px solid #d8dce2;vertical-align:top}
+.legal-doc th{color:#4b525c;font-weight:600}
+@media (min-width:760px){.legal-dlg{margin:auto;border-radius:18px;height:min(88dvh,900px)}}

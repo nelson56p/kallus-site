@@ -1402,7 +1402,7 @@ class SupabaseAdapter {
   async getSession() { const { data } = await this.sb.auth.getSession(); return data.session; }
   onAuth(cb) { this.sb.auth.onAuthStateChange((evt, session) => cb(evt, session)); }
   _redirect() { return location.origin + location.pathname; }
-  async signUp({ email, password, displayName, kind, agreed }) { if (agreed !== true) throw new Error('Please confirm you’re 16 or older and agree to the Terms and Privacy Policy.'); const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: { display_name: displayName, kind, age_confirmed: true, terms_version: TERMS_VERSION } } }); if (error) throw error; return { needsConfirm: !data.session }; }
+  async signUp({ email, password, displayName, kind, agreed }) { if (agreed !== true) throw new Error('Please confirm you’re 16 or older and agree to the Terms of Service, Liability Waiver, and Privacy Policy.'); const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: { display_name: displayName, kind, age_confirmed: true, terms_version: TERMS_VERSION } } }); if (error) throw error; return { needsConfirm: !data.session }; }
   async signIn({ email, password }) { const { error } = await this.sb.auth.signInWithPassword({ email, password }); if (error) throw error; }
   async sendMagicLink(email) { const { error } = await this.sb.auth.signInWithOtp({ email, options: { emailRedirectTo: this._redirect(), shouldCreateUser: false } }); if (error) throw error; }
   // password reset (v50): email links to kallus.app/auth/confirm?type=recovery, which signs in and asks for a new password
@@ -1881,7 +1881,7 @@ const Domain = {
 
 // 8. store ------------------------------------------------------------------------
 const LIVE = CONFIG.adapter === 'supabase';
-const TERMS_VERSION = '2026-12-12';   // bump (and update /terms + /privacy dates) when the Terms or Privacy Policy change in a way people must re-accept
+const TERMS_VERSION = '2026-12-22';   // v115: global Terms of Service & Liability Waiver   // bump (and update /terms + /privacy dates) when the Terms or Privacy Policy change in a way people must re-accept
 const ACCOUNTS = { worker: 'u_cody', employer: 'u_tess' };   // demo mode only
 const S = {
   role: (() => { try { return localStorage.getItem('kallus.mvp1.role') === 'employer' ? 'employer' : 'worker'; } catch { return 'worker'; } })(), route: 'crew', params: [], loading: true, error: null,
@@ -3206,7 +3206,7 @@ function maybePromptHandle() {   // existing users: ask once
 
 // 16b. Auth & onboarding (live) ----------------------------------------------------------
 // Consent checkbox (sign-up form and the one-time screen for existing users). Unchecked by default; the error is shown inline, never as a toast.
-const agreeRow = (id) => '<label class="agree-row" for="' + id + '"><input id="' + id + '" name="agree" type="checkbox" aria-describedby="' + id + '-err"><span>I’m 16 or older and I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></span></label><p id="' + id + '-err" class="agree-err" role="alert" hidden>Please tick this box to continue. Kallus is for people 16 and older.</p>';
+const agreeRow = (id) => '<label class="agree-row" for="' + id + '"><input id="' + id + '" name="agree" type="checkbox" aria-describedby="' + id + '-err"><span>I’m 16 or older and I agree to the <a href="/terms" data-legal="terms">Terms of Service</a>, <a href="/terms" data-legal="terms">Liability Waiver</a>, and <a href="/privacy" data-legal="privacy">Privacy Policy</a></span></label><p id="' + id + '-err" class="agree-err" role="alert" hidden>Please tick this box to continue. Kallus is for people 16 and older.</p>';
 function agreeCheck(form) { const cb = form.querySelector('input[name="agree"]'), er = form.querySelector('.agree-err'); if (cb?.checked) { if (er) er.hidden = true; cb.removeAttribute('aria-invalid'); return true; } if (er) er.hidden = false; if (cb) { cb.setAttribute('aria-invalid', 'true'); cb.focus(); } return false; }
 document.addEventListener('change', (e) => { if (e.target?.name === 'agree' && e.target.checked) { const er = e.target.closest('form')?.querySelector('.agree-err'); if (er) er.hidden = true; e.target.removeAttribute('aria-invalid'); } });
 function viewAuth() {
@@ -4364,6 +4364,7 @@ const FORMS = {
   'sign-up': async (fd, form) => {
     if (!agreeCheck(form)) return;   // consent gate: no account without the box ticked
     try { const r = await KallusAPI.signUp({ agreed: true, email: fd.get('email').trim(), password: fd.get('password'), displayName: fd.get('displayName').trim(), kind: COMPANY_SIGNUP_ENABLED && fd.get('kind') === 'employer' ? 'employer' : 'worker' });
+      if (!r.needsConfirm) recordTos('signup');   // v115: instant session -> log acceptance now (email-confirm sign-ups are logged at account creation and re-checked on first sign-in)
       setState((s) => { s.authTab = 'signin'; s.authMsg = { text: r.needsConfirm ? `Almost there! We sent a confirmation link to ${fd.get('email').trim()}. Open it on this device to finish.` : 'Account created.' }; }); }
     catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); }
   },
@@ -5466,30 +5467,83 @@ Object.assign(ACTIONS, { 'go-help': () => { S.sheet = null; go('#/help'); }, 'he
 
 // ---- App Store safety (appstore-safety): moderation queue, comment/crew reports, blocked list, suspension notice,
 // in-app account deletion, legal links, text filter v2 (mirrors public.kallus_text_level, migration 028). -----------------
+const tosUA = () => { try { return String(navigator.userAgent || '').slice(0, 400); } catch { return null; } };
+// v115: write the server-side acceptance (tos_acceptances + profiles.tos_version) once a session exists.
+async function recordTos(context) {
+  if (!LIVE) return;
+  try { await sbCall((sb) => sb.rpc('accept_tos', { p_version: TERMS_VERSION, p_user_agent: tosUA(), p_context: context || 'app' })); S.consentOk = true; }
+  catch (e) { console.warn('tos record', e); }
+}
+
+// v115: in-app legal viewer. Opens Terms / Privacy in a dialog above the current screen, so sign-up inputs,
+// the agreement checkbox and back navigation are kept, and the iOS standalone PWA never leaves the app.
+let legalDlg = null, legalOpener = null;
+const legalCache = {};
+function legalDialog() {
+  if (legalDlg) return legalDlg;
+  legalDlg = document.createElement('dialog'); legalDlg.className = 'legal-dlg'; legalDlg.setAttribute('aria-labelledby', 'legal-dlg-title');
+  document.body.appendChild(legalDlg);
+  legalDlg.addEventListener('click', (e) => {
+    if (e.target === legalDlg || e.target.closest('[data-legal-close]')) { e.preventDefault(); closeLegal(); return; }
+    const a = e.target.closest('a'); if (!a) return;
+    const h = a.getAttribute('href') || '';
+    if (h === '/terms' || h === '/privacy') { e.preventDefault(); openLegal(h.slice(1)); }
+    else if (h.startsWith('/') && !h.startsWith('//')) { e.preventDefault(); closeLegal(); if (h === '/') { if (location.hash) location.hash = ''; } else location.assign(h); }
+  });
+  legalDlg.addEventListener('cancel', (e) => { e.preventDefault(); closeLegal(); });
+  return legalDlg;
+}
+function closeLegal() { if (legalDlg?.open) legalDlg.close(); const o = legalOpener; legalOpener = null; if (o && o.isConnected) { try { o.focus({ preventScroll: true }); } catch {} } }
+async function openLegal(kind, opener) {
+  kind = kind === 'privacy' ? 'privacy' : 'terms';
+  const d = legalDialog(); legalOpener = opener || document.activeElement;
+  const title = kind === 'privacy' ? 'Privacy Policy' : 'Terms of Service & Liability Waiver';
+  const head = '<div class="legal-dlg-h"><b id="legal-dlg-title">' + title + '</b><button class="btn small ghost" type="button" data-legal-close>Done</button></div>';
+  d.innerHTML = head + '<div class="legal-dlg-b"><p class="sm muted">Loading…</p></div>';
+  if (!d.open) d.showModal();
+  try {
+    if (!legalCache[kind]) { let r = await fetch('/' + kind, { credentials: 'same-origin' }); if (!r.ok) r = await fetch('/' + kind + '.html', { credentials: 'same-origin' }); if (!r.ok) throw new Error('HTTP ' + r.status); legalCache[kind] = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('article')?.innerHTML || ''; }
+    if (!legalCache[kind]) throw new Error('empty');
+    if (d.open) { d.querySelector('.legal-dlg-b').innerHTML = '<article class="legal-doc">' + legalCache[kind] + '</article><button class="btn gold block" type="button" data-legal-close style="margin-top:14px">Done</button>'; d.querySelector('.legal-dlg-b').scrollTop = 0; }
+  } catch (e) {
+    if (d.open) d.querySelector('.legal-dlg-b').innerHTML = '<p class="sm">Couldn’t load this page here. <a href="/' + kind + '" target="_blank" rel="noopener">Open the ' + (kind === 'privacy' ? 'Privacy Policy' : 'Terms') + '</a></p><button class="btn gold block" type="button" data-legal-close style="margin-top:14px">Done</button>';
+  }
+}
+document.addEventListener('click', (e) => {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest?.('a[data-legal]'); if (!a || legalDlg?.contains(a)) return;
+  e.preventDefault(); e.stopPropagation();
+  openLegal(a.dataset.legal, a);
+}, true);
+
 async function hasConsent() {
-  try { const rows = await sbCall((sb) => sb.from('user_consents').select('terms_version').eq('terms_version', TERMS_VERSION).limit(1)); return (rows || []).length > 0; }
+  try { const rows = await sbCall((sb) => sb.from('user_consents').select('terms_version').eq('terms_version', TERMS_VERSION).limit(1)); if ((rows || []).length > 0) return true;
+    // v115: the server-side clickwrap audit log (tos_acceptances) also counts
+    const tos = await sbCall((sb) => sb.from('tos_acceptances').select('tos_version').eq('tos_version', TERMS_VERSION).limit(1));
+    return (tos || []).length > 0; }
   catch (e) { console.warn('consent check', e); return undefined; }
 }
 function viewConsent() {
   return '<div style="max-width:420px;margin:0 auto;padding-top:24px"><div class="au-head"><svg width="40" height="40" aria-hidden="true"><use href="#i-logo"/></svg><div class="wordmark" style="font-size:24px;margin-top:4px">KALLUS</div></div>'
-    + '<form data-form="accept-terms" class="card section stack consent-card" novalidate><h2 style="margin:0">One quick thing</h2>'
-    + '<p class="sm" style="margin:0">Kallus is for people 16 and older. We’ve also updated our Terms and Privacy Policy. Please confirm to keep going. It takes a second.</p>'
+    + '<form data-form="accept-terms" class="card section stack consent-card" novalidate><h2 style="margin:0">Terms &amp; Liability Waiver</h2>'
+    + '<p class="sm" style="margin:0">We’ve updated our Terms for members worldwide. Please review and agree to keep going. It takes a second.</p>'
+    + '<ul class="sm consent-sum"><li>Kallus is a portfolio and social network. We don’t verify licenses, insurance, visas or work permits.</li><li>Hiring, pay and jobsite work happen between you and the other people involved, not Kallus.</li><li>Get permission before posting jobsite photos or videos, and keep your own backups.</li></ul>'
     + '<div class="agree-box">' + agreeRow('ct-agree') + '</div>'
-    + '<button class="btn gold block" type="submit">Continue</button>'
+    + '<button class="btn gold block" type="submit">Agree &amp; Continue</button>'
     + '<button class="btn ghost block" type="button" data-action="sign-out">Sign out</button></form>'
-    + '<nav class="legal-links au-legal" aria-label="Legal"><a href="/terms" target="_blank" rel="noopener">Terms</a><span aria-hidden="true">·</span><a href="/privacy" target="_blank" rel="noopener">Privacy</a><span aria-hidden="true">·</span><a href="/support" target="_blank" rel="noopener">Support</a></nav></div>';
+    + '<nav class="legal-links au-legal" aria-label="Legal"><a href="/terms" data-legal="terms">Terms &amp; Liability Waiver</a><span aria-hidden="true">·</span><a href="/privacy" data-legal="privacy">Privacy</a><span aria-hidden="true">·</span><a href="/support" target="_blank" rel="noopener">Support</a></nav></div>';
 }
 VIEWS.consent = viewConsent;
 Object.assign(FORMS, {
   'accept-terms': async (fd, form) => {
     if (!agreeCheck(form)) return;
-    const ok = await run(() => sbCall((sb) => sb.rpc('accept_terms', { p_version: TERMS_VERSION })));
+    const ok = await run(() => sbCall((sb) => sb.rpc('accept_tos', { p_version: TERMS_VERSION, p_user_agent: tosUA(), p_context: 'prompt' })));
     if (ok === undefined) return;
     S.consentOk = true; route();
   },
 });
 const LEGAL = { privacy: '/privacy', terms: '/terms', support: '/support', email: 'support@kallus.app' };
-const legalLinks = (cls = 'legal-links') => '<nav class="' + cls + '" aria-label="Legal"><a href="' + LEGAL.terms + '">Terms</a><span aria-hidden="true">·</span><a href="' + LEGAL.privacy + '">Privacy</a><span aria-hidden="true">·</span><a href="' + LEGAL.support + '">Support</a></nav>';
+const legalLinks = (cls = 'legal-links') => '<nav class="' + cls + '" aria-label="Legal"><a href="' + LEGAL.terms + '" data-legal="terms">Terms &amp; Liability Waiver</a><span aria-hidden="true">·</span><a href="' + LEGAL.privacy + '" data-legal="privacy">Privacy</a><span aria-hidden="true">·</span><a href="' + LEGAL.support + '">Support</a></nav>';
 /** 0 clean, 1 profanity (blocked at save, flagged in chat), 2 slurs/hate (blocked everywhere). Same rules as the database. */
 function textLevel(t) {
   if (!t || !String(t).trim()) return 0;
@@ -6095,8 +6149,8 @@ Object.assign(ACTIONS, {
 
   // sign-up carries the referral in the account metadata, so it survives the confirm-email round trip on any device
   SupabaseAdapter.prototype.signUp = async function ({ email, password, displayName, kind, agreed }) {
-    if (agreed !== true) throw new Error('Please confirm you’re 16 or older and agree to the Terms and Privacy Policy.');
-    const meta = { display_name: displayName, kind, age_confirmed: true, terms_version: TERMS_VERSION }; const ref = refGet(); if (ref) { meta.ref = ref; if (refSrc()) meta.ref_src = refSrc(); }
+    if (agreed !== true) throw new Error('Please confirm you’re 16 or older and agree to the Terms of Service, Liability Waiver, and Privacy Policy.');
+    const meta = { display_name: displayName, kind, age_confirmed: true, terms_version: TERMS_VERSION, tos_user_agent: tosUA() }; const ref = refGet(); if (ref) { meta.ref = ref; if (refSrc()) meta.ref_src = refSrc(); }
     const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: meta } }); if (error) throw error; return { needsConfirm: !data.session };
   };
 

@@ -44,7 +44,7 @@ th{color:var(--muted);font-weight:600}
 <div class="top"><a class="brand" href="/"><img src="/icon-192.png" alt="" width="32" height="32">KALLUS</a><a class="back" href="/">Open Kallus ›</a></div>
 <article class="card">
 <h1>Privacy Policy</h1>
-<p class="muted">Last updated December 12, 2026 (version 2026-12-12).</p>
+<p class="muted">Last updated December 22, 2026 (<span style="white-space:nowrap">version 2026-12-22</span>).</p>
 <div class="callout"><b>The short version:</b> Kallus collects what you put into it so the app can work. We don’t sell your data, we don’t show ads, and we don’t track you across other apps or websites. You can delete your account and everything in it from inside the app at any time.</div>
 
 <h2>Who we are</h2>
@@ -54,10 +54,10 @@ th{color:var(--muted);font-weight:600}
 <table>
 <tr><th>What</th><th>Examples</th><th>Why</th></tr>
 <tr><td>Account details</td><td>Email address, password (stored hashed by our login provider), your name, @username</td><td>To create and secure your account and let people find you</td></tr>
-<tr><td>Sign-up consent</td><td>The date you confirmed you are 16 or older and accepted the Terms and Privacy Policy, and which version</td><td>To show that you agreed, and to ask again when the Terms change. Deleted with your account</td></tr>
+<tr><td>Agreement record</td><td>The date and time you confirmed you are 16 or older and agreed to the Terms of Service, Liability Waiver and Privacy Policy, which version you accepted, where you accepted (for example sign-up or the in-app prompt), and your browser and device type</td><td>To show that you agreed, and to ask again when the Terms change. Deleted with your account</td></tr>
 <tr><td>Profile</td><td>Trade, title, town and state, country, bio, passions, profile photo, work status. Optional phone number</td><td>To show your profile and help people near you and in your trade find you</td></tr>
-<tr><td>What you post</td><td>Photos, short video clips, captions, tags, comments, likes, crews you start or join</td><td>To show your work on Proof and in crews</td></tr>
-<tr><td>Your Passport</td><td>Work entries, “worked with” confirmations, licenses and certifications, and any license or certificate document you upload</td><td>To build your work record. License numbers and documents are never shown publicly</td></tr>
+<tr><td>What you post</td><td>Photos, short video clips, jobsite walkthrough videos, captions, tags, comments, likes, crews you start or join</td><td>To show your work on Proof and in crews</td></tr>
+<tr><td>Your Passport</td><td>Work entries, “worked with” confirmations, Collections, highlights, licenses and certifications, and any license or certificate document you upload</td><td>To build your work record. License numbers and documents are never shown publicly</td></tr>
 <tr><td>Messages</td><td>Direct messages, crew chat messages and photos you send</td><td>To deliver them to the people you’re talking with</td></tr>
 <tr><td>Connections and safety</td><td>Connections, follows, blocks, reports you make, and moderation decisions</td><td>To run your network and keep Kallus safe</td></tr>
 <tr><td>Jobs</td><td>Job posts, applications, and the Passport details you choose to share when you apply</td><td>To connect workers with people who are hiring</td></tr>
@@ -69,7 +69,7 @@ th{color:var(--muted);font-weight:600}
 <p><b>What we don’t do:</b> no advertising, no selling or renting your data, no tracking across other companies’ apps or websites, no third-party ad or analytics trackers.</p>
 
 <h2>What other people can see</h2>
-<p>Your profile, posts, Passport work entries and connections list are public to other Kallus members by default. You can hide your connections and your licenses and certifications under Me → Passport privacy. License numbers, document images and private contact details are never shown to other members. Messages are only visible to the people in the conversation. Posts you share by link can be seen by anyone with the link.</p>
+<p>Your profile, posts, Passport work entries and connections list are visible to other Kallus members by default. You can set individual posts and Passport work entries to “Only me”, so only you can see them. You can hide your connections and your licenses and certifications under Me → Passport privacy. License numbers, document images and private contact details are never shown to other members. Messages are only visible to the people in the conversation. Posts you share by link can be seen by anyone with the link.</p>
 
 <h2>AI suggestions</h2>
 <p>If you tap AI fill or the headline helper, the photo you picked (made smaller first) or your profile facts are sent to an AI model run by Cloudflare Workers AI to suggest a caption or headline. The photo is not stored by that service or by us as part of the AI request. To make suggestions better, Kallus may use captions and lines other members kept as short, scrubbed writing examples (names, places, contact details and numbers removed). It never sends other people’s photos.</p>
@@ -77,20 +77,20 @@ th{color:var(--muted);font-weight:600}
 <h2>Who processes your data for us</h2>
 <ul>
 <li><b>Supabase</b>: database, login and file storage (photos, clips, documents)</li>
-<li><b>Cloudflare</b>: website hosting and delivery, and the Workers AI model used for AI suggestions</li>
+<li><b>Cloudflare</b>: website hosting and delivery, Cloudflare Stream for storing and playing walkthrough videos, and the Workers AI model used for AI suggestions</li>
 <li><b>Resend</b>: sending account emails (confirmations, sign-in links, password resets)</li>
 </ul>
 <p>They process data only to provide their service to Kallus. Your data may be stored and processed in the United States.</p>
 
 <h2>How long we keep it</h2>
-<p>We keep your information while your account is open. When you delete your account, your profile, Passport, posts, photos, clips, documents, comments, messages, connections and crews you started are deleted right away. Copies may remain in encrypted backups for a short time (up to about 30 days) before they are overwritten. Page-visit counts are kept without anything that identifies you.</p>
+<p>We keep your information while your account is open. When you delete your account, your profile, Passport, Collections, posts, photos, clips, walkthrough videos, documents, comments, messages, connections, agreement records and crews you started are deleted right away. Copies may remain in encrypted backups for a short time (up to about 30 days) before they are overwritten. Page-visit counts are kept without anything that identifies you.</p>
 
 <h2>Your choices and rights</h2>
 <ul>
 <li><b>Delete your account:</b> in the app, go to Me → Account → Delete my account. It’s permanent.</li>
 <li><b>Edit or remove</b> your profile, posts, Passport entries, licenses and messages at any time.</li>
 <li><b>Get a copy</b> of your data or ask any privacy question: email <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off-->.</li>
-<li>Depending on where you live (for example California or the EU/UK), you may have extra rights to access, correct, delete or object to how your data is used. Email us and we’ll help.</li>
+<li>Depending on where you live (for example California, the EU/UK, Australia, New Zealand or Canada), you may have extra rights to access, correct, delete or object to how your data is used. Email us and we’ll help.</li>
 </ul>
 
 <h2>Children</h2>
