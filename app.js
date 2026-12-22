@@ -3029,6 +3029,7 @@ function viewMe() {
   ${meMsgCard()}
   ${meConnCard()}
   ${LIVE && !isEmployer() ? `<section class="card section">${nmToggle(true)}</section>` : ''}
+  ${typeof window.__kallusTipsPref === 'function' ? window.__kallusTipsPref() : ''}
   ${worker ? privacyCard() : ''}
   ${LIVE ? '' : `<section class="card section"><h3>Demo role</h3><p class="xs muted" style="margin:4px 0 10px">Switch between the tradesperson and company side of the app.</p><div class="seg" role="group" aria-label="Demo role">${['worker', 'employer'].map((r) => `<button type="button" data-action="set-role" data-role="${r}" aria-pressed="${S.role === r}">${r === 'worker' ? 'Tradesperson · Cody' : 'Company · Tess'}</button>`).join('')}</div></section>`}
   ${S.isAdmin ? `<a class="card section me-jobs me-admin" href="#/admin"><span class="cicon sm">${ADM_ICON}</span><span class="grow"><b class="sm">Admin</b><span class="xs muted">Stats and traffic · only you see this</span></span><span aria-hidden="true">›</span></a>` : ''}
@@ -10173,7 +10174,15 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
 {
   const TIP_PREFIX = 'kallus-tips-v1:';
   const tipRead = (uid) => { try { return JSON.parse(localStorage.getItem(TIP_PREFIX + uid) || '{}') || {}; } catch { return {}; } };
-  const tipGone = (id) => !!tipRead(meId())[id];
+  let tipOffFlag = true;
+  const tipGone = (id) => { const s = tipRead(meId()); return (tipOffFlag && s._off === true) || !!s[id]; };
+  // v119: Passport Work queue pacing. After a Work-tab tip is dismissed or used, the next one waits 24 hours (never back-to-back).
+  const WORK_TIPS = ['passport-collections', 'passport-qr', 'passport-travel'];
+  const TIP_WAIT_MS = 24 * 60 * 60 * 1000;
+  const tipWrite = (s) => { try { const uid = meId(); if (uid) localStorage.setItem(TIP_PREFIX + uid, JSON.stringify(s)); } catch {} };
+  const tipPace = (id) => { if (!WORK_TIPS.includes(id)) return; const s = tipRead(meId()); s.passportWaitUntil = Date.now() + TIP_WAIT_MS; s.passportPacedFor = id; tipWrite(s); };
+  const tipWaiting = () => { const w = Number(tipRead(meId()).passportWaitUntil) || 0; return Date.now() < w; };
+  const tipSetOff = (off) => { const s = tipRead(meId()); if (off) s._off = true; else delete s._off; tipWrite(s); };
   const tipMark = (id, why) => { try { const uid = meId(); if (!uid) return; const s = tipRead(uid); if (!s[id]) { s[id] = { why, at: Date.now() }; localStorage.setItem(TIP_PREFIX + uid, JSON.stringify(s)); } } catch {} };
   const tipBase = () => LIVE && !!meId() && !!S.me && !!S.me.onboardedAt && !['auth', 'onboard', 'consent', 'confirm', 'share'].includes(S.route)
     && !['intro', 'near-you'].includes(S.sheet?.key) && !document.querySelector('.consent-card');
@@ -10198,7 +10207,8 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     const t = { ...(TIPS[id] || {}), ...o };
     return '<aside class="ftip" data-tip="' + esc(id) + '" role="note" aria-label="Tip: ' + esc(t.title || 'Kallus tip') + '">'
       + '<div class="ftip-main"><div class="ftip-k" aria-hidden="true">Tip · ' + esc(t.title || '') + '</div><p class="ftip-b">' + esc(t.body || '') + '</p>'
-      + (t.cta ? '<button type="button" class="btn small ftip-cta" data-action="ftip-go" data-tip="' + esc(id) + '">' + esc(t.cta) + '</button>' : '') + '</div>'
+      + '<div class="ftip-acts">' + (t.cta ? '<button type="button" class="btn small ftip-cta" data-action="ftip-go" data-tip="' + esc(id) + '">' + esc(t.cta) + '</button>' : '')
+      + '<button type="button" class="ftip-off" data-action="ftip-off" data-tip="' + esc(id) + '">Turn off tips</button></div></div>'
       + '<button type="button" class="ftip-x" data-action="ftip-x" data-tip="' + esc(id) + '" aria-label="Dismiss tip">' + icon('i-x') + '</button></aside>';
   }
 
@@ -10212,6 +10222,24 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   }
 
   function passportTip(tab) {
+    if (tab !== 'work') return tipRead(meId())._off === true ? null : passportTipFor(tab);
+    const id = passportTipFor('work');
+    // v119: if the Work tip that was last shown is no longer eligible (feature used, dismissed), start the 24h pace once.
+    const st = tipRead(meId()); const seen = st.passportSeen;
+    if (seen && WORK_TIPS.includes(seen) && id !== seen && st.passportPacedFor !== seen && passportLoaded()) {
+      st.passportWaitUntil = Date.now() + TIP_WAIT_MS; st.passportPacedFor = seen; tipWrite(st);
+      return null;
+    }
+    if (tipWaiting()) return null;
+    if (tipRead(meId())._off === true) return null;
+    return id;
+  }
+  const passportLoaded = () => !!(S.pp && S.myPosts && window.__kallusPC && window.__kallusPC.cols.me !== undefined);
+  function passportTipFor(tab) {
+    const offWas = tipOffFlag; tipOffFlag = false; // pacing compares real eligibility, not the global off switch
+    try { return passportTipRaw(tab); } finally { tipOffFlag = offWas; }
+  }
+  function passportTipRaw(tab) {
     if (!S.pp || isEmployer()) return null;
     const work = S.pp.work || [], posts = S.myPosts || [];
     const PC = window.__kallusPC;
@@ -10300,6 +10328,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       if (!want) { v.querySelectorAll('.tl-empty .btn[data-action="tl-add"][hidden]').forEach((btn) => { btn.hidden = false; }); return; }
       const box = document.createElement('div'); box.innerHTML = featureTip(want.id);
       want.place(box.firstElementChild);
+      if (WORK_TIPS.includes(want.id)) { const st = tipRead(meId()); if (st.passportSeen !== want.id) { st.passportSeen = want.id; tipWrite(st); } }
       // the empty Tools card repeats the same "Add" button: keep one clear action while the tip is showing
       v.querySelectorAll('.tl-empty .btn[data-action="tl-add"]').forEach((btn) => { btn.hidden = want.id === 'passport-tools'; });
     } finally { syncing = false; }
@@ -10315,9 +10344,27 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) done(); else setTimeout(done, 180);
   }
   const tipEl = (id) => document.querySelector('#view .ftip[data-tip="' + CSS.escape(id) + '"]');
-  ACTIONS['ftip-x'] = (d) => { tipMark(d.tip, 'dismissed'); dropTip(tipEl(d.tip)); };
+  ACTIONS['ftip-x'] = (d) => { tipMark(d.tip, 'dismissed'); tipPace(d.tip); dropTip(tipEl(d.tip)); };
+  // v119: one-tap global off from any tip card
+  ACTIONS['ftip-off'] = (d) => {
+    tipSetOff(true);
+    document.querySelectorAll('#view .ftip').forEach((e) => e.classList.add('ftip-out'));
+    setTimeout(() => { document.querySelectorAll('#view .ftip').forEach((e) => e.remove()); syncTips(); if (S.route === 'me') render(); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180);
+    toast('Feature tips turned off. Turn them back on anytime in Me.');
+  };
+  ACTIONS['tips-pref'] = () => {
+    const off = tipRead(meId())._off === true;
+    tipSetOff(!off);
+    render(); syncTips();
+    toast(off ? 'Feature tips are on.' : 'Feature tips turned off.');
+  };
+  window.__kallusTipsPref = () => {
+    if (!LIVE || !meId() || !S.me || !S.me.onboardedAt) return '';
+    const on = tipRead(meId())._off !== true;
+    return '<section class="card section tips-pref"><div class="nm-set card-in"><div class="grow"><b class="sm">Show feature tips</b><div class="xs muted">Short reminders as you explore Kallus</div></div><button class="nm-sw" type="button" role="switch" aria-checked="' + on + '" aria-label="Show feature tips" data-action="tips-pref"><span></span></button></div></section>';
+  };
   ACTIONS['ftip-go'] = (d) => {
-    const id = d.tip; tipMark(id, 'used');
+    const id = d.tip; tipMark(id, 'used'); tipPace(id);
     const tip = tipEl(id);
     if (id === 'compose-walkthrough') {
       const sel = document.getElementById('cp-crew');

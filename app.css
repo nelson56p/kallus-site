@@ -2625,7 +2625,7 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 .ftip-main{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding-top:4px}
 .ftip-k{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
 .ftip-b{margin:0;font-size:14px;line-height:1.4;color:var(--ink);overflow-wrap:anywhere}
-.ftip .ftip-cta{margin-top:6px;min-height:40px;background:var(--ink);color:#fff;border-color:var(--ink)}
+.ftip .ftip-cta{margin-top:0;min-height:40px;background:var(--ink);color:#fff;border-color:var(--ink)}
 .ftip-x{flex:none;width:44px;height:44px;display:grid;place-items:center;border:0;background:transparent;color:var(--mute);border-radius:10px;padding:0}
 .ftip-x:hover{background:var(--bg2);color:var(--ink)}
 .ftip-x .i,.ftip-x svg{width:18px;height:18px}
@@ -2640,3 +2640,10 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 .stabs+.ftip,.srch-row+.ftip,.srch-active+.ftip{margin-top:10px}
 #view>section.card+.ftip{margin-top:12px}
 .hire-row.ftip-target{outline:2px solid var(--ink);outline-offset:2px;transition:outline-color .2s ease}
+
+/* v119: tip action row + global off link */
+.ftip-acts{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;margin-top:6px;max-width:100%}
+.ftip .ftip-off{min-height:44px;padding:0 8px;border:0;background:transparent;color:var(--mute);font:inherit;font-size:13px;font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2);border-radius:10px;cursor:pointer}
+.ftip .ftip-off:hover{color:var(--ink);background:var(--bg2)}
+.ftip .ftip-cta{min-height:44px}
+.tips-pref .nm-sw{min-width:46px}
