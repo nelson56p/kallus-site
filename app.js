@@ -2925,7 +2925,7 @@ function workSheet(sh) {
       : `<form data-form="vouch-work" data-id="${esc(w.id)}" class="stack" style="gap:8px"><div class="field"><label for="vw-n">Saw this work? Vouch for it (optional note)</label><input id="vw-n" name="note" class="input" maxlength="200" placeholder="e.g. I ran this job with them"></div><button class="btn gold small" type="submit">${icon('i-check')} Vouch for this work</button></form>`) : ''}
     ${mine && w.onlyMe ? '<div class="row wrap" style="gap:6px"><span class="pill om-badge">🔒 Only me</span><span class="xs muted">Only you can see this on your Passport. Hidden from Proof and public links.</span></div>' : ''}
     ${mine ? `<div class="row wrap">${w.postId && !w.onlyMe ? `<a class="btn small" href="#/post/${esc(w.postId)}" data-action="close-sheet-nav">View on Proof</a>` : ''}<button class="btn small" type="button" data-action="only-me-toggle" data-work="${esc(w.id)}" data-to="${w.onlyMe ? '0' : '1'}">${w.onlyMe ? 'Make public on Proof' : '🔒 Make private (Only me)'}</button><button class="btn small danger" type="button" data-action="delete-work" data-id="${esc(w.id)}">${icon('i-x')} Delete</button></div>
-      ${w.vouched ? '' : '<p class="xs muted" style="margin:0">Want it backed? Anyone signed in to Kallus can open this from your profile and vouch for it. It’s a bonus, not a requirement.</p>'}` : ''}
+      ${w.vouched ? '' : w.onlyMe ? '<p class="xs muted" style="margin:0">Only you can see this on your Passport. Make it public anytime to share or get vouches.</p>' : '<p class="xs muted" style="margin:0">Want it backed? Anyone signed in to Kallus can open this from your profile and vouch for it. It’s a bonus, not a requirement.</p>'}` : ''}
     ${sh.src !== 'share' && meId() ? workComments(w, mine) : ''}
   </div>`;
 }
@@ -9551,4 +9551,446 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   viewHelp = () => viewHelp110() + '<section class="card section hp-s hp-legal"><h3>Rules, privacy and support</h3><p class="sm muted hp-p">Kallus has zero tolerance for objectionable content and abusive people. Report anything that breaks the rules from its ⋯ menu and we’ll act on it within 24 hours.</p>' + legalLinks('legal-links') + '</section>';
   VIEWS.help = viewHelp;
   ACTIONS['hp-jump'] = (d) => { const t = document.getElementById(d.to); if (!t) return; const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; t.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); };
+}
+
+// v114: Masterpiece Passport — compact header, sticky tabs, Highlights strip, smart Work filters, Named Collections, Private tab.
+{
+  const PC = { cols: {}, items: {}, loading: {} };
+  const isUuid = (v) => /^[0-9a-f-]{36}$/i.test(String(v || ''));
+  const P = () => SupabaseAdapter.prototype;
+
+  Object.assign(P(), {
+    async pcList(userId) {
+      if (!LIVE || !isUuid(userId)) return { cols: [], items: [] };
+      const cols = await this._q(this.sb.from('passport_collections').select('id, user_id, title, description, cover_url, only_me, sort_order, created_at, updated_at').eq('user_id', userId).order('sort_order').order('created_at', { ascending: false }).limit(60));
+      const ids = (cols || []).map((c) => c.id);
+      const items = ids.length ? await this._q(this.sb.from('passport_collection_items').select('collection_id, work_entry_id, added_at, sort_order').in('collection_id', ids).order('sort_order').order('added_at', { ascending: false }).limit(2000)) : [];
+      return { cols: cols || [], items: items || [] };
+    },
+    async pcSave(id, d) {
+      const row = { title: String(d.title || '').trim().slice(0, 80), description: String(d.description || '').trim().slice(0, 300) || null, only_me: !!d.onlyMe };
+      if (!row.title) throw new Error('Give the collection a name');
+      if (id) { const r = await this._q(this.sb.from('passport_collections').update(row).eq('id', id).select('id').single()); return r.id; }
+      const r = await this._q(this.sb.from('passport_collections').insert({ ...row, user_id: meId() }).select('id').single());
+      return r.id;
+    },
+    async pcDelete(id) { await this._q(this.sb.from('passport_collections').delete().eq('id', id)); },
+    async pcAddItems(collectionId, workIds) {
+      const rows = [...new Set(workIds)].filter(isUuid).map((w) => ({ collection_id: collectionId, work_entry_id: w }));
+      if (!rows.length) return;
+      const { error } = await this.sb.from('passport_collection_items').upsert(rows, { onConflict: 'collection_id,work_entry_id', ignoreDuplicates: true });
+      if (error) throw new Error(error.message || 'Could not add to the collection');
+    },
+    async pcRemoveItem(collectionId, workId) { await this._q(this.sb.from('passport_collection_items').delete().eq('collection_id', collectionId).eq('work_entry_id', workId)); },
+    async pcShared(tok) { const r = await this._q(this.sb.rpc('get_shared_collections', { p_token: tok })); return Array.isArray(r) ? r : []; },
+  });
+  for (const m of ['pcList', 'pcSave', 'pcDelete', 'pcAddItems', 'pcRemoveItem', 'pcShared']) if (!API_METHODS.includes(m)) API_METHODS.push(m);
+  // Demo Mode keeps invented collections in memory only.
+  const demoPC = { cols: [], items: [] };
+  Object.assign(MockAdapter.prototype, {
+    pcList(userId) { return Promise.resolve({ cols: demoPC.cols.filter((c) => c.user_id === userId || !c.user_id), items: demoPC.items.slice() }); },
+    pcSave(id, d) { if (id) { const c = demoPC.cols.find((x) => x.id === id); if (c) Object.assign(c, { title: d.title, description: d.description || null, only_me: !!d.onlyMe }); return Promise.resolve(id); } const nid = 'demo-c' + Date.now(); demoPC.cols.unshift({ id: nid, user_id: meId(), title: d.title, description: d.description || null, only_me: !!d.onlyMe, sort_order: 0, created_at: new Date().toISOString() }); return Promise.resolve(nid); },
+    pcDelete(id) { demoPC.cols = demoPC.cols.filter((c) => c.id !== id); demoPC.items = demoPC.items.filter((i) => i.collection_id !== id); return Promise.resolve(); },
+    pcAddItems(cid, ws) { for (const w of ws) if (!demoPC.items.some((i) => i.collection_id === cid && i.work_entry_id === w)) demoPC.items.push({ collection_id: cid, work_entry_id: w, added_at: new Date().toISOString(), sort_order: 0 }); return Promise.resolve(); },
+    pcRemoveItem(cid, w) { demoPC.items = demoPC.items.filter((i) => !(i.collection_id === cid && i.work_entry_id === w)); return Promise.resolve(); },
+    pcShared() { return Promise.resolve([]); },
+  });
+
+  async function pcLoad(key, userId, tok) {
+    if (PC.loading[key]) return PC.loading[key];
+    PC.loading[key] = (async () => {
+      try {
+        if (tok) {
+          const shared = await KallusAPI.pcShared(tok);
+          PC.cols[key] = shared.map((c) => ({ id: c.id, title: c.title, description: c.description, cover_url: c.coverUrl, only_me: false }));
+          PC.items[key] = shared.flatMap((c) => (c.items || []).map((w) => ({ collection_id: c.id, work_entry_id: w })));
+        } else {
+          const r = await KallusAPI.pcList(userId);
+          PC.cols[key] = r.cols; PC.items[key] = r.items;
+        }
+      } catch (e) { console.warn('collections', e?.message || e); PC.cols[key] ||= []; PC.items[key] ||= []; }
+      finally { delete PC.loading[key]; }
+    })();
+    return PC.loading[key];
+  }
+  const pcInvalidate = () => { PC.cols = {}; PC.items = {}; };
+
+  { const lr = loadRoute; loadRoute = async () => {
+    await lr();
+    try {
+      if (S.route === 'passport' && meId() && !isEmployer()) await pcLoad('me', meId());
+      else if (S.route === 'u' && S.params?.[0] && S.params?.[1] !== 'connections' && isUuid(S.params[0])) await pcLoad('u:' + S.params[0], S.params[0]);
+      else if (S.route === 'share' && S.params?.[0] && S.shared?.state === 'ok') await pcLoad('share:' + S.params[0], null, S.params[0]);
+    } catch (e) { console.warn('collections load', e); }
+  }; }
+
+  // ---------- helpers ----------
+  const fmtShort = (d) => { try { return fmtDate(d, { month: 'short', year: 'numeric' }); } catch { return ''; } };
+  const yearOf = (d) => { const y = String(d || '').slice(0, 4); return /^\d{4}$/.test(y) ? y : ''; };
+  const workDateOf = (w) => w.workDate || w.createdAt || '';
+  function dateRange(list) {
+    const ds = list.map(workDateOf).filter(Boolean).sort();
+    if (!ds.length) return '';
+    const a = fmtShort(ds[0]), b = fmtShort(ds[ds.length - 1]);
+    return a === b ? a : a + ' – ' + b;
+  }
+  const coverOf = (w) => (w && w.photos && w.photos[0]) ? photoHtml(w.photos[0], false) : '';
+  function pcContext() {
+    if (S.route === 'passport' && S.pp && S.me && !isEmployer()) return { key: 'me', own: true, work: S.pp.work || [], src: 'pp' };
+    if (S.route === 'u' && S.user && S.user.kind === 'worker' && S.params?.[1] !== 'connections') return { key: 'u:' + S.user.id, own: S.user.id === meId(), work: S.userWork || [], src: 'user' };
+    if (S.route === 'share' && S.shared?.state === 'ok') return { key: 'share:' + (S.params?.[0] || ''), own: false, work: S.shared.work?.entries || [], src: 'share', share: true };
+    return null;
+  }
+  function pcCollections(ctx) {
+    const cols = PC.cols[ctx.key] || [], items = PC.items[ctx.key] || [];
+    const byId = new Map((ctx.work || []).map((w) => [w.id, w]));
+    return cols.map((c) => {
+      const ws = items.filter((i) => i.collection_id === c.id).map((i) => byId.get(i.work_entry_id)).filter(Boolean);
+      ws.sort((a, b) => String(workDateOf(b)).localeCompare(String(workDateOf(a))));
+      return { ...c, work: ws };
+    }).filter((c) => ctx.own || !c.only_me);
+  }
+  const privTextPosts = () => { const linked = new Set((S.pp?.work || []).map((w) => w.postId).filter(Boolean)); return (S.myPosts || []).filter((p) => p.onlyMe && !linked.has(p.id)); };
+
+  // ---------- tabs ----------
+  const tabFor = (ctx) => { const t = (S.ppTab && S.ppTab[ctx.key]) || 'work'; return t; };
+  function setTab(ctx, t) { S.ppTab = S.ppTab || {}; S.ppTab[ctx.key] = t; }
+  function tabBar(ctx, counts) {
+    const tabs = [['work', 'Work', counts.work], ['collections', 'Collections', counts.collections], ['tools', 'Tools', counts.tools], ['certs', 'Certs', counts.certs]];
+    if (ctx.own && !ctx.share && S.route === 'passport') tabs.push(['private', '🔒 Private', counts.priv]);
+    const cur = tabFor(ctx);
+    return '<div class="pt-tabs" role="tablist" aria-label="Passport sections">' + tabs.map(([k, l, n]) => '<button type="button" role="tab" class="pt-tab' + (cur === k ? ' on' : '') + '" data-action="pt-tab" data-k="' + ctx.key + '" data-t="' + k + '" aria-selected="' + (cur === k) + '">' + l + (n != null ? ' <span class="pt-n">' + n + '</span>' : '') + '</button>').join('') + '</div>';
+  }
+  ACTIONS['pt-tab'] = (d) => { S.ppTab = S.ppTab || {}; S.ppTab[d.k] = d.t; S.pcOpen = null; render(); const bar = document.querySelector('.pt-tabs'); if (bar) { const top = bar.getBoundingClientRect().top + window.scrollY - 60; if (window.scrollY > top) window.scrollTo(0, Math.max(0, top)); } };
+
+  // ---------- highlights strip ----------
+  function hlStrip(sec, own) {
+    if (!sec) return own ? '<div class="ph-slim" id="hl-sec"><span class="ph-star" aria-hidden="true">★</span><span class="grow">Pin up to 6 highlights</span><button type="button" class="btn small ghost" data-action="hl-pick">Choose</button></div>' : '';
+    if (sec.classList.contains('hl-empty')) return own ? '<div class="ph-slim" id="hl-sec"><span class="ph-star" aria-hidden="true">★</span><span class="grow">Pin up to 6 highlights</span><button type="button" class="btn small ghost" data-action="hl-pick">Choose</button></div>' : '';
+    const cards = [...sec.querySelectorAll('.hl-card, .hl-row > *, .hl-g .hl-row > *')];
+    const uniq = [...new Set(cards)];
+    const edit = own ? '<button type="button" class="ph-edit" data-action="hl-manage">Edit</button>' : '';
+    return '<section class="ph-strip" id="hl-sec" aria-label="Highlights"><div class="ph-head"><span class="ph-star" aria-hidden="true">★</span><b>Highlights</b>' + edit + '</div><div class="ph-row" role="list">' + uniq.map((c) => '<div class="ph-card" role="listitem">' + c.outerHTML + '</div>').join('') + '</div></section>';
+  }
+
+  // ---------- work filters ----------
+  function filterPills(ctx, list) {
+    if (!list || list.length < 2) return '';
+    const f = (S.ppFilter && S.ppFilter[ctx.key]) || { k: 'all' };
+    const pills = [['all', 'All', list.length]];
+    const vids = list.filter((w) => w.video).length;
+    if (vids) pills.push(['video', 'Walkthroughs', vids]);
+    const towns = new Map(), years = new Map();
+    for (const w of list) { const t = (w.town || '').trim(); if (t) towns.set(t, (towns.get(t) || 0) + 1); const y = yearOf(workDateOf(w)); if (y) years.set(y, (years.get(y) || 0) + 1); }
+    if (towns.size > 1) [...towns.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8).forEach(([t, n]) => pills.push(['town:' + t, t, n]));
+    if (years.size > 1) [...years.keys()].sort().reverse().forEach((y) => pills.push(['year:' + y, y, years.get(y)]));
+    if (pills.length < 2) return '';
+    const active = f.k === 'town' ? 'town:' + f.v : f.k === 'year' ? 'year:' + f.v : f.k;
+    return '<div class="wf-pills" role="group" aria-label="Filter work">' + pills.map(([k, l, n]) => '<button type="button" class="wf-pill' + (active === k ? ' on' : '') + '" data-action="wf-filter" data-k="' + esc(ctx.key) + '" data-f="' + esc(k) + '" aria-pressed="' + (active === k) + '">' + esc(l) + ' <span>' + n + '</span></button>').join('') + '</div>';
+  }
+  function applyFilter(ctx, list) {
+    const f = (S.ppFilter && S.ppFilter[ctx.key]) || { k: 'all' };
+    if (f.k === 'video') return list.filter((w) => w.video);
+    if (f.k === 'town') return list.filter((w) => (w.town || '').trim() === f.v);
+    if (f.k === 'year') return list.filter((w) => yearOf(workDateOf(w)) === f.v);
+    return list;
+  }
+  ACTIONS['wf-filter'] = (d) => {
+    S.ppFilter = S.ppFilter || {};
+    const v = d.f || 'all';
+    S.ppFilter[d.k] = v.startsWith('town:') ? { k: 'town', v: v.slice(5) } : v.startsWith('year:') ? { k: 'year', v: v.slice(5) } : { k: v };
+    render();
+  };
+
+  function workBlock(ctx, list, view, own) {
+    const shown = applyFilter(ctx, list);
+    const seg = list.length > 1 ? '<div class="seg small" role="group" aria-label="Layout">' + [['grid', 'Grid'], ['timeline', 'Timeline']].map(([k, l]) => '<button type="button" data-action="pp-view" data-v="' + k + '" aria-pressed="' + (view === k) + '">' + l + '</button>').join('') + '</div>' : '';
+    const pills = filterPills(ctx, list);
+    const bar = pills || seg ? '<div class="wf-bar">' + (pills || '<span class="grow"></span>') + seg + '</div>' : '';
+    const body = !list.length ? (own ? workReel([], ctx.src, true) : '<div class="pt-empty">No work added yet.</div>')
+      : !shown.length ? '<div class="pt-empty">No work matches this filter. <button type="button" class="linkbtn" data-action="wf-filter" data-k="' + esc(ctx.key) + '" data-f="all">Show all</button></div>'
+      : view === 'timeline' ? workTimeline(shown, ctx.src) : workReel(shown, ctx.src, own);
+    return bar + body;
+  }
+
+  // ---------- collections ----------
+  function collectionCard(c, ctx) {
+    const cover = c.cover_url ? '<img src="' + esc(mUrlSafe(c.cover_url)) + '" alt="" loading="lazy">' : coverOf(c.work[0]);
+    const range = dateRange(c.work);
+    return '<button type="button" class="pc-card" data-action="pc-open" data-id="' + esc(c.id) + '" data-k="' + esc(ctx.key) + '" aria-label="Open collection ' + esc(c.title) + '">'
+      + '<span class="pc-cover' + (cover ? '' : ' empty') + '">' + (cover || '<span class="pc-ph" aria-hidden="true">🗂️</span>') + (c.only_me && ctx.own ? '<span class="om-badge pc-lock">🔒 Only me</span>' : '') + '</span>'
+      + '<span class="pc-t">' + esc(c.title) + '</span><span class="pc-m">' + c.work.length + (c.work.length === 1 ? ' job' : ' jobs') + (range ? ' · ' + esc(range) : '') + '</span></button>';
+  }
+  function mUrlSafe(path) { try { return /^https?:/.test(path) ? path : mUrl('p', path); } catch { return ''; } }
+  function collectionsPanel(ctx) {
+    const cols = pcCollections(ctx);
+    const head = '<div class="sec-h pt-h"><h3>Collections</h3>' + (ctx.own && !ctx.share ? '<button class="btn small gold" type="button" data-action="pc-new">' + icon('i-plus') + ' New collection</button>' : '') + '</div>';
+    if (PC.cols[ctx.key] === undefined) return head + skel(1);
+    if (!cols.length) return head + (ctx.own && !ctx.share ? '<button type="button" class="pc-empty" data-action="pc-new"><b>Group jobs into collections</b><span class="xs muted">Keep a remodel, a season or a client’s jobs together. Deleting a collection never deletes the work.</span></button>' : '<div class="pt-empty">No collections yet.</div>');
+    return head + '<div class="pc-grid">' + cols.map((c) => collectionCard(c, ctx)).join('') + '</div>';
+  }
+  function collectionDetail(ctx) {
+    const c = pcCollections(ctx).find((x) => x.id === S.pcOpen);
+    const back = '<button type="button" class="btn small ghost pc-back" data-action="pc-close">← Collections</button>';
+    if (!c) return back + '<div class="pt-empty">This collection isn’t available.</div>';
+    const view = S.ppView || 'grid';
+    const own = ctx.own && !ctx.share;
+    const range = dateRange(c.work);
+    const dcover = c.cover_url ? '<img src="' + esc(mUrlSafe(c.cover_url)) + '" alt="" loading="lazy">' : coverOf(c.work.find((w) => w.photos && w.photos[0]) || c.work[0]);
+    return back + '<section class="pc-detail"><div class="pc-dcover' + (dcover ? '' : ' empty') + '">' + (dcover || '<span class="pc-ph" aria-hidden="true">🗂️</span>') + (c.only_me && ctx.own ? '<span class="om-badge pc-lock">🔒 Only me</span>' : '') + '</div><div class="pc-dh"><h3>' + esc(c.title) + (c.only_me && ctx.own ? ' <span class="om-badge">🔒 Only me</span>' : '') + '</h3>'
+      + '<div class="xs muted">' + c.work.length + (c.work.length === 1 ? ' job' : ' jobs') + (range ? ' · ' + esc(range) : '') + '</div>'
+      + (c.description ? '<p class="sm pc-desc">' + esc(c.description) + '</p>' : '') + '</div>'
+      + (own ? '<div class="row wrap pc-acts"><button class="btn small" type="button" data-action="pc-addwork" data-id="' + esc(c.id) + '">' + icon('i-plus') + ' Add work</button><button class="btn small ghost" type="button" data-action="pc-edit" data-id="' + esc(c.id) + '">Edit</button><button class="btn small ghost bad" type="button" data-action="pc-delete" data-id="' + esc(c.id) + '">Delete collection</button></div>' : '')
+      + (c.work.length ? (c.work.length > 1 ? '<div class="wf-bar"><span class="grow"></span><div class="seg small" role="group" aria-label="Layout">' + [['grid', 'Grid'], ['timeline', 'Timeline']].map(([k, l]) => '<button type="button" data-action="pp-view" data-v="' + k + '" aria-pressed="' + (view === k) + '">' + l + '</button>').join('') + '</div></div>' : '') + (view === 'timeline' && c.work.length > 1 ? workTimeline(c.work, ctx.src) : workReel(c.work, ctx.src, false)) + (own ? '<div class="pc-remove-list"><div class="xs muted" style="margin:10px 0 4px">Remove from this collection</div>' + c.work.map((w) => '<div class="row between pc-rm"><span class="sm ell">' + esc(w.description) + '</span><button class="btn small ghost" type="button" data-action="pc-remove" data-id="' + esc(c.id) + '" data-w="' + esc(w.id) + '">Remove</button></div>').join('') + '</div>' : '') : '<div class="pt-empty">No jobs in this collection yet.' + (own ? ' Tap <b>Add work</b> to choose some.' : '') + '</div>')
+      + '</section>';
+  }
+  ACTIONS['pc-open'] = (d) => { S.pcOpen = d.id; S.ppTab = S.ppTab || {}; S.ppTab[d.k] = 'collections'; render(); window.scrollTo(0, 0); };
+  ACTIONS['pc-close'] = () => { S.pcOpen = null; render(); };
+  ACTIONS['pc-new'] = (d) => setState((s) => { s.sheet = { key: 'pc-edit', id: null, pick: [], presetWork: d?.work || null }; });
+  ACTIONS['pc-edit'] = (d) => setState((s) => { s.sheet = { key: 'pc-edit', id: d.id }; });
+
+  function myCollections() { return (PC.cols.me || []); }
+  function pcEditSheet(sh) {
+    const c = sh.id ? myCollections().find((x) => x.id === sh.id) : null;
+    const mine = (S.pp?.work || []);
+    const pick = sh.pick || [];
+    return sheetHead(c ? 'Edit collection' : 'New collection') + '<form data-form="pc-save" data-id="' + esc(sh.id || '') + '" class="stack" style="gap:12px">'
+      + '<div class="field"><label for="pc-title">Name</label><input id="pc-title" name="title" class="input" maxlength="80" required placeholder="e.g. Bridger remodel" value="' + esc(c?.title || '') + '" autocomplete="off"></div>'
+      + '<div class="field"><label for="pc-desc">Description <span class="muted">(optional)</span></label><textarea id="pc-desc" name="description" class="input" maxlength="300" rows="2" placeholder="What ties these jobs together?">' + esc(c?.description || '') + '</textarea></div>'
+      + '<label class="row between pc-priv"><span><b class="sm">🔒 Only me</b><span class="xs muted" style="display:block">Keep this collection private on your Passport.</span></span><span class="switch"><input type="checkbox" name="onlyMe" ' + (c?.only_me ? 'checked' : '') + '><span class="tr"></span></span></label>'
+      + (!c && mine.length ? '<div class="field"><span class="sm"><b>Add work</b> <span class="muted">(optional)</span></span><div class="pc-pick">' + mine.map((w) => '<label class="pc-pick-i"><input type="checkbox" name="w" value="' + esc(w.id) + '"' + (pick.includes(w.id) || sh.presetWork === w.id ? ' checked' : '') + '>' + '<span class="pc-pick-th">' + coverOf(w) + '</span><span class="sm ell">' + esc(w.description) + (w.onlyMe ? ' 🔒' : '') + '</span></label>').join('') + '</div></div>' : '')
+      + '<button class="btn gold block" type="submit">' + (c ? 'Save changes' : 'Create collection') + '</button></form>';
+  }
+  function pcAddWorkSheet(sh) {
+    const c = myCollections().find((x) => x.id === sh.id); if (!c) return sheetHead('Add work') + empty('This collection is gone.');
+    const inC = new Set((PC.items.me || []).filter((i) => i.collection_id === c.id).map((i) => i.work_entry_id));
+    const mine = (S.pp?.work || []);
+    return sheetHead('Add work to ' + esc(c.title)) + (mine.length ? '<form data-form="pc-addwork" data-id="' + esc(c.id) + '" class="stack" style="gap:10px"><div class="pc-pick">' + mine.map((w) => '<label class="pc-pick-i"><input type="checkbox" name="w" value="' + esc(w.id) + '"' + (inC.has(w.id) ? ' checked disabled' : '') + '><span class="pc-pick-th">' + coverOf(w) + '</span><span class="sm ell">' + esc(w.description) + (w.onlyMe ? ' 🔒' : '') + (inC.has(w.id) ? ' <span class="xs muted">· added</span>' : '') + '</span></label>').join('') + '</div><button class="btn gold block" type="submit">Add selected</button></form>' : '<div class="pt-empty">Add finished work to your Passport first.</div>');
+  }
+  ACTIONS['pc-addwork'] = (d) => setState((s) => { s.sheet = { key: 'pc-addwork', id: d.id }; });
+  function pcAssignSheet(sh) {
+    const cols = myCollections();
+    const inC = new Set((PC.items.me || []).filter((i) => i.work_entry_id === sh.work).map((i) => i.collection_id));
+    return sheetHead('Add to collection') + '<form data-form="pc-assign" data-w="' + esc(sh.work) + '" class="stack" style="gap:10px">'
+      + (cols.length ? '<div class="pc-assign">' + cols.map((c) => '<label class="pc-pick-i"><input type="checkbox" name="c" value="' + esc(c.id) + '"' + (inC.has(c.id) ? ' checked' : '') + '><span class="sm ell">' + esc(c.title) + (c.only_me ? ' 🔒' : '') + '</span></label>').join('') + '</div>' : '<p class="sm muted" style="margin:0">No collections yet. Create one below.</p>')
+      + '<button class="btn gold block" type="submit">Save</button></form>'
+      + '<button class="btn block" style="margin-top:8px" type="button" data-action="pc-new" data-work="' + esc(sh.work) + '">' + icon('i-plus') + ' New collection</button>';
+  }
+  ACTIONS['pc-assign'] = (d) => setState((s) => { s.sheet = { key: 'pc-assign', work: d.work }; });
+  ACTIONS['pc-delete'] = async (d) => {
+    if (!confirm('Delete this collection? The jobs inside stay on your Passport.')) return;
+    const ok = await run(() => KallusAPI.pcDelete(d.id), 'Collection deleted. Your work is still on your Passport.');
+    if (ok === undefined) return;
+    S.pcOpen = null; pcInvalidate(); await pcLoad('me', meId()); render();
+  };
+  ACTIONS['pc-remove'] = async (d) => {
+    const ok = await run(() => KallusAPI.pcRemoveItem(d.id, d.w), 'Removed from the collection');
+    if (ok === undefined) return;
+    pcInvalidate(); await pcLoad('me', meId()); render();
+  };
+
+  { const rs = renderSheet; renderSheet = (sh) => {
+    if (sh.key === 'pc-edit') return pcEditSheet(sh);
+    if (sh.key === 'pc-addwork') return pcAddWorkSheet(sh);
+    if (sh.key === 'pc-assign') return pcAssignSheet(sh);
+    let h = rs(sh);
+    if (sh.key === 'work' && meId() && !isEmployer() && sh.src !== 'share') {
+      const w = findWork(sh.id, sh.src);
+      if (w && w.workerId === meId()) h = h.replace('<button class="btn small danger" type="button" data-action="delete-work"', '<button class="btn small" type="button" data-action="pc-assign" data-work="' + esc(w.id) + '">Add to collection</button><button class="btn small danger" type="button" data-action="delete-work"');
+    }
+    return h;
+  }; }
+
+  Object.assign(FORMS, {
+    'pc-save': async (fd, form) => {
+      const id = form.dataset.id || null;
+      const d = { title: fd.get('title'), description: fd.get('description'), onlyMe: fd.get('onlyMe') === 'on' };
+      const picked = fd.getAll('w').map(String);
+      const r = await run(() => KallusAPI.pcSave(id, d), id ? 'Collection saved' : 'Collection created');
+      if (r === undefined) return;
+      if (!id && picked.length) await run(() => KallusAPI.pcAddItems(r, picked));
+      S.sheet = null; pcInvalidate(); await pcLoad('me', meId());
+      S.ppTab = S.ppTab || {}; S.ppTab.me = 'collections'; if (!id) S.pcOpen = r;
+      render();
+    },
+    'pc-addwork': async (fd, form) => {
+      const ids = fd.getAll('w').map(String);
+      const r = await run(() => KallusAPI.pcAddItems(form.dataset.id, ids), ids.length ? 'Added to the collection' : 'Nothing selected');
+      if (r === undefined) return;
+      S.sheet = null; pcInvalidate(); await pcLoad('me', meId()); render();
+    },
+    'pc-assign': async (fd, form) => {
+      const w = form.dataset.w, want = new Set(fd.getAll('c').map(String));
+      const have = new Set((PC.items.me || []).filter((i) => i.work_entry_id === w).map((i) => i.collection_id));
+      const r = await run(async () => {
+        for (const c of want) if (!have.has(c)) await KallusAPI.pcAddItems(c, [w]);
+        for (const c of have) if (!want.has(c)) await KallusAPI.pcRemoveItem(c, w);
+      }, 'Collections updated');
+      if (r === undefined) return;
+      S.sheet = null; pcInvalidate(); await pcLoad('me', meId()); render();
+    },
+  });
+
+  // ---------- private tab ----------
+  function privatePanel() {
+    const work = (S.pp?.work || []).filter((w) => w.onlyMe);
+    const texts = privTextPosts();
+    const cols = (PC.cols.me || []).filter((c) => c.only_me);
+    const ctx = { key: 'me', own: true, work: S.pp?.work || [], src: 'pp' };
+    const colCards = pcCollections(ctx).filter((c) => c.only_me);
+    let h = '<div class="pv-banner-priv" role="note">🔒 Only visible to you. Hidden from Proof, search, and public links.</div>';
+    if (!work.length && !texts.length && !cols.length) return h + '<div class="pt-empty">Nothing private yet. Choose <b>🔒 Only me · private Passport</b> when you post, or make a job private from its menu.</div>';
+    if (work.length) h += '<div class="sec-h pt-h"><h3>Private work</h3><span class="xs muted">' + work.length + '</span></div>' + ((S.ppView || 'grid') === 'timeline' ? workTimeline(work, 'pp') : workReel(work, 'pp', true))
+      + '<div class="pv-flips">' + work.map((w) => '<div class="row between pc-rm"><span class="sm ell">' + esc(w.description) + (w.video ? ' · walkthrough' : '') + '</span><button class="btn small" type="button" data-action="only-me-toggle" data-work="' + esc(w.id) + '" data-to="0">Make public on Proof</button></div>').join('') + '</div>';
+    if (texts.length) h += onlyMeTextSection();
+    if (colCards.length) h += '<div class="sec-h pt-h"><h3>Private collections</h3></div><div class="pc-grid">' + colCards.map((c) => collectionCard(c, ctx)).join('') + '</div>';
+    return h;
+  }
+
+  // ---------- header utilities ----------
+  function travelPill() {
+    const t = S.trip;
+    if (!t) return '<button type="button" class="pt-pill" data-action="trip-edit">✈️ Travel Mode</button>';
+    const dates = t.showDates !== false && t.arrive ? ' · ' + fmtShort(t.arrive) : '';
+    return '<button type="button" class="pt-pill on" data-action="trip-edit">✈️ ' + esc(t.city || 'Trip') + esc(dates) + '</button>';
+  }
+  ACTIONS['pt-trip'] = () => setState((s) => { s.sheet = { key: 'pt-trip' }; });
+
+  // ---------- assemble own passport ----------
+  function splitTop(root) {
+    // returns nothing; works on DOM
+  }
+  function rebuildOwn(html) {
+    const doc = new DOMParser().parseFromString('<div id="pt-root">' + html + '</div>', 'text/html');
+    const root = doc.getElementById('pt-root');
+    const hero = root.querySelector(':scope > .ppx-hero');
+    if (!hero) return html;
+    const kids = [...root.children];
+    const find = (fn) => kids.find(fn);
+    const verified = find((e) => e.matches('details.ppx-v'));
+    const act = find((e) => e.matches('.ppx-act'));
+    const stk = find((e) => e.matches('.ppx-stk'));
+    const trip = find((e) => e.matches('.trip-card'));
+    const hl = find((e) => e.id === 'hl-sec');
+    const tl = find((e) => e.id === 'tl-sec');
+    const workH = find((e) => e.matches('.sec-h') && /^Work/.test(e.querySelector('h3')?.textContent || ''));
+    const credH = find((e) => e.matches('.sec-h') && /Licenses/.test(e.querySelector('h3')?.textContent || ''));
+    const om = find((e) => e.id === 'om-text');
+    if (!workH) return html;
+
+    // header utilities: primary CTA row (Add finished work · Share · QR) sits right under the verified row
+    if (act) {
+      const share = act.querySelector('[data-action="pp-share"]');
+      if (share) { share.classList.add('pt-share'); share.setAttribute('aria-label', 'Share your Passport'); }
+      const qr = doc.createElement('button');
+      qr.type = 'button'; qr.className = 'iconbtn pt-qr'; qr.dataset.action = 'open-stickers'; qr.setAttribute('aria-label', 'QR stickers for your hard hat, toolbox or truck'); qr.innerHTML = '<span aria-hidden="true" class="pt-qr-t">QR</span>';
+      act.appendChild(qr);
+      stk?.remove();
+    }
+    const util = doc.createElement('div'); util.className = 'pt-util'; util.innerHTML = travelPill();
+    if (verified) verified.after(util); else hero.after(util);
+    trip?.remove();
+    if (act) (verified || hero).after(act);
+    // starter checklist (new accounts) stays above the identity block
+
+    // collect work nodes: siblings after workH until credH or om or share
+    const workNodes = [];
+    let n = workH.nextElementSibling;
+    while (n && n !== credH && n !== om && !(n.matches('details.ppx-shd'))) { workNodes.push(n); n = n.nextElementSibling; }
+    const credNodes = [];
+    if (credH) { let m = credH.nextElementSibling; while (m && !m.matches('details.ppx-shd') && m !== om) { credNodes.push(m); m = m.nextElementSibling; } }
+
+    const ctx = pcContext();
+    const allWork = S.pp.work || [];
+    const pubWork = allWork.filter((w) => !w.onlyMe);
+    const view = S.ppView || 'grid';
+    const toolsN = tl ? tl.querySelectorAll('.tl-card, [data-tool], .tl-grid > *').length : 0;
+    const counts = { work: pubWork.length, collections: pcCollections(ctx).length, tools: toolsN || null, certs: (S.pp.credentials || []).length, priv: allWork.filter((w) => w.onlyMe).length + privTextPosts().length + (PC.cols.me || []).filter((c) => c.only_me).length };
+
+    const tabs = doc.createElement('div'); tabs.innerHTML = tabBar(ctx, counts);
+    util.after(tabs.firstElementChild);
+
+    const panel = doc.createElement('div'); panel.className = 'pt-panel'; panel.setAttribute('role', 'tabpanel');
+    const tab = tabFor(ctx);
+    if (S.pcOpen && tab === 'collections') panel.innerHTML = collectionDetail(ctx);
+    else if (tab === 'collections') panel.innerHTML = collectionsPanel(ctx);
+    else if (tab === 'tools') panel.innerHTML = tl ? tl.outerHTML : '<div class="pt-empty">No tools added yet.</div>';
+    else if (tab === 'certs') { const h = credH ? credH.outerHTML.replace('Licenses &amp; certs', 'Licenses &amp; certs') : ''; panel.innerHTML = h + credNodes.map((x) => x.outerHTML).join(''); if (!credH) panel.innerHTML = '<div class="pt-empty">No licenses or certs yet.</div>'; }
+    else if (tab === 'private') panel.innerHTML = privatePanel();
+    else panel.innerHTML = hlStrip(hl, true) + workBlock(ctx, pubWork, view, true);
+
+    // remove moved nodes
+    [hl, tl, workH, ...workNodes, credH, ...credNodes, om].forEach((x) => x?.remove());
+    const anchor = root.querySelector('.pt-tabs');
+    anchor.after(panel);
+    // duo proof stays if present, move after panel? keep where it is (before tabs) — move below panel to keep work high
+    const duo = root.querySelector('.duo-pp-sec'); if (duo && tab === 'work') panel.appendChild(duo); else duo?.remove();
+    return root.innerHTML;
+  }
+
+  function rebuildVisitor(html, ctx) {
+    const doc = new DOMParser().parseFromString('<div id="pt-root">' + html + '</div>', 'text/html');
+    const root = doc.getElementById('pt-root');
+    const sec = ctx.share ? null : root.querySelector('.igp-pp');
+    const host = ctx.share ? root : sec;
+    if (!host) return html;
+    const hl = root.querySelector('#hl-sec');
+    const tl = root.querySelector('#tl-sec');
+    const list = (ctx.work || []).filter((w) => !w.onlyMe);
+    const view = S.ppView || 'grid';
+    const counts = { work: list.length, collections: pcCollections(ctx).length, tools: tl ? tl.querySelectorAll('.tl-card').length : 0, certs: root.querySelector('.pcreds .pcreds-n') ? Number(root.querySelector('.pcreds .pcreds-n').textContent) || null : null };
+    const tab = tabFor(ctx);
+    let shareCreds = null;
+    if (ctx.share) {
+      const ch = [...root.querySelectorAll('h3')].find((e) => /^Licenses & certifications/.test(e.textContent.trim()));
+      if (ch) {
+        shareCreds = doc.createElement('div'); shareCreds.className = 'pcreds';
+        const nodes = [ch]; let nx = ch.nextElementSibling;
+        while (nx && nx.matches('.entry')) { nodes.push(nx); nx = nx.nextElementSibling; }
+        nodes.forEach((x) => shareCreds.appendChild(x));
+      }
+    }
+    let body = '';
+    if (S.pcOpen && tab === 'collections') body = collectionDetail(ctx);
+    else if (tab === 'collections') body = collectionsPanel(ctx);
+    else if (tab === 'tools') body = tl ? tl.outerHTML : '<div class="pt-empty">No tools to show.</div>';
+    else if (tab === 'certs') {
+      const creds = null;
+      body = creds ? creds.outerHTML : '<div class="pt-empty">Licenses &amp; certs are shown on the profile when the worker shares them.</div>';
+      let pc = root.querySelector('.pcreds') || shareCreds;
+      if (!pc && ctx.share) {
+        const ch = [...root.querySelectorAll('h3')].find((e) => /^Licenses & certifications/.test(e.textContent.trim()));
+        if (ch) {
+          pc = doc.createElement('div'); pc.className = 'pcreds';
+          const nodes = [ch]; let nx = ch.nextElementSibling;
+          while (nx && nx.matches('.entry')) { nodes.push(nx); nx = nx.nextElementSibling; }
+          nodes.forEach((x) => pc.appendChild(x));
+        }
+      }
+      if (pc) { body = pc.outerHTML; pc.remove(); }
+      else if (!ctx.share) body = '<div class="pt-empty">No licenses or certs to show.</div>';
+    } else body = hlStrip(hl, false) + workBlock(ctx, list, view, false);
+    const wrap = doc.createElement('div');
+    wrap.innerHTML = tabBar(ctx, counts) + '<div class="pt-panel" role="tabpanel">' + body + '</div>';
+    if (ctx.share) {
+      const oldWork = [...root.querySelectorAll('.reel, .tl')];
+      const headRow = [...root.querySelectorAll('.row.between')].find((e) => /Completed work/.test(e.textContent));
+      const anchorEl = headRow || oldWork[0];
+      if (!anchorEl) return html;
+      anchorEl.replaceWith(wrap);
+      oldWork.forEach((e) => e.remove());
+      root.querySelectorAll('#hl-sec, #tl-sec').forEach((e) => { if (!wrap.contains(e)) e.remove(); });
+    } else {
+      const reel = sec.querySelector('.reel, .tl, .reel-empty, .empty');
+      sec.querySelectorAll('.pcreds').forEach((e) => e.remove());
+      hl?.remove(); tl?.remove();
+      if (reel) reel.replaceWith(wrap); else sec.appendChild(wrap);
+      root.querySelectorAll('#hl-sec, #tl-sec').forEach((e) => e.remove());
+    }
+    return root.innerHTML;
+  }
+
+  { const v = VIEWS.passport; VIEWS.passport = () => { const h = v(); try { if (S.route !== 'passport' || !S.pp || !S.me || isEmployer()) return h; return rebuildOwn(h); } catch (e) { console.warn('passport tabs', e); return h; } }; }
+  { const v = VIEWS.u; VIEWS.u = () => { const h = v(); try { const ctx = pcContext(); if (!ctx || ctx.share || S.route !== 'u') return h; return rebuildVisitor(h, ctx); } catch (e) { console.warn('profile tabs', e); return h; } }; }
+  { const v = VIEWS.share; VIEWS.share = () => { const h = v(); try { const ctx = pcContext(); if (!ctx || !ctx.share) return h; return rebuildVisitor(h, ctx); } catch (e) { console.warn('share tabs', e); return h; } }; }
 }
