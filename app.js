@@ -6271,7 +6271,7 @@ Object.assign(ACTIONS, {
   // ---- sheet ----
   const chip = (act, v, on, label, sub) => '<button type="button" data-action="' + act + '" data-v="' + v + '" aria-pressed="' + on + '">' + label + (sub ? ' <span class="stk-sub">' + sub + '</span>' : '') + '</button>';
   function sheetHtml() {
-    const o = opts(), z = SZ[o.size], per = z.cols * z.rows, nat = isNative(), dk = isDark();
+    const o = opts(), z = SZ[o.size], per = z.cols * z.rows, nat = isNative() || isIOS(), dk = isDark();
     const sizes = Object.keys(SZ).map((k) => chip('stk-size', k, STK.size === k, SZ[k].label, SZ[k].inch + ' in')).join('');
     const btns = nat
       ? '<button class="btn gold block" type="button" data-action="stk-pdf">' + icon('i-print') + ' Share or save the print sheet (PDF)</button><button class="btn block" type="button" data-action="stk-png">' + icon('i-link') + ' Save this sticker as a picture</button>'
@@ -6955,7 +6955,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   new MutationObserver(paintPrev).observe(document.getElementById('sheet'), { childList: true });
   document.addEventListener('input', (e) => { const el = e.target; if (el?.id !== 'ts-callout' || !S.crewPage) return; POS.callout[S.crewPage.id] = String(el.value || '').slice(0, 90); paintPrev(); });
   function posterSheet() {
-    const c = S.crewPage; if (!c) return sheetHead('QR poster'); const nat = isNative(), url = tsJoinUrl(c);
+    const c = S.crewPage; if (!c) return sheetHead('QR poster'); const nat = isNative() || isIOS(), url = tsJoinUrl(c);
     const btns = nat
       ? '<button class="btn gold block" type="button" data-action="ts-pdf">' + icon('i-print') + ' Share or save the poster (PDF)</button><button class="btn block" type="button" data-action="ts-png">' + icon('i-link') + ' Save poster as a picture</button>'
       : '<button class="btn gold block" type="button" data-action="ts-print">' + icon('i-print') + ' Print poster</button><div class="g2"><button class="btn" type="button" data-action="ts-pdf">Download PDF</button><button class="btn" type="button" data-action="ts-png">Download PNG</button></div>';
