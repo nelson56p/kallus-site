@@ -2593,3 +2593,29 @@ a.me-jobs:active,a.me-conn:active,button.me-jobs:active,.sres:active,.cl-row:act
 .legal-doc th,.legal-doc td{text-align:left;padding:8px 6px;border-bottom:1px solid #d8dce2;vertical-align:top}
 .legal-doc th{color:#4b525c;font-weight:600}
 @media (min-width:760px){.legal-dlg{margin:auto;border-radius:18px;height:min(88dvh,900px)}}
+
+/* v116: compact collapsible starter checklist on the owner's Passport */
+.ts-start.ts-compact{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:4px 6px 4px 4px;margin-bottom:10px;border-radius:14px}
+.ts-start.ts-compact .ts-toggle{flex:1;min-width:0;display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 8px;border:0;background:none;color:var(--ink);font:inherit;text-align:left;border-radius:10px;cursor:pointer}
+.ts-start.ts-compact .ts-k{flex:none;white-space:nowrap;letter-spacing:.04em}
+.ts-start.ts-compact .ts-h{margin:0;font-size:15px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ts-start.ts-compact .ts-chev{flex:none;color:var(--mute);transition:transform .2s}
+.ts-start.ts-compact.open .ts-chev{transform:rotate(180deg)}
+.ts-start.ts-compact .iconbtn{flex:none;width:36px;height:36px}
+.ts-start.ts-compact .ts-body{flex-basis:100%;padding:0 8px 6px}
+.ts-start.ts-compact .ts-body[hidden]{display:none}
+img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*="#pv="]{background:var(--bg2)}
+@media (max-width:374px){.ts-start.ts-compact .ts-toggle{gap:6px;padding:4px 4px}.ts-start.ts-compact .ts-h{font-size:14px}.ts-start.ts-compact .ts-k{font-size:10px}}
+
+/* v116: slim collapsible Get started bar on Proof */
+.gs.gs-slim{padding:4px 6px 4px 4px}
+.gs.gs-slim .gs-h{align-items:center;gap:4px}
+.gs.gs-slim .gs-toggle{flex:1;min-width:0;display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 8px;border:0;background:none;color:var(--ink);font:inherit;text-align:left;border-radius:10px;cursor:pointer}
+.gs.gs-slim .gs-toggle h3{margin:0;font-size:15px;flex:none}
+.gs.gs-slim .gs-n{margin-right:0;flex:none;white-space:nowrap}
+.gs.gs-slim .gs-next{flex:1;min-width:0;font-size:12px;color:var(--mute);text-align:right}
+.gs.gs-slim .gs-chev{flex:none;color:var(--mute);transition:transform .2s}
+.gs.gs-slim.open .gs-chev{transform:rotate(180deg)}
+.gs.gs-slim .gs-x{align-self:center;margin:0}
+.gs.gs-slim .gs-body{padding:0 8px 2px}
+.gs.gs-slim .gs-body[hidden]{display:none}

@@ -10049,3 +10049,120 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   { const v = VIEWS.u; VIEWS.u = () => { const h = v(); try { const ctx = pcContext(); if (!ctx || ctx.share || S.route !== 'u') return h; return rebuildVisitor(h, ctx); } catch (e) { console.warn('profile tabs', e); return h; } }; }
   { const v = VIEWS.share; VIEWS.share = () => { const h = v(); try { const ctx = pcContext(); if (!ctx || !ctx.share) return h; return rebuildVisitor(h, ctx); } catch (e) { console.warn('share tabs', e); return h; } }; }
 }
+
+// v116 polish A: compact, collapsible starter checklist on the owner's Passport (starts collapsed so Work sits higher on phones).
+{
+  let tsOpen = false;
+  const CHEV = '<svg class="ts-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+  function compactStarter(el) {
+    if (!el || el.dataset.v116) return;
+    const k = el.querySelector('.ts-k'), h = el.querySelector('.ts-h'), x = el.querySelector('[data-action="ts-start-x"]');
+    if (!k || !h || !x) return;
+    el.dataset.v116 = '1';
+    el.classList.add('ts-compact');
+    el.classList.toggle('open', tsOpen);
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'ts-toggle'; btn.dataset.action = 'ts-start-toggle';
+    btn.setAttribute('aria-expanded', String(tsOpen)); btn.setAttribute('aria-controls', 'ts-start-body');
+    const body = document.createElement('div'); body.className = 'ts-body'; body.id = 'ts-start-body';
+    const head = k.closest('.row') || k.parentElement;
+    let nx = head.nextSibling; while (nx) { const nn = nx.nextSibling; if (nx !== x) body.appendChild(nx); nx = nn; }
+    const cnt0 = (k.textContent.match(/(\d)\/3/) || [])[1];
+    if (cnt0 != null && !k.dataset.full) { k.dataset.full = k.textContent; k.textContent = 'Starter · ' + cnt0 + '/3'; }
+    btn.appendChild(k); btn.appendChild(h); btn.insertAdjacentHTML('beforeend', CHEV);
+    const cnt = (k.textContent.match(/(\d)\/3/) || [])[1];
+    btn.setAttribute('aria-label', 'Starter checklist, ' + (cnt ?? '') + ' of 3 done. ' + (tsOpen ? 'Hide' : 'Show') + ' steps');
+    head.replaceWith(btn);
+    btn.after(x);
+    el.appendChild(body);
+    body.hidden = !tsOpen;
+  }
+  const scan = () => compactStarter(document.getElementById('ts-start'));
+  new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
+  scan();
+  ACTIONS['ts-start-toggle'] = () => {
+    tsOpen = !tsOpen; const el = document.getElementById('ts-start'); if (!el) return;
+    el.classList.toggle('open', tsOpen);
+    const body = el.querySelector('.ts-body'); if (body) body.hidden = !tsOpen;
+    const btn = el.querySelector('.ts-toggle'); if (btn) { btn.setAttribute('aria-expanded', String(tsOpen)); const cnt = (el.querySelector('.ts-k')?.textContent.match(/(\d)\/3/) || [])[1]; btn.setAttribute('aria-label', 'Starter checklist, ' + (cnt ?? '') + ' of 3 done. ' + (tsOpen ? 'Hide' : 'Show') + ' steps'); if (tsOpen) btn.focus({ preventScroll: true }); }
+  };
+}
+
+// v116 polish B: owner-viewed Only me photos/clips use the owner's signed Storage link from the start (placeholder until ready),
+// instead of requesting /api/m first (which answers 404 for private items) and swapping on error. Result: no console 404s.
+{
+  const PEND = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAAAAACH5BAEAAAAALAAAAAABAAEAAAIBRAA7#pv=';
+  const pend = new Map();   // key -> Promise<string>
+  const me = () => { try { return LIVE && meId() ? meId() : null; } catch { return null; } };
+  function privUrl(k, path) {
+    const s = msigGet(k, path); if (s) return s;
+    sign(k, path);
+    return PEND + k + '/' + encodeURIComponent(path);
+  }
+  function sign(k, path) {
+    const key = k + '/' + path; if (pend.has(key)) return pend.get(key);
+    const p = (async () => {
+      let u = msigGet(k, path);
+      if (!u) { try { const { data } = await KallusAPI.adapter.sb.storage.from(k === 'p' ? 'post-photos' : 'post-clips').createSignedUrl(path, 3600); u = data?.signedUrl || ''; } catch { u = ''; } if (u) MSIG.set(key, { u, t: Date.now() }); }
+      return u;
+    })();
+    pend.set(key, p); p.finally(() => setTimeout(() => pend.delete(key), 1000));
+    p.then((u) => { if (u) fillAll(); });
+    return p;
+  }
+  function fillAll() {
+    document.querySelectorAll('img[src*="#pv="],video[poster*="#pv="]').forEach((el) => {
+      for (const a of ['src', 'poster']) { const v = el.getAttribute(a) || ''; const i = v.indexOf('#pv='); if (i < 0 || !v.startsWith('data:image/gif')) continue;
+        const [k, enc] = v.slice(i + 4).split('/'); const u = msigGet(k, decodeURIComponent(enc || '')); if (u) el.setAttribute(a, u); }
+    });
+    document.querySelectorAll('video[data-pv]').forEach((el) => { const [k, enc] = el.dataset.pv.split('/'); const u = msigGet(k, decodeURIComponent(enc || '')); if (u) { el.removeAttribute('data-pv'); el.setAttribute('src', u); } });
+  }
+  function fill(k, path, u) {
+    const want = '#pv=' + k + '/' + encodeURIComponent(path);
+    document.querySelectorAll('img[src*="#pv="],video[poster*="#pv="]').forEach((el) => {
+      for (const a of ['src', 'poster']) { const v = el.getAttribute(a); if (v && v.startsWith('data:image/gif') && v.endsWith(want)) el.setAttribute(a, u); }
+    });
+    document.querySelectorAll('video[data-pv="' + CSS.escape(want.slice(4)) + '"]').forEach((el) => { el.removeAttribute('data-pv'); el.setAttribute('src', u); });
+  }
+  const isMedia = (s, k) => typeof s === 'string' && s.includes('/api/m/' + k + '/');
+  function fixPhotos(list) { for (const ph of list || []) if (ph && ph.type === 'upload' && isMedia(ph.src, 'p')) ph.src = privUrl('p', ph.src.split('/api/m/p/')[1]); }
+  function fixVideo(v) { if (v && v.provider !== 'stream' && isMedia(v.url, 'c')) { const path = v.url.split('/api/m/c/')[1]; v.pvPath = path; const s = msigGet('c', path); if (s) v.url = s; else { v.url = ''; sign('c', path); } } }
+  if (typeof Row !== 'undefined' && Row.post && Row.work) {
+    const rp = Row.post; Row.post = function (r, ...a) { const o = rp.call(this, r, ...a); try { if (r && r.only_me && me() && r.author_id === me()) { fixPhotos(o.photos); fixVideo(o.video); } } catch {} return o; };
+    const rw = Row.work; Row.work = function (r, ...a) { const o = rw.call(this, r, ...a); try { if (r && r.only_me && me() && r.worker_id === me()) { fixPhotos(o.photos); fixVideo(o.video); } } catch {} return o; };
+  }
+  // private clips render without src (never requested from /api/m); tag them so the signed link lands on the right element
+  const tagClips = () => {
+    const paths = [];
+    const collect = (v) => { if (v && v.pvPath && !v.url) paths.push(v.pvPath); };
+    for (const p of [...(S.myPosts || []), ...(S.userPosts || []), ...(S.feed || []), S.post].filter(Boolean)) if (p.onlyMe) collect(p.video);
+    for (const w of [...(S.pp?.work || []), ...(S.userWork || [])]) if (w.onlyMe) collect(w.video);
+    if (!paths.length) return;
+    document.querySelectorAll('video:not([src]):not([data-pv])').forEach((el) => {
+      const poster = el.getAttribute('poster') || '';
+      if (!poster.startsWith('data:image/gif') && !/\/storage\/v1\/object\/sign\/post-photos\//.test(poster)) return;
+      const path = paths.shift(); if (path) { el.dataset.pv = 'c/' + encodeURIComponent(path); const s = msigGet('c', path); if (s) { el.removeAttribute('data-pv'); el.setAttribute('src', s); } }
+    });
+  };
+  new MutationObserver(() => { tagClips(); fillAll(); }).observe(document.documentElement, { childList: true, subtree: true });
+}
+
+// v116 polish A (2): the Proof "Get started · n of 4" checklist is a slim collapsible bar (starts collapsed) so the feed sits higher on phones.
+{
+  let gsOpen = false;
+  const orig = getStartedCard;
+  getStartedCard = function () {
+    const h = orig.apply(this, arguments);
+    const g = S.gs; if (!h || !g || g.done >= 4 || S.gsCelebrate) return h;
+    const next = GS_STEPS.find(([k]) => !g[k]);
+    const chev = '<svg class="gs-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+    return '<section class="gs gs-slim' + (gsOpen ? ' open' : '') + '" aria-labelledby="h-gs"><div class="gs-h">'
+      + '<button type="button" class="gs-toggle" data-action="gs-toggle" aria-expanded="' + gsOpen + '" aria-controls="gs-body" aria-label="Get started, ' + g.done + ' of 4 done. ' + (gsOpen ? 'Hide' : 'Show') + ' steps">'
+      + '<h3 id="h-gs">Get started</h3><span class="gs-n">' + g.done + ' of 4</span>'
+      + (!gsOpen && next ? '<span class="gs-next ell">Next: ' + next[1] + '</span>' : '<span class="gs-next"></span>')
+      + chev + '</button>'
+      + '<button class="gs-x" type="button" data-action="gs-hide" aria-label="Hide Get started">' + icon('i-x') + '</button></div>'
+      + '<div class="gs-body" id="gs-body"' + (gsOpen ? '' : ' hidden') + '>' + gsProgress() + gsList() + '</div></section>';
+  };
+  ACTIONS['gs-toggle'] = () => { gsOpen = !gsOpen; render(); const b = document.querySelector('.gs-slim .gs-toggle'); if (b) b.focus({ preventScroll: true }); };
+}
