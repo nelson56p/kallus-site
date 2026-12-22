@@ -3609,7 +3609,13 @@ async function loadBase({ force = false } = {}) {
   const id = meId();
   if (!id) { S.me = null; return; }
   if (!force && baseIsFresh()) return;
-  if (_baseInflight && _baseFor === id) return _baseInflight;
+  if (_baseInflight && _baseFor === id) {
+    // A forced refresh (after an action such as responding to a reach-out) must read data newer than
+    // whatever an earlier in-flight loadBase started fetching, so let that one settle and fetch again.
+    if (!force) return _baseInflight;
+    try { await _baseInflight; } catch {}
+    if (meId() !== id) return;
+  }
   const task = (async () => {
     const [me, follows, crews, employers, , , dmUnread] = await Promise.all([
       KallusAPI.getProfile(id),
@@ -5723,7 +5729,7 @@ Object.assign(ACTIONS, {
     return sheetHead('Pick your best work') + '<div class="stack">' + body + '<button class="btn block" type="button" data-action="' + (S.hlPickBack ? 'hl-manage' : 'close-sheet') + '">Done</button></div>';
   }
   async function hlReload() { const id = meId(); if (!id) return; const [d, ids] = await Promise.all([API().hlList(id, id).catch(() => null), API().hlMyIds(id).catch(() => S.myHlIds || [])]); if (d) S.hl = d; S.myHlIds = ids; }
-  { const lb = loadBase; loadBase = async () => { await lb(); if (meId() && !isEmployer()) S.myHlIds = await API().hlMyIds(meId()).catch(() => S.myHlIds || []); }; }
+  { const lb = loadBase; loadBase = async (...a) => { await lb(...a); if (meId() && !isEmployer()) S.myHlIds = await API().hlMyIds(meId()).catch(() => S.myHlIds || []); }; }
   { const lr = loadRoute; loadRoute = async () => { await lr(); const r = S.route;
     try { if (r === 'passport' && meId()) S.hl = await API().hlList(meId(), meId());
       else if (r === 'u' && S.user && S.user.kind === 'worker' && meId()) S.hl = await API().hlList(S.user.id, meId());
@@ -6014,7 +6020,7 @@ Object.assign(ACTIONS, {
     return h.replace('<div class="au-pitch"', card + '<div class="au-pitch"'); }; VIEWS.auth = viewAuth; }
 
   // after sign-in: hand any stored referral to the server once, then load my own referral (invitee) for the welcome sheet
-  { const lb = loadBase; loadBase = async () => { await lb(); if (!LIVE || !meId()) return;
+  { const lb = loadBase; loadBase = async (...a) => { await lb(...a); if (!LIVE || !meId()) return;
     const k = refGet(); if (k && S.refClaimFor !== meId()) { S.refClaimFor = meId(); try { await sbr('claim_referral', refSrc() ? { p_key: k, p_channel: 'sticker' } : { p_key: k }); try { localStorage.removeItem(REF_KEY); } catch {} } catch (e) { console.warn('ref', e); } }
     if (S.me?.onboardedAt && S.myRefFor !== meId()) { S.myRefFor = meId(); S.myRef = await sbr('my_referral').catch(() => null); } }; }
   const blockedRoute = () => ['auth', 'onboard', 'consent'].includes(S.route);
@@ -6270,7 +6276,7 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
   const loadTrip = async () => { if (!LIVE || !meId()) return; try { S.trip = await sbr('my_trip'); } catch (e) { console.warn('trip', e); } };
   const loadVisitors = async (force) => { if (!LIVE || !meId() || (!force && S.visAt && Date.now() - S.visAt < 120000)) return; S.visAt = Date.now();
     try { S.visitors = (await sbr('travelers_near_me', { p_limit: 12, p_miles: (window.__range ? window.__range.rng() : 60) })).map((r) => ({ user: Row.lite(r.profile), trip: r.trip })).filter((x) => x.user); } catch (e) { S.visitors = []; } };
-  { const lb = loadBase; loadBase = async () => { await lb(); if (LIVE && meId() && S.tripFor !== meId()) { S.tripFor = meId(); await loadTrip(); } }; }
+  { const lb = loadBase; loadBase = async (...a) => { await lb(...a); if (LIVE && meId() && S.tripFor !== meId()) { S.tripFor = meId(); await loadTrip(); } }; }
   const loadAway = async () => { const L = curLoc(); if (!L) { S.away = null; return; } const key = JSON.stringify(L.place) + (S.feedCat || 'all');
     if (S.away && S.away.key === key && S.away.posts) return; S.away = { key, posts: null, people: null };
     const [posts, ppl] = await Promise.all([KallusAPI.adapter.browseFeed(meId(), L.place, S.feedCat), sbr('browse_people', { ...pargs(L.place), p_limit: 20, p_miles: (window.__range ? window.__range.rng() : 60) }).catch((e) => { if (/slow down|PT429/i.test((e && (e.message || e.code)) || '')) toast('Slow down a moment. Try again in a few minutes.', true); return []; })]);
@@ -6658,7 +6664,7 @@ function crewsDirRefresh() {
 }
 document.addEventListener('input', (e) => { if (e.target?.id !== 'cl-q') return; S.crewsQ = e.target.value; crewsDirRefresh(); });
 document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
-{ const lb = loadBase; loadBase = async () => { await lb(); if (S.me) S.crewsReady = true; }; }
+{ const lb = loadBase; loadBase = async (...a) => { await lb(...a); if (S.me) S.crewsReady = true; }; }
 
 // v82: Trade School suite, Drop 1 (frontend only, no database change).
 // 1) One-scan class join: a crew link (kallus.app/crews/<slug>?join=1, #/crews/<slug>?join=1, or any crew invite opened signed out)
