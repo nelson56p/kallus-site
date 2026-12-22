@@ -5502,7 +5502,8 @@ async function openLegal(kind, opener) {
   d.innerHTML = head + '<div class="legal-dlg-b"><p class="sm muted">Loading…</p></div>';
   if (!d.open) d.showModal();
   try {
-    if (!legalCache[kind]) { let r = await fetch('/' + kind, { credentials: 'same-origin' }); if (!r.ok) r = await fetch('/' + kind + '.html', { credentials: 'same-origin' }); if (!r.ok) throw new Error('HTTP ' + r.status); legalCache[kind] = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('article')?.innerHTML || ''; }
+    if (!legalCache[kind]) { let r = await fetch('/' + kind, { credentials: 'same-origin' }); if (!r.ok) r = await fetch('/' + kind + '.html', { credentials: 'same-origin' }); if (!r.ok) throw new Error('HTTP ' + r.status); const html = await r.text(), m = /<article\b[^>]*>([\s\S]*?)<\/article>/i.exec(html); legalCache[kind] = m ? m[1] : '';   // string extract: DOMParser would apply the page CSP to the legal page's <style>
+    }
     if (!legalCache[kind]) throw new Error('empty');
     if (d.open) { d.querySelector('.legal-dlg-b').innerHTML = '<article class="legal-doc">' + legalCache[kind] + '</article><button class="btn gold block" type="button" data-legal-close style="margin-top:14px">Done</button>'; d.querySelector('.legal-dlg-b').scrollTop = 0; }
   } catch (e) {
