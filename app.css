@@ -2647,3 +2647,15 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 .ftip .ftip-off:hover{color:var(--ink);background:var(--bg2)}
 .ftip .ftip-cta{min-height:44px}
 .tips-pref .nm-sw{min-width:46px}
+
+/* v120: Android install banner (same steel card as the App Store notice) + fallback instructions sheet */
+.aib .asn-t span{margin-top:1px}
+.aib .aib-install{min-height:44px;border:0;cursor:pointer;font-family:inherit}
+.aib-sheet .aib-close{width:44px;height:44px}
+.aib-steps{margin:4px 0 12px;padding-left:22px;color:var(--body);font-size:15px;line-height:1.5}
+.aib-steps li{margin:0 0 8px;padding-left:2px}
+.aib-steps li::marker{color:var(--ink);font-weight:700}
+.aib-note{margin:0 0 16px;line-height:1.45}
+.aib-sheet .aib-ok{min-height:44px}
+.aib.aib-lp{position:fixed;top:calc(var(--safe-t, 0px) + 80px);left:0;right:0;z-index:31;background-color:#ffffff}
+.aib .asn-t b,.aib .asn-t span{text-wrap:balance}

@@ -10397,3 +10397,95 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   };
   window.__kallusTips = { featureTip, syncTips, TIPS };
 }
+
+// v120: Android install banner. Android browsers only (never installed/standalone, TWA, or the native app).
+// iOS and desktop keep the existing App Store notice untouched. Uses the beforeinstallprompt captured by setupPWA (S.installEvt).
+{
+  const AIB_KEY = 'kallus.android-install.v1';
+  const aibAndroid = () => /\bAndroid\b/i.test(navigator.userAgent || '');
+  const aibNative = () => { try { const C = window.Capacitor; return !!(C && ((typeof C.isNativePlatform === 'function' && C.isNativePlatform()) || (typeof C.getPlatform === 'function' && C.getPlatform() !== 'web') || C.isNative === true)); } catch { return true; } };
+  try { if (/^android-app:\/\//i.test(document.referrer || '')) sessionStorage.setItem('kallus.twa', '1'); } catch {}
+  const aibInstalled = (() => { try {
+    if (navigator.standalone === true) return true;
+    for (const m of ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay']) if (window.matchMedia && matchMedia('(display-mode: ' + m + ')').matches) return true;
+    if (/^android-app:\/\//i.test(document.referrer || '')) return true;
+    try { if (sessionStorage.getItem('kallus.twa') === '1') return true; } catch {}
+  } catch {} return false; })();
+  const aibDismissed = () => { try { return localStorage.getItem(AIB_KEY) === '1'; } catch { return false; } };
+  let aibDone = false; // installed during this visit
+  let aibObs = null;
+  const aibShouldShow = () => aibAndroid() && !aibInstalled && !aibNative() && !aibDismissed() && !aibDone;
+  function aibHide() { const el = document.getElementById('aib'); if (el) el.remove(); const d = document.getElementById('aib-sheet'); if (d && d.open) d.close(); }
+  function aibShow() {
+    if (document.getElementById('aib') || !aibShouldShow()) return;
+    const el = document.createElement('aside');
+    el.id = 'aib'; el.className = 'asn aib'; el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Install Kallus on Android');
+    el.innerHTML = '<img class="asn-ic" src="/apple-touch-icon.png" alt="" width="36" height="36">'
+      + '<div class="asn-t"><b>Install Kallus on Android</b></div>'
+      + '<button class="asn-get aib-install" type="button" aria-label="Install the Kallus app">Install app</button>'
+      + '<button class="asn-x aib-x" type="button" aria-label="Dismiss install banner"><svg aria-hidden="true"><use href="#i-x"/></svg></button>';
+    el.querySelector('.aib-x').addEventListener('click', () => { try { localStorage.setItem(AIB_KEY, '1'); } catch {} el.remove(); });
+    el.querySelector('.aib-install').addEventListener('click', aibInstall);
+    const top = document.getElementById('top');
+    if (top) top.insertAdjacentElement('afterend', el); else document.body.prepend(el);
+    aibPlace();
+    // The signed-out landing hides #top and draws its own fixed nav; re-place when the route swaps views.
+    if (!aibObs) { aibObs = new MutationObserver(() => aibPlace()); const v = document.getElementById('view'); if (v) aibObs.observe(v, { childList: true }); aibObs.observe(document.body, { attributes: true, attributeFilter: ['class'] }); }
+  }
+
+  function aibPlace() {
+    const el = document.getElementById('aib'); if (!el) return;
+    const lx = document.querySelector('.lx-nav');
+    const landing = !!(lx && document.body.classList.contains('lp-on'));
+    if (landing) {
+      // Keep the banner in <body>: the landing view re-renders and would wipe a banner placed inside #view.
+      el.classList.add('aib-lp');
+      const top = document.getElementById('top');
+      if (top && (el.parentNode !== top.parentNode || el.previousElementSibling !== top)) top.insertAdjacentElement('afterend', el);
+    } else {
+      el.classList.remove('aib-lp');
+      const top = document.getElementById('top');
+      if (top && (el.parentNode !== top.parentNode || el.previousElementSibling !== top)) top.insertAdjacentElement('afterend', el);
+    }
+  }
+  async function aibInstall() {
+    const e = S.installEvt;
+    if (e && typeof e.prompt === 'function') {
+      try {
+        await e.prompt();
+        const choice = await e.userChoice.catch(() => null);
+        S.installEvt = null;
+        if (choice && choice.outcome === 'accepted') { aibDone = true; aibHide(); }
+        return;
+      } catch { S.installEvt = null; }
+    }
+    aibOpenSheet();
+  }
+  function aibOpenSheet() {
+    let d = document.getElementById('aib-sheet');
+    if (!d) {
+      d = document.createElement('dialog');
+      d.id = 'aib-sheet'; d.className = 'sheet aib-sheet'; d.setAttribute('aria-labelledby', 'aib-sheet-title');
+      d.innerHTML = '<div class="sheet-in"><div class="grab" aria-hidden="true"></div>'
+        + '<div class="sheet-h"><h2 id="aib-sheet-title" style="font-size:18px">Install Kallus on Android</h2>'
+        + '<button class="iconbtn aib-close" type="button" aria-label="Close"><svg aria-hidden="true" width="18" height="18"><use href="#i-x"/></svg></button></div>'
+        + '<ol class="aib-steps"><li>In Chrome, tap the menu (<b aria-label="three-dot menu">\u22ee</b>) at the top right.</li>'
+        + '<li>Tap <b>Add to Home screen</b> or <b>Install app</b>.</li></ol>'
+        + '<p class="xs muted aib-note">If you opened this from a text or social app, tap <b>\u22ee</b> \u2192 <b>Open in Chrome</b> first.</p>'
+        + '<button class="btn gold block aib-ok" type="button">Got it</button></div>';
+      d.querySelector('.aib-close').addEventListener('click', () => d.close());
+      d.querySelector('.aib-ok').addEventListener('click', () => d.close());
+      d.addEventListener('click', (ev) => { if (ev.target === d) d.close(); });
+      document.body.appendChild(d);
+    }
+    if (!d.open) { if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', ''); }
+    try { d.querySelector('.aib-close').focus({ preventScroll: true }); } catch {}
+  }
+  function aibInit() {
+    if (!aibAndroid()) return;
+    window.addEventListener('appinstalled', () => { aibDone = true; S.installEvt = null; aibHide(); try { toast('Kallus installed on your home screen.'); } catch {} });
+    try { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', aibShow); else aibShow(); } catch {}
+  }
+  window.__kallusAndroidBanner = { init: aibInit, show: aibShow };
+  try { aibInit(); } catch {}
+}
