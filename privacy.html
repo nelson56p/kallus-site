@@ -72,12 +72,12 @@ th{color:var(--muted);font-weight:600}
 <p>Your profile, posts, Passport work entries and connections list are visible to other Kallus members by default. You can set individual posts and Passport work entries to “Only me”, so only you can see them. You can hide your connections and your licenses and certifications under Me → Passport privacy. License numbers, document images and private contact details are never shown to other members. Messages are only visible to the people in the conversation. Posts you share by link can be seen by anyone with the link.</p>
 
 <h2>AI suggestions</h2>
-<p>If you tap AI fill or the headline helper, the photo you picked (made smaller first) or your profile facts are sent to an AI model run by Cloudflare Workers AI to suggest a caption or headline. The photo is not stored by that service or by us as part of the AI request. To make suggestions better, Kallus may use captions and lines other members kept as short, scrubbed writing examples (names, places, contact details and numbers removed). It never sends other people’s photos.</p>
+<p>AI suggestions are optional and off until you explicitly opt in. They never run automatically before you allow them. If you turn AI suggestions on and use AI fill, tool fill, or the headline helper, only the downscaled photo you picked (up to 768px) or your optional draft caption or profile facts are sent to <b>Cloudflare Workers AI</b> to suggest a caption, headline, or tool details. Cloudflare Workers AI processes these requests statelessly with zero data retention and does not use your data to train its models; the photo is not stored by Cloudflare or by us as part of the AI request. You can turn AI suggestions on or off at any time in <b>Me → AI suggestions</b>. To make suggestions better inside Kallus, we may use captions and lines other members kept as short, scrubbed writing examples (names, places, contact details and numbers removed). We never send other people’s photos.</p>
 
 <h2>Who processes your data for us</h2>
 <ul>
 <li><b>Supabase</b>: database, login and file storage (photos, clips, documents)</li>
-<li><b>Cloudflare</b>: website hosting and delivery, Cloudflare Stream for storing and playing walkthrough videos, and the Workers AI model used for AI suggestions</li>
+<li><b>Cloudflare</b>: website hosting and delivery, Cloudflare Stream for storing and playing walkthrough videos, and Cloudflare Workers AI for optional AI suggestions (stateless, zero data retention, no model training, only when you opt in)</li>
 <li><b>Resend</b>: sending account emails (confirmations, sign-in links, password resets)</li>
 </ul>
 <p>They process data only to provide their service to Kallus. Your data may be stored and processed in the United States.</p>

@@ -2582,7 +2582,7 @@ async function addComposePhotos(files, append) {
   if (imgs.length > room) toast('Up to ' + max + ' photos per post. Added the first ' + room + '.', true);
   const added = []; for (const f of imgs.slice(0, room)) { const src = await run(() => readPhoto(f)); if (src) added.push({ type: 'upload', src, alt: 'Uploaded photo' }); }
   if (!added.length) return;
-  composeSetPhotos([...cur, ...added]); updateComposePreview(); aiFill();
+  composeSetPhotos([...cur, ...added]); updateComposePreview(); if (aiConsentGranted()) aiFill();
 }
 function cpStrip() {
   const ph = S.compose.photos || [], n = ph.length, max = MAX_POST_PHOTOS();
@@ -2781,13 +2781,13 @@ function viewCrewPage() {
   <div class="sec-h"${crewPostsLocked(c, own) ? ' hidden' : ''}><h3>Posts${c.crew_only ? ' <span class="pill cv-pill">' + icon('i-lock') + ' Crew only</span>' : ''}</h3><span class="xs muted">${S.crewPosts ? S.crewPosts.length : ''}</span></div>
   <div class="stack"${crewPostsLocked(c, own) ? ' hidden' : ''}>${!S.crewPosts ? skel(1) : S.crewPosts.some((p) => !p.onlyMe) ? S.crewPosts.filter((p) => !p.onlyMe).map((p) => postCard(p)).join('') : empty(c.isMember ? 'No posts yet. Be the first to post to this crew.' : 'No posts yet. Join and be the first.')}</div>`;
 }
-const AI_PRIVACY = 'Kallus uses captions people keep to make AI suggestions better. Your info stays in Kallus.';
+const AI_PRIVACY = 'Optional AI suggestions use Cloudflare Workers AI (not stored, not used to train Cloudflare models) and only run if you turn them on. Captions you keep help improve suggestions in Kallus.';
 function viewCompose() {
   const ph = S.compose.photo, crop = S.compose.crop || 'orig', scenes = Object.keys(SCENES), multi = (S.compose.photos || []).length > 1;
   const thumbs = LIVE ? '' : `<div class="cp2-demo"><div class="xs muted">Or try a demo photo</div><div class="thumbs" role="group" aria-label="Demo illustrations">${scenes.map((k) => `<button type="button" data-action="pick-scene" data-scene="${k}" aria-pressed="${ph?.scene === k}" aria-label="${esc(SCENES[k].label)}"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SCENES[k].svg}</svg></button>`).join('')}</div></div>`;
-  const aiRow = ph ? `<div class="cp2-ai"><button type="button" class="ai-chip" data-action="ai-fill" ${S.compose.aiBusy ? 'disabled aria-busy="true"' : ''}>✨ ${S.compose.aiBusy ? 'Reading photo…' : 'AI fill'}</button>${S.compose.ai ? `<span class="ai-hint" id="cp-ai-hint">Suggested by AI, edit anything <button type="button" data-action="ai-clear">Clear</button></span>` : ''}</div><p class="ai-note" id="cp-ai-note">${AI_PRIVACY}</p>` : '';
+  const aiRow = ph ? `<div class="cp2-ai"><button type="button" class="ai-chip" data-action="ai-fill" ${S.compose.aiBusy ? 'disabled aria-busy="true"' : ''}>✨ ${S.compose.aiBusy ? 'Reading photo…' : (aiConsentGranted() ? 'AI fill' : 'Suggest caption with AI')}</button>${S.compose.ai ? `<span class="ai-hint" id="cp-ai-hint">Suggested by AI, edit anything <button type="button" data-action="ai-clear">Clear</button></span>` : ''}</div><p class="ai-note" id="cp-ai-note">${AI_PRIVACY}</p>` : '';
   return `<form data-form="create-post" class="stack compose2${S.compose.aiBusy ? ' ai-busy' : ''}">
-    ${S.compose.aiHint && !isEmployer() ? '<div class="cp2-tip"><span aria-hidden="true">✨</span><span>Pick a job photo and <b>AI fill</b> writes the caption for you.</span></div>' : ''}
+    ${S.compose.aiHint && !isEmployer() ? '<div class="cp2-tip"><span aria-hidden="true">✨</span><span>Pick a job photo and tap <b>Suggest caption with AI</b> if you want a draft caption.</span></div>' : ''}
     ${S.compose.clipJob ? clipJobHtml() : ph ? `<div class="cp2-prev crop-${crop}${ph.type === 'video' ? ' is-clip' : ''}" id="cp-preview">${ph.type === 'video' ? composeClipHtml(ph) : photoHtml(ph, false)}${multi ? '' : `<button type="button" class="cp2-x" id="cp-clear" data-action="clear-photo" aria-label="Remove photo">${icon('i-x')}</button><label class="cp2-swap">Change<input type="file" accept="image/*,video/*" class="sr-only" data-action="pick-photo"></label>`}</div>${cpStrip()}
       ${ph.type === 'upload' ? `<div class="seg cp2-crop" role="group" aria-label="Crop">${[['orig', 'Original'], ['square', 'Square'], ['portrait', '4:5']].map(([k, l]) => `<button type="button" data-action="cp-crop" data-v="${k}" aria-pressed="${crop === k}">${l}</button>`).join('')}</div>` : ''}`
     : `<label class="cp2-pick" id="cp-preview">${icon('i-camera')}<b>Choose photos or a clip</b><span class="xs muted">Up to ${MAX_POST_PHOTOS()} photos, or a walkthrough up to 3 minutes. Or just write below</span><input type="file" accept="image/*,video/*" multiple class="sr-only" data-action="pick-photo"></label>${thumbs}`}
@@ -4186,7 +4186,7 @@ const ACTIONS = {
   'share-post': async (d) => { const url = `${CONFIG.publicBase}/post/${d.id}`; if (navigator.share) { try { await navigator.share({ title: 'Kallus', text: 'Check out this post on Kallus', url }); } catch { /* dismissed */ } } else copyText(url); },
   'delete-post': async (d) => { await run(() => KallusAPI.deletePost(d.id, meId()), 'Post deleted'); swrInvalidate('feed:'); S.sheet = null; if (S.route === 'post') go('#/proof'); else refresh(); },
   copy: (d) => copyText(d.text),
-  'pick-scene': (d) => { S.compose.photos = []; S.compose.photo = { type: 'scene', scene: d.scene }; updateComposePreview(); aiFill(); },
+  'pick-scene': (d) => { S.compose.photos = []; S.compose.photo = { type: 'scene', scene: d.scene }; updateComposePreview(); if (aiConsentGranted()) aiFill(); },
   'clear-photo': () => { S.compose.photos = []; S.compose.photo = null; updateComposePreview(); },
   'cp-photo-mv': (d) => { const a = [...(S.compose.photos || [])], i = Number(d.i), j = i + Number(d.d); if (!a[i] || !a[j]) return; [a[i], a[j]] = [a[j], a[i]]; composeSetPhotos(a); updateComposePreview(); },
   'cp-photo-rm': (d) => { const a = [...(S.compose.photos || [])]; a.splice(Number(d.i), 1); composeSetPhotos(a); updateComposePreview(); },
@@ -4643,7 +4643,71 @@ document.addEventListener('toggle', (e) => { const el = e.target; if (el?.id ===
 
 // ai helpers (v31) ------------------------------------------------------------------------------------
 // Same-origin /api (Pages worker, Workers AI). Sends the signed-in user's token; photos downscaled to 768px, never stored.
+// v129: Apple Guideline 5.1.2(i) explicit third-party AI consent (Cloudflare Workers AI), isolated per user & mode.
+function aiConsentKey() { const id = meId(); return id ? (LIVE ? 'kallus_ai_consent:' + id : 'kallus_ai_consent:demo:' + id) : null; }
+function aiConsentState() { const k = aiConsentKey(); if (!k) return null; try { const v = localStorage.getItem(k); return v === 'granted' || v === 'denied' ? v : null; } catch { return null; } }
+function aiConsentGranted() { return aiConsentState() === 'granted'; }
+function setAiConsent(val) { const k = aiConsentKey(); if (!k) return; try { if (val === 'granted' || val === 'denied') localStorage.setItem(k, val); else localStorage.removeItem(k); } catch {} }
+let aiConsentPending = null;
+function aiRefreshUi() {
+  try {
+    if (S.route === 'compose') updateComposePreview();
+    else if (S.route === 'me') render();
+  } catch {}
+}
+function openAiConsentSheet(onAllow) {
+  if (!meId()) return;
+  aiConsentPending = typeof onAllow === 'function' ? onAllow : null;
+  let d = document.getElementById('ai-consent-sheet');
+  if (!d) {
+    d = document.createElement('dialog');
+    d.id = 'ai-consent-sheet';
+    d.className = 'sheet ai-consent-sheet';
+    d.setAttribute('aria-labelledby', 'ai-consent-title');
+    d.innerHTML = '<div class="sheet-in"><div class="grab" aria-hidden="true"></div>'
+      + '<div class="sheet-h"><h2 id="ai-consent-title" style="font-size:18px">Allow AI suggestions?</h2>'
+      + '<button class="iconbtn ai-c-close" type="button" aria-label="Close"><svg aria-hidden="true" width="18" height="18"><use href="#i-x"/></svg></button></div>'
+      + '<p class="sm ai-c-lead">Kallus can draft post captions, profile headlines, and tool details using <b>Cloudflare Workers AI</b>.</p>'
+      + '<ul class="consent-sum sm ai-c-list">'
+      + '<li><b>What’s sent:</b> only the downscaled photo (up to 768px) or optional draft text for the suggestion you ask for.</li>'
+      + '<li><b>How Cloudflare handles it:</b> stateless processing with zero data retention — Cloudflare does not store your photo or text and does not use it to train its models.</li>'
+      + '<li><b>Improving Kallus:</b> captions you choose to keep may be used as scrubbed writing examples inside Kallus.</li>'
+      + '<li><b>Your choice:</b> AI suggestions never run until you allow them, and you can turn them off anytime in <b>Me → AI suggestions</b>.</li>'
+      + '</ul>'
+      + '<div class="ai-c-actions">'
+      + '<button class="btn gold block ai-c-allow" type="button">Allow AI suggestions</button>'
+      + '<button class="btn ghost block ai-c-deny" type="button">Not now</button>'
+      + '</div></div>';
+    const dismiss = () => {
+      aiConsentPending = null;
+      if (!aiConsentGranted()) setAiConsent('denied');
+      if (d.open) d.close();
+      aiRefreshUi();
+    };
+    d.querySelector('.ai-c-close').addEventListener('click', dismiss);
+    d.querySelector('.ai-c-deny').addEventListener('click', dismiss);
+    d.addEventListener('click', (ev) => { if (ev.target === d) dismiss(); });
+    d.addEventListener('cancel', (ev) => { ev.preventDefault(); dismiss(); });
+    d.querySelector('.ai-c-allow').addEventListener('click', () => {
+      const cb = aiConsentPending; aiConsentPending = null;
+      setAiConsent('granted');
+      if (d.open) d.close();
+      aiRefreshUi();
+      toast('AI suggestions are on.');
+      if (cb) setTimeout(() => { try { cb(); } catch {} }, 0);
+    });
+    document.body.appendChild(d);
+  }
+  if (!d.open) { if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', ''); }
+  try { d.querySelector('.ai-c-allow').focus({ preventScroll: true }); } catch {}
+}
+function withAiConsent(fn) {
+  if (!meId()) return;
+  if (aiConsentGranted()) { fn(); return; }
+  openAiConsentSheet(fn);
+}
 async function aiPost(path, body, ms) {
+  if (!aiConsentGranted()) return null;
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), Math.max(ms, 800));
   try {
     const tok = (await KallusAPI.getSession())?.access_token; if (!tok) return null;
@@ -4673,7 +4737,7 @@ function aiDemoFill(ph) {
 let aiSeq = 0;
 const photoKey = (ph) => ph?.src || ph?.scene || null;
 async function aiFill(force = false) {
-  const ph = S.compose.photo, key = photoKey(ph); if (!key || !meId()) return;
+  const ph = S.compose.photo, key = photoKey(ph); if (!key || !meId() || !aiConsentGranted()) return;
   if (!force && S.compose.aiKey === key) return;
   S.compose.aiKey = key; const seq = ++aiSeq, t0 = Date.now();
   let f; for (let i = 0; i < 30 && !(f = document.querySelector('#view form[data-form="create-post"]')); i++) await new Promise((r) => setTimeout(r, 100));
@@ -4703,7 +4767,7 @@ function aiApply(r, force) {
   if (filled['cp-tags'] || filled['cp-ppd']) { const d = f.querySelector('details.cp2-more'); if (d) d.open = true; }
   updateComposePreview();
 }
-ACTIONS['ai-fill'] = () => { if (!S.compose.aiBusy) aiFill(true); };
+ACTIONS['ai-fill'] = () => { withAiConsent(() => { if (!S.compose.aiBusy) aiFill(true); }); };
 ACTIONS['ai-clear'] = () => {
   const f = document.querySelector('#view form[data-form="create-post"]'), a = S.compose.ai || {};
   if (f) for (const [id, v] of Object.entries(a)) { const el = id !== 'category' && f.querySelector('#' + id); if (el && el.value === v) el.value = ''; }
@@ -4729,6 +4793,7 @@ function aiDemoHeadline(v) {
 }
 ACTIONS['ai-headline'] = async () => {
   const f = document.querySelector('#sheet[open] form[data-form="edit-profile"]'); if (!f || f.dataset.aiBusy) return;
+  if (!aiConsentGranted()) { openAiConsentSheet(() => ACTIONS['ai-headline']()); return; }
   const btn = f.querySelector('[data-action="ai-headline"]'), hint = f.querySelector('#ep-ai-h'), ti = f.querySelector('#ep-ti'), bio = f.querySelector('#ep-b');
   const v = { trade: f.elements.trade?.value || '', title: ti?.value || '', city: f.elements.city?.value || '', region: f.elements.region?.value || '', passions: String(f.elements.passions?.value || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 5) };
   f.dataset.aiBusy = '1'; f.classList.add('ai-busy-ep'); if (btn) { btn.disabled = true; btn.textContent = '✨ Writing…'; }
@@ -5000,7 +5065,7 @@ async function pickClip(file) {
   S.compose.clipJob = null;
   S.compose.photos = [];
   S.compose.photo = { type: 'video', src: poster, alt: 'Work clip', clip: { provider: LIVE ? 'stream' : 'local', file, blob: file, url, duration: Math.round(Math.min(meta?.duration || 1, CLIP_MAX_S) * 10) / 10, mime: clipType(file.type || file.name?.split('.').pop()) } };
-  clipRerender(); aiFill();
+  clipRerender(); if (aiConsentGranted()) aiFill();
 }
 { const cp = ACTIONS['clear-photo']; ACTIONS['clear-photo'] = (d) => { const c = S.compose.photo?.clip; if (c?.url) URL.revokeObjectURL(c.url); if (c?.uid || c?.pendingUid) streamDelete(c.uid || c.pendingUid).catch(() => {}); cp(d); }; }
 
@@ -6024,7 +6089,7 @@ Object.assign(ACTIONS, {
     const key = tlKey(ctx, ownerId), d = tlData(key);
     if (!d) return '';
     const items = own ? d.items : d.items.filter((t) => t.visible);
-    if (!items.length) return own ? '<section class="card section tl-empty" id="tl-sec" aria-labelledby="tl-h"><div class="row" style="gap:12px;align-items:flex-start"><span class="tl-big" aria-hidden="true">🧰</span><div class="grow" style="min-width:0"><h3 id="tl-h" style="margin:0">Tools</h3><p class="sm muted" style="margin:4px 0 10px">Show the tools you bring to the job. Snap a photo and AI fills in the brand and model. You choose what’s shown.</p><button class="btn small gold" type="button" data-action="tl-add">' + icon('i-plus') + ' Add a tool</button></div></div></section>' : '';
+    if (!items.length) return own ? '<section class="card section tl-empty" id="tl-sec" aria-labelledby="tl-h"><div class="row" style="gap:12px;align-items:flex-start"><span class="tl-big" aria-hidden="true">🧰</span><div class="grow" style="min-width:0"><h3 id="tl-h" style="margin:0">Tools</h3><p class="sm muted" style="margin:4px 0 10px">Show the tools you bring to the job. Snap a photo and optionally use AI to fill in the brand and model. You choose what’s shown.</p><button class="btn small gold" type="button" data-action="tl-add">' + icon('i-plus') + ' Add a tool</button></div></div></section>' : '';
     const counts = new Map(); for (const t of items) { const k = brandKey(t.brand); if (k) counts.set(k, { name: counts.get(k)?.name || t.brand.trim(), n: (counts.get(k)?.n || 0) + 1 }); }
     const brands = [...counts.entries()].sort((a, b) => b[1].n - a[1].n);
     const filt = brands.length >= 2 && items.length >= 4 && S.tlBrand && counts.has(S.tlBrand) ? S.tlBrand : '';
@@ -6096,6 +6161,7 @@ Object.assign(ACTIONS, {
   const TL_DEMO = { brand: 'Milwaukee', model: 'M18 FUEL 1/4" Hex Impact Driver 2953-20', type: 'Impact driver' };
   const tlStatus = (html, busy) => { const el = document.getElementById('tl-ai'); if (el) { el.innerHTML = html; el.classList.toggle('busy', !!busy); } const b = document.querySelector('#sheet [data-action="tl-ai"]'); if (b) b.disabled = !!busy; };
   async function tlAi(force) {
+    if (!aiConsentGranted()) return;
     const F = S.tlForm; if (!F) return; const t = S.sheet?.id ? tlFind(S.sheet.id) : null; const ph = F.photo || (!F.removePhoto && t?.photo) || null; if (!ph) return;
     const seq = ++tlAiSeq; F.busy = true; tlStatus('<span class="spin" aria-hidden="true"></span> Reading your tool…', true);
     let r = null;
@@ -6117,7 +6183,7 @@ Object.assign(ACTIONS, {
     'tl-open': (d) => { const t = tlFind(d.id); if (!t) return; if (S.tl?.own && S.tl.uid === meId()) tlOpenEdit(d.id, false); else { S.sheet = { key: 'tl-view', id: d.id }; rerenderSheet(); } },
     'tl-zoom': (d) => { const t = tlFind(d.id); if (t?.photo) openGallery([t.photo], 0); },
     'tl-manage': async () => { S.sheet = { key: 'tl-manage' }; if (!tlMineData()) { rerenderSheet(); await tlReload(); } rerenderSheet(); },
-    'tl-ai': () => { if (!S.tlForm?.busy) tlAi(true); },
+    'tl-ai': () => { withAiConsent(() => { if (!S.tlForm?.busy) tlAi(true); }); },
     'tl-rmphoto': () => { const F = S.tlForm; if (!F) return; tlAiSeq++; F.photo = null; F.removePhoto = true; F.busy = false; tlKeepForm(); sheetKey = undefined; render(); },
     'tl-brand': (d) => { S.tlBrand = d.b || ''; render(); },
     'tl-all': (d) => { S.tlAll = S.tlAll === d.k ? null : d.k; render(); if (S.tlAll !== d.k) document.getElementById('tl-sec')?.scrollIntoView({ block: 'start' }); },
@@ -6132,7 +6198,7 @@ Object.assign(ACTIONS, {
     const el = e.target;
     if (el?.matches?.('input[data-tl-photo]')) { const file = el.files?.[0]; el.value = ''; if (!file || !S.tlForm) return; const F = S.tlForm;
       const src = await run(() => readPhoto(file, 1280)); if (!src || S.tlForm !== F) return;
-      tlKeepForm(); F.photo = { type: 'upload', src, alt: 'Tool photo' }; F.removePhoto = false; F.msg = ''; sheetKey = undefined; render(); tlAi(false); return; }
+      tlKeepForm(); F.photo = { type: 'upload', src, alt: 'Tool photo' }; F.removePhoto = false; F.msg = ''; sheetKey = undefined; render(); if (aiConsentGranted()) tlAi(false); return; }
     if (el?.matches?.('input[data-tl-show]')) { const on = el.checked; if (await run(() => API().tlSetShow(meId(), on), on ? 'Tools are on your Passport' : 'Tools section hidden. Only you can see it.') === undefined) el.checked = !on; await tlReload(); sheetKey = undefined; render(); return; }
     if (el?.dataset?.tlVis) { const on = el.checked; if (await run(() => API().tlSetVisible(meId(), el.dataset.tlVis, on), on ? 'Shown on your Passport' : 'Hidden. Only you can see it.') === undefined) el.checked = !on; await tlReload(); sheetKey = undefined; render(); }
   });
@@ -10814,5 +10880,53 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       try { document.execCommand('copy'); } catch {} ta.remove();
     }
     toast('Link copied: kallus.app/landing');
+  };
+}
+
+
+// v129: Me > "AI suggestions" on/off switch (Apple Guideline 5.1.2(i) explicit third-party AI consent) --------
+{
+  const aiCardHtml = () => {
+    if (!meId()) return '';
+    const on = aiConsentGranted();
+    const sub = on
+      ? 'On · uses Cloudflare Workers AI (not stored)'
+      : 'Off · no photos or text sent to Cloudflare Workers AI';
+    return '<section class="card section ai-pref"><div class="nm-set card-in"><div class="grow"><b class="sm">AI suggestions</b><div class="xs muted">' + sub + '</div></div>'
+      + '<button class="nm-sw" type="button" role="switch" aria-checked="' + on + '" aria-label="AI suggestions" data-action="ai-pref"><span></span></button></div></section>';
+  };
+  ACTIONS['ai-pref'] = () => {
+    if (!meId()) return;
+    if (aiConsentGranted()) {
+      setAiConsent('denied');
+      render();
+      toast('AI suggestions are off.');
+    } else {
+      openAiConsentSheet(() => { if (S.route === 'me') render(); });
+    }
+  };
+  const END_SEC = '</section>';
+  const vmAi = viewMe;
+  viewMe = function () {
+    let h = vmAi.apply(this, arguments);
+    try {
+      const card = aiCardHtml();
+      if (card && typeof h === 'string' && !h.includes('class="card section ai-pref"')) {
+        const pushIdx = h.indexOf('class="card section push-pref"');
+        const tipsIdx = h.indexOf('class="card section tips-pref"');
+        if (pushIdx >= 0) {
+          const end = h.indexOf(END_SEC, pushIdx);
+          if (end >= 0) h = h.slice(0, end + END_SEC.length) + '\n  ' + card + h.slice(end + END_SEC.length);
+        } else if (tipsIdx >= 0) {
+          const start = h.lastIndexOf('<section', tipsIdx);
+          if (start >= 0) h = h.slice(0, start) + card + '\n  ' + h.slice(start);
+        } else {
+          const anchor = h.indexOf('Passport privacy');
+          if (anchor >= 0) { const start = h.lastIndexOf('<section', anchor); h = h.slice(0, start) + card + '\n  ' + h.slice(start); }
+          else h += '\n  ' + card;
+        }
+      }
+    } catch {}
+    return h;
   };
 }

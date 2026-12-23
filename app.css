@@ -2701,3 +2701,11 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 @media (max-width: 767px){
   .lx-hero-pic{top:var(--safe-t, 0px);bottom:auto;height:100%;-webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,0) 0,rgba(0,0,0,.55) calc(var(--safe-t, 0px) * .45),#000 var(--safe-t, 0px));mask-image:linear-gradient(to bottom,rgba(0,0,0,0) 0,rgba(0,0,0,.55) calc(var(--safe-t, 0px) * .45),#000 var(--safe-t, 0px))}
 }
+
+/* v129: AI suggestions consent sheet & Me switch */
+.ai-pref .nm-sw{position:relative}
+.ai-pref .nm-sw::before{content:"";position:absolute;inset:-8px -4px}
+.ai-consent-sheet .ai-c-lead{margin:0 0 10px;line-height:1.45;color:var(--ink)}
+.ai-consent-sheet .ai-c-list{margin:0 0 16px;color:var(--body)}
+.ai-consent-sheet .ai-c-actions{display:grid;gap:8px}
+.ai-consent-sheet .ai-c-actions .btn{min-height:44px}
