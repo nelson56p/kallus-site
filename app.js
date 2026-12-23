@@ -5779,9 +5779,10 @@ Object.assign(ACTIONS, {
   let asnObs = null;
   function asnPlace() {
     const el = document.getElementById('asn'); if (!el) return;
-    const lx = document.querySelector('.lx-nav');
-    const landing = !!(lx && document.body.classList.contains('lp-on'));
-    el.classList.toggle('asn-lp', landing);
+    // v127: the landing page (#/landing, /landing, signed-out /) already has its own "Get Kallus on the App Store"
+    // button in the hero, so the floating notice is hidden there instead of covering the hero photo.
+    el.hidden = document.body.classList.contains('lp-on');
+    el.classList.remove('asn-lp');
     const top = document.getElementById('top');
     if (top && (el.parentNode !== top.parentNode || el.previousElementSibling !== top)) top.insertAdjacentElement('afterend', el);
   }
@@ -10474,6 +10475,8 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     const el = document.getElementById('aib'); if (!el) return;
     const lx = document.querySelector('.lx-nav');
     const landing = !!(lx && document.body.classList.contains('lp-on'));
+    // v127: same as the iOS App Store notice: hidden on the landing page, where it floated over the hero photo.
+    el.hidden = document.body.classList.contains('lp-on');
     if (landing) {
       // Keep the banner in <body>: the landing view re-renders and would wipe a banner placed inside #view.
       el.classList.add('aib-lp');

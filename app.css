@@ -2693,3 +2693,6 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 .me-web-share .i{width:15px;height:15px}
 .me-web-share:active{background:#eceff3;transform:scale(.97)}
 @media (max-width:374px){.me-web-share{width:38px;padding:0}.me-web-share .me-web-share-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
+
+/* v127: hide the iOS standalone App Store notice on the landing page (hero already has the App Store button) */
+#asn[hidden],#aib[hidden]{display:none !important}
