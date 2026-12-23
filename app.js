@@ -10725,7 +10725,8 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       }
       if (signedIn()) setTimeout(() => load(), 0);
       // Returning to Me after changing notification permission in iOS Settings: re-check without prompting.
-      const PN = nativePlugin(); if (PN && signedIn() && P.loadedFor === meId()) nativePerm(PN).then(refresh).catch(() => {});
+      // Only re-render when the permission actually changed (refresh() re-renders Me, which runs this again).
+      const PN = nativePlugin(); if (PN && signedIn() && P.loadedFor === meId()) { const before = N.perm; nativePerm(PN).then(() => { if (N.perm !== before) refresh(); }).catch(() => {}); }
     } catch {}
     return h;
   };
