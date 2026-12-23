@@ -3755,7 +3755,19 @@ async function loadRoute() {
       crewPosts = S.params[1] === 'edit' ? [] : await KallusAPI.listCrewPosts(crewPage.id, meId());
     } catch (e) {
       // Missing/deleted crew (or a bad link): show "Crew not found" instead of an endless skeleton. Other errors keep the usual toast.
-      if (/crew not found/i.test(e?.message || '')) { Object.assign(S, { crewPage: null, crewPosts: null, crewMiss: p0 }); return; }
+      if (/crew not found/i.test(e?.message || '')) {
+        // v122: if Demo Mode is active and a real crew link (#/crews/<slug>) isn't in the seeded demo DB,
+        // exit Demo Mode and reload into live Kallus so #/crews/<slug> matches /crews/<slug>.
+        if (!LIVE) {
+          try { localStorage.removeItem(DEMO_KEY); sessionStorage.removeItem(PREVIEW_KEY); } catch {}
+          const sp = new URLSearchParams(location.search); sp.delete('demo');
+          const qs = sp.toString();
+          const next = location.pathname + (qs ? '?' + qs : '') + location.hash;
+          if (next !== location.pathname + location.search + location.hash) location.replace(next); else location.reload();
+          return;
+        }
+        Object.assign(S, { crewPage: null, crewPosts: null, crewMiss: p0 }); return;
+      }
       throw e;
     }
     Object.assign(S, { crewPage, crewPosts, crewMiss: null });
@@ -5754,6 +5766,15 @@ Object.assign(ACTIONS, {
   const asnStandalone = () => { try { return navigator.standalone === true || !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches); } catch { return false; } };
   const asnDismissed = () => { try { return localStorage.getItem(ASN_KEY) === '1'; } catch { return false; } };
   function asnShouldShow() { return asnIos() && asnStandalone() && !asnNative() && !asnDismissed(); }
+  let asnObs = null;
+  function asnPlace() {
+    const el = document.getElementById('asn'); if (!el) return;
+    const lx = document.querySelector('.lx-nav');
+    const landing = !!(lx && document.body.classList.contains('lp-on'));
+    el.classList.toggle('asn-lp', landing);
+    const top = document.getElementById('top');
+    if (top && (el.parentNode !== top.parentNode || el.previousElementSibling !== top)) top.insertAdjacentElement('afterend', el);
+  }
   function asnShow() {
     if (document.getElementById('asn') || !asnShouldShow()) return;
     const el = document.createElement('aside');
@@ -5762,9 +5783,12 @@ Object.assign(ACTIONS, {
       + '<div class="asn-t"><b>Kallus is now on the App&nbsp;Store</b></div>'
       + '<a class="asn-get" href="' + ASN_URL + '" target="_blank" rel="noopener noreferrer" aria-label="Get the Kallus app on the App Store">Get the app</a>'
       + '<button class="asn-x" type="button" aria-label="Dismiss App Store notice"><svg aria-hidden="true"><use href="#i-x"/></svg></button>';
-    el.querySelector('.asn-x').addEventListener('click', () => { try { localStorage.setItem(ASN_KEY, '1'); } catch {} el.remove(); });
+    el.querySelector('.asn-x').addEventListener('click', () => { try { localStorage.setItem(ASN_KEY, '1'); } catch {} el.remove(); if (asnObs) { asnObs.disconnect(); asnObs = null; } });
     const top = document.getElementById('top');
     if (top) top.insertAdjacentElement('afterend', el); else document.body.prepend(el);
+    asnPlace();
+    // v122: signed-out landing hides #top and draws its own fixed nav; keep #asn cleanly below .lx-nav.
+    if (!asnObs) { asnObs = new MutationObserver(() => asnPlace()); const v = document.getElementById('view'); if (v) asnObs.observe(v, { childList: true }); asnObs.observe(document.body, { attributes: true, attributeFilter: ['class'] }); }
   }
   try { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', asnShow); else asnShow(); } catch {}
 }

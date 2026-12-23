@@ -2657,7 +2657,7 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 .aib-steps li::marker{color:var(--ink);font-weight:700}
 .aib-note{margin:0 0 16px;line-height:1.45}
 .aib-sheet .aib-ok{min-height:44px}
-.aib.aib-lp{position:fixed;top:calc(var(--safe-t, 0px) + 80px);left:0;right:0;z-index:31;background-color:#ffffff}
+.aib.aib-lp,.asn.asn-lp{position:fixed;top:calc(var(--safe-t, 0px) + 80px);left:0;right:0;z-index:31;background-color:#ffffff}
 .aib .asn-t b,.aib .asn-t span{text-wrap:balance}
 
 /* ===== v121: landing contrast fixes (WCAG AA >= 4.5:1) ===== */
