@@ -1,14 +1,19 @@
-// kallus-push (v123): sends Web Push notifications when Kallus is closed.
+// kallus-push (v124): sends Web Push (platform 'web', RFC 8291 + VAPID) and native iOS APNs (platform 'apns', token auth)
+// notifications when Kallus is closed.
 // Called by Postgres AFTER INSERT triggers (migration 066) through pg_net with the shared key in x-push-key.
-// Secrets (hook key, VAPID keypair) live in Supabase Vault and are read through the service_role-only RPC push_config(),
-// falling back to Edge Function secrets PUSH_HOOK_SECRET / VAPID_* when those are set. Not for browsers.
+// Secrets (hook key, VAPID keypair, APNs .p8 key + Key ID) live in Supabase Vault and are read through the
+// service_role-only RPC push_config() (migration 067 adds the APNs fields), falling back to Edge Function secrets
+// PUSH_HOOK_SECRET / VAPID_* / APNS_* when those are set. Not for browsers.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const SB = Deno.env.get('SUPABASE_URL')!;
 const SR = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const svc = createClient(SB, SR, { auth: { persistSession: false, autoRefreshToken: false } });
 
-type Cfg = { hook: string; vapid_private: string; vapid_public: string; vapid_subject: string };
+type Cfg = {
+  hook: string; vapid_private: string; vapid_public: string; vapid_subject: string;
+  apns_key: string; apns_key_id: string; apns_team_id: string; apns_bundle_id: string;
+};
 let cfgCache: { at: number; cfg: Cfg } | null = null;
 async function config(): Promise<Cfg> {
   if (cfgCache && Date.now() - cfgCache.at < 5 * 60_000) return cfgCache.cfg;
@@ -20,6 +25,10 @@ async function config(): Promise<Cfg> {
     vapid_private: Deno.env.get('VAPID_PRIVATE_KEY') || c.vapid_private || '',
     vapid_public: Deno.env.get('VAPID_PUBLIC_KEY') || c.vapid_public || '',
     vapid_subject: Deno.env.get('VAPID_SUBJECT') || c.vapid_subject || 'mailto:support@kallus.app',
+    apns_key: Deno.env.get('APNS_KEY_P8') || c.apns_key || '',
+    apns_key_id: Deno.env.get('APNS_KEY_ID') || c.apns_key_id || '',
+    apns_team_id: Deno.env.get('APNS_TEAM_ID') || c.apns_team_id || '25Q6XCN5YL',
+    apns_bundle_id: Deno.env.get('APNS_BUNDLE_ID') || c.apns_bundle_id || 'com.kallus.app',
   };
   cfgCache = { at: Date.now(), cfg };
   return cfg;
@@ -130,7 +139,89 @@ function compose(e: Ev): { title: string; body: string; url: string; tag: string
   return { title: 'Kallus', body, url, tag };
 }
 
-type Target = { id: string; platform: string; endpoint: string | null; p256dh: string | null; auth: string | null; apns_token: string | null };
+
+// ---- APNs (native iOS app, v124) -------------------------------------------------------------------------
+// Token-based auth: ES256 JWT signed with the APNs .p8 key (PKCS#8), cached and reused for up to 45 minutes
+// (Apple rejects tokens older than 60 min and throttles tokens regenerated more often than every 20 min).
+type ApnsJwt = { jwt: string; at: number; kid: string };
+let apnsJwt: ApnsJwt | null = null;
+const APNS_JWT_TTL_MS = 45 * 60_000;
+
+function pemToDer(pem: string): Uint8Array {
+  const body = pem.split('\\n').join('\n').replace(/-----BEGIN [^-]+-----/, '').replace(/-----END [^-]+-----/, '').replace(/\s+/g, '');
+  if (!body) throw new Error('apns key empty');
+  const bin = atob(body); const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function makeApnsJwt(cfg: Cfg, nowSec = Math.floor(Date.now() / 1000)): Promise<string> {
+  const key = await crypto.subtle.importKey('pkcs8', pemToDer(cfg.apns_key), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const head = b64u(enc.encode(JSON.stringify({ alg: 'ES256', kid: cfg.apns_key_id })));
+  const body = b64u(enc.encode(JSON.stringify({ iss: cfg.apns_team_id, iat: nowSec })));
+  // WebCrypto ECDSA output is raw r||s (64 bytes), which is exactly the JWS ES256 signature format.
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc.encode(head + '.' + body)));
+  return head + '.' + body + '.' + b64u(sig);
+}
+
+async function apnsAuthJwt(cfg: Cfg): Promise<string> {
+  if (apnsJwt && apnsJwt.kid === cfg.apns_key_id && Date.now() - apnsJwt.at < APNS_JWT_TTL_MS) return apnsJwt.jwt;
+  const jwt = await makeApnsJwt(cfg);
+  apnsJwt = { jwt, at: Date.now(), kid: cfg.apns_key_id };
+  return jwt;
+}
+
+function apnsConfigured(cfg: Cfg): boolean {
+  return !!cfg.apns_key && !!cfg.apns_key_id && !!cfg.apns_team_id && !!cfg.apns_bundle_id;
+}
+
+type Msg = { title: string; body: string; url: string; tag: string };
+function apnsPayload(m: Msg): string {
+  return JSON.stringify({
+    aps: { alert: { title: m.title, body: m.body }, sound: 'default', 'thread-id': m.tag },
+    url: m.url,
+  });
+}
+
+type ApnsResult = { status: number; reason: string; outcome: 'sent' | 'gone' | 'failed' | 'skipped' };
+async function sendApns(t: Target, m: Msg, cfg: Cfg): Promise<ApnsResult> {
+  const token = String(t.apns_token || '').toLowerCase();
+  if (!/^[0-9a-f]{32,256}$/.test(token)) return { status: 0, reason: 'bad token format', outcome: 'gone' };
+  const host = t.apns_env === 'sandbox' ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com';
+  const body = apnsPayload(m);
+  const post = async (jwt: string) => {
+    const r = await fetch(host + '/3/device/' + token, {
+      method: 'POST', signal: AbortSignal.timeout(10000),
+      headers: {
+        'authorization': 'bearer ' + jwt,
+        'apns-topic': cfg.apns_bundle_id,
+        'apns-push-type': 'alert',
+        'apns-priority': '10',
+        'apns-expiration': String(Math.floor(Date.now() / 1000) + 86400),
+        'apns-collapse-id': m.tag.slice(0, 64),
+        'content-type': 'application/json',
+      },
+      body,
+    });
+    let reason = '';
+    if (r.status !== 200) { try { reason = String(((await r.json()) as { reason?: string }).reason || ''); } catch { /* ignore */ } }
+    else await r.body?.cancel().catch(() => {});
+    return { status: r.status, reason };
+  };
+  let res = await post(await apnsAuthJwt(cfg));
+  if (res.status === 403 && (res.reason === 'ExpiredProviderToken' || res.reason === 'InvalidProviderToken')) {
+    apnsJwt = null; // re-mint once
+    if (res.reason === 'ExpiredProviderToken') res = await post(await apnsAuthJwt(cfg));
+  }
+  if (res.status === 200) return { ...res, outcome: 'sent' };
+  // 410 Unregistered; 400 BadDeviceToken / DeviceTokenNotForTopic = token no longer valid for this app/environment.
+  if (res.status === 410 || (res.status === 400 && (res.reason === 'BadDeviceToken' || res.reason === 'DeviceTokenNotForTopic' || res.reason === 'Unregistered'))) {
+    return { ...res, outcome: 'gone' };
+  }
+  return { ...res, outcome: 'failed' };
+}
+
+type Target = { id: string; platform: string; endpoint: string | null; p256dh: string | null; auth: string | null; apns_token: string | null; apns_env?: string | null };
 
 async function sendWeb(t: Target, payload: string, cfg: Cfg) {
   const body = await encryptPayload(enc.encode(payload), t.p256dh!, t.auth!);
@@ -166,7 +257,17 @@ Deno.serve(async (req) => {
     const payload = JSON.stringify(msg);
     const res = { sent: 0, gone: 0, failed: 0, skipped: 0 };
     await Promise.all(targets.map(async (t) => {
-      if (t.platform !== 'web' || !t.endpoint || !t.p256dh || !t.auth) { res.skipped++; return; } // apns: later native build
+      if (t.platform === 'apns') {
+        if (!t.apns_token || !apnsConfigured(cfg)) { res.skipped++; return; } // APNs key not installed yet
+        try {
+          const r = await sendApns(t, msg, cfg);
+          if (r.outcome === 'sent') { res.sent++; await svc.rpc('push_ok_apns', { p_token: t.apns_token }); }
+          else if (r.outcome === 'gone') { res.gone++; await svc.rpc('push_gone_apns', { p_token: t.apns_token }); }
+          else { res.failed++; console.warn('apns status', r.status, r.reason); await svc.rpc('push_fail_apns', { p_token: t.apns_token }); }
+        } catch (e) { res.failed++; console.warn('apns error', String((e as Error).message || e).slice(0, 120)); await svc.rpc('push_fail_apns', { p_token: t.apns_token }); }
+        return;
+      }
+      if (t.platform !== 'web' || !t.endpoint || !t.p256dh || !t.auth) { res.skipped++; return; }
       try {
         const st = await sendWeb(t, payload, cfg);
         if (st >= 200 && st < 300) { res.sent++; await svc.rpc('push_ok', { p_endpoint: t.endpoint }); }

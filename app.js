@@ -10518,6 +10518,70 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
 {
   const PUSH_VAPID_PUBLIC = 'BByYUWL4kDkoyMg0etRoA-TqlfXkblLrOMXAvkblysP6mfJ2yfp8UU7EYSI7AOIiXN0Pt4aP6JYi8zsmNuh-uSk';
   const P = { enabled: true, sub: null, perm: 'default', loadedFor: null, busy: false };
+  // v124: native iOS (Capacitor) APNs state. token = this device's APNs token (lowercase hex), kept locally so
+  // toggle-off and sign-out can unregister it without asking iOS again.
+  const N = { perm: 'prompt', token: null, registered: false, listeners: false, pending: null };
+  const APNS_TOKEN_KEY = 'kallus.apnsToken';
+  const nativePlugin = () => { try { const C = window.Capacitor; const PN = C && C.Plugins && C.Plugins.PushNotifications; return nativeApp() && PN && typeof PN.register === 'function' && typeof PN.addListener === 'function' ? PN : null; } catch { return null; } };
+  const nativePlatform = () => { try { return String(window.Capacitor?.getPlatform?.() || ''); } catch { return ''; } };
+  function storedToken() { try { return localStorage.getItem(APNS_TOKEN_KEY) || null; } catch { return null; } }
+  function storeToken(t) { try { if (t) localStorage.setItem(APNS_TOKEN_KEY, t); else localStorage.removeItem(APNS_TOKEN_KEY); } catch {} }
+  N.token = storedToken();
+
+  // Deep link from a tapped notification: only same-origin Kallus paths/hashes.
+  function openPushUrl(url) {
+    try { const u = new URL(String(url || ''), location.origin); if (u.origin !== location.origin) return; if (u.hash) location.hash = u.hash; else location.assign(u.href); } catch {}
+  }
+
+  async function nativeListeners(PN) {
+    if (N.listeners) return; N.listeners = true;
+    await PN.addListener('registration', async (t) => {
+      const tok = String((t && t.value) || '').trim().toLowerCase();
+      if (!/^[0-9a-f]{32,256}$/.test(tok)) return;
+      N.token = tok; storeToken(tok);
+      const done = N.pending; N.pending = null;
+      try {
+        // Only attach the device to the account when this user wants push (a late token after toggle-off is ignored).
+        if (signedIn() && (done || P.enabled !== false)) { await rpc('push_register_apns', { p_token: tok, p_env: 'production' }); N.registered = true; }
+        if (done) done.resolve(tok);
+      } catch (e) { N.registered = false; if (done) done.reject(e); }
+      refresh();
+    });
+    await PN.addListener('registrationError', (e) => {
+      const done = N.pending; N.pending = null;
+      if (done) done.reject(new Error('Couldn’t register this iPhone for notifications. Try again.'));
+    });
+    await PN.addListener('pushNotificationActionPerformed', (a) => {
+      try {
+        if (a && a.actionId && a.actionId !== 'tap') return;
+        const d = (a && a.notification && a.notification.data) || {};
+        if (d.url) openPushUrl(d.url);
+      } catch {}
+    });
+  }
+
+  async function nativePerm(PN) {
+    try { const r = await PN.checkPermissions(); N.perm = (r && r.receive) || 'prompt'; } catch { N.perm = 'prompt'; }
+    return N.perm;
+  }
+
+  // Ask iOS to register and wait for the APNs token (saved to the account by the registration listener).
+  async function nativeRegister(PN) {
+    await nativeListeners(PN);
+    const tok = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { N.pending = null; reject(new Error('Couldn’t register this iPhone for notifications. Try again.')); }, 15000);
+      N.pending = { resolve: (t) => { clearTimeout(timer); resolve(t); }, reject: (e) => { clearTimeout(timer); reject(e); } };
+      PN.register().catch((e) => { clearTimeout(timer); N.pending = null; reject(e); });
+    });
+    return tok;
+  }
+
+  async function nativeUnregister(PN) {
+    const tok = N.token || storedToken();
+    if (tok && sb() && S.session) { try { await rpc('push_unregister_apns', { p_token: tok }); } catch {} }
+    N.registered = false;
+    try { if (PN && typeof PN.removeAllDeliveredNotifications === 'function') await PN.removeAllDeliveredNotifications(); } catch {}
+  }
   const sb = () => window.__kallusSb || null;
   const nativeApp = () => { try { const C = window.Capacitor; return !!(C && ((typeof C.isNativePlatform === 'function' && C.isNativePlatform()) || (typeof C.getPlatform === 'function' && C.getPlatform() !== 'web') || C.isNative === true)); } catch { return false; } };
   const isIOS = () => { try { return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); } catch { return false; } };
@@ -10532,7 +10596,11 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
 
   function mode() {
     if (!signedIn()) return 'hidden';
-    if (nativeApp()) return 'native';
+    if (nativeApp()) {
+      if (!nativePlugin() || nativePlatform() !== 'ios') return 'native-old'; // older App Store build without the push plugin, or Android shell
+      if (N.perm === 'denied') return 'blocked';
+      return 'native';
+    }
     if (isIOS() && !standalone()) return 'ios-tab';
     if (!supported()) return 'hidden';
     if (P.perm === 'denied') return 'blocked';
@@ -10543,7 +10611,8 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     const m = mode();
     if (m === 'hidden') return '';
     let sub = 'Get messages, connection requests, and crew updates when Kallus is closed.', on = false, dis = false;
-    if (m === 'native') { sub = 'Coming soon in an app update'; dis = true; }
+    if (m === 'native-old') { sub = nativePlatform() === 'ios' ? 'Update Kallus in the App Store to turn on notifications' : 'Coming soon in an app update'; dis = true; }
+    else if (m === 'native') on = P.enabled !== false && !!N.token && N.registered && N.perm === 'granted';
     else if (m === 'ios-tab') { sub = 'Add Kallus to your Home Screen to get notifications'; dis = true; }
     else if (m === 'blocked') { sub = 'Notifications are blocked. Allow them for Kallus in your device settings.'; dis = true; }
     else on = isOn();
@@ -10552,7 +10621,44 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   }
   function refresh() { if (S.route === 'me') { try { render(); } catch {} } }
 
+  // Native: refresh permission + prefs; if the user already allowed notifications and left them on, silently
+  // re-register so a rotated APNs token or a different signed-in account is saved (never prompts).
+  async function nativeLoad(force = false) {
+    const PN = nativePlugin(); if (!PN || !signedIn()) return;
+    const id = meId(); if (!force && P.loadedFor === id) return; P.loadedFor = id;
+    try {
+      await nativeListeners(PN);
+      await nativePerm(PN);
+      const prefs = await rpc('push_get_prefs').catch(() => null);
+      if (meId() !== id) return;
+      if (prefs && typeof prefs.push_enabled === 'boolean') P.enabled = prefs.push_enabled;
+      if (N.perm === 'granted' && P.enabled !== false) {
+        try { await nativeRegister(PN); } catch { N.registered = false; }
+      } else N.registered = false;
+      refresh();
+    } catch {}
+  }
+
+  async function nativeTurnOn() {
+    const PN = nativePlugin(); if (!PN) return;
+    await nativeListeners(PN);
+    let perm = await nativePerm(PN);
+    if (perm === 'prompt' || perm === 'prompt-with-registration') { try { const r = await PN.requestPermissions(); perm = (r && r.receive) || 'denied'; } catch { perm = 'denied'; } N.perm = perm; }
+    if (perm !== 'granted') { refresh(); toast('Notifications are blocked. Allow them for Kallus in your device settings.', true); return; }
+    await nativeRegister(PN);
+    await rpc('set_push_enabled', { p_on: true });
+    P.enabled = true;
+    toast('Push notifications are on for this device.');
+  }
+  async function nativeTurnOff() {
+    await rpc('set_push_enabled', { p_on: false });
+    P.enabled = false;
+    await nativeUnregister(nativePlugin());
+    toast('Push notifications are off.');
+  }
+
   async function load(force = false) {
+    if (signedIn() && mode() === 'native') return nativeLoad(force);
     if (!signedIn() || mode() !== 'switch') return;
     const id = meId(); if (!force && P.loadedFor === id) return; P.loadedFor = id;
     try {
@@ -10588,10 +10694,14 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     toast('Push notifications are off.');
   }
   ACTIONS['push-pref'] = async () => {
-    if (P.busy || mode() !== 'switch') return;
+    const m = mode();
+    if (P.busy || (m !== 'switch' && m !== 'native')) return;
     P.busy = true; refresh();
-    try { if (isOn()) await turnOff(); else await turnOn(); }
-    catch (e) { toast((e && e.message) || 'Couldn’t update push notifications. Try again.', true); P.sub = await currentSub(); }
+    try {
+      if (m === 'native') { const on = P.enabled !== false && !!N.token && N.registered && N.perm === 'granted'; if (on) await nativeTurnOff(); else await nativeTurnOn(); }
+      else if (isOn()) await turnOff(); else await turnOn();
+    }
+    catch (e) { toast((e && e.message) || 'Couldn’t update push notifications. Try again.', true); if (m !== 'native') P.sub = await currentSub(); }
     finally { P.busy = false; refresh(); }
   };
 
@@ -10614,13 +10724,16 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
         }
       }
       if (signedIn()) setTimeout(() => load(), 0);
+      // Returning to Me after changing notification permission in iOS Settings: re-check without prompting.
+      const PN = nativePlugin(); if (PN && signedIn() && P.loadedFor === meId()) nativePerm(PN).then(refresh).catch(() => {});
     } catch {}
     return h;
   };
 
   // Sign out: remove this device's subscription while the session is still valid.
   async function cleanup() {
-    if (!supported() || nativeApp()) return;
+    if (nativeApp()) { if (nativePlugin()) { await nativeUnregister(nativePlugin()); P.loadedFor = null; } return; }
+    if (!supported()) return;
     const sub = await currentSub(); if (!sub) return;
     try { if (sb() && S.session) await rpc('push_unsubscribe', { p_endpoint: sub.endpoint }); } catch {}
     try { await sub.unsubscribe(); } catch {}
@@ -10636,12 +10749,28 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   wrapSignOut();
   document.addEventListener('click', wrapSignOut, true);
 
+  // v124 native: attach listeners at startup (not only on Me) so a notification tapped while Kallus was closed
+  // opens its link, and keep this device registered when the session is restored or the account changes.
+  (() => {
+    const PN = nativePlugin(); if (!PN) return;
+    nativeListeners(PN).catch(() => {});
+    let tries = 0;
+    const boot = () => {
+      if (!sb() && tries++ < 40) { setTimeout(boot, 250); return; }
+      const c = sb(); if (!c) return;
+      try { c.auth.onAuthStateChange((evt) => { if ((evt === 'SIGNED_IN' || evt === 'INITIAL_SESSION' || evt === 'TOKEN_REFRESHED') && signedIn()) setTimeout(() => { if (P.loadedFor !== meId()) load(); }, 0); }); } catch {}
+      if (signedIn()) load();
+    };
+    boot();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && signedIn() && mode() === 'native') nativeLoad(true); });
+  })();
+
   // Service worker messages: open the deep link, or re-save a rotated subscription.
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', async (ev) => {
       const d = ev.data || {};
       if (d.type === 'kallus-push-open' && typeof d.url === 'string') {
-        try { const u = new URL(d.url, location.origin); if (u.origin === location.origin) { if (u.hash) location.hash = u.hash; else location.assign(u.href); } } catch {}
+        openPushUrl(d.url);
       } else if (d.type === 'kallus-push-resub' && signedIn()) {
         try {
           if (d.old) await rpc('push_unsubscribe', { p_endpoint: d.old }).catch(() => {});
@@ -10652,5 +10781,5 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     });
   }
   if (typeof VIEWS === 'object' && VIEWS) VIEWS.me = viewMe;
-  window.__kallusPush = { mode, isOn, state: P, load };
+  window.__kallusPush = { mode, isOn, state: P, load, native: N };
 }
