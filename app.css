@@ -2670,3 +2670,15 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 .push-pref .nm-sw{position:relative}
 .push-pref .nm-sw::before{content:"";position:absolute;inset:-8px -4px}
 .push-pref .nm-sw[disabled]{opacity:.55;cursor:default}
+
+/* v125: Passport share card, collapsed "Past links" for revoked/expired links */
+.pp-past{margin-top:10px;border-top:1px solid var(--line)}
+.pp-past>summary{list-style:none;cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--mute);-webkit-tap-highlight-color:transparent}
+.pp-past>summary::-webkit-details-marker{display:none}
+.pp-past-chev{transition:transform .18s ease;display:inline-block;line-height:1}
+.pp-past[open]>summary .pp-past-chev{transform:rotate(180deg)}
+.pp-past-bar{gap:10px;padding:2px 0 6px;align-items:center}
+.pp-past-bar .xs{min-width:0}
+.pp-past-bar .btn{flex:none}
+.pp-past-row{opacity:.72}
+.pp-past-row .name{overflow-wrap:anywhere}
