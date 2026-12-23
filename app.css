@@ -2659,3 +2659,9 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 .aib-sheet .aib-ok{min-height:44px}
 .aib.aib-lp{position:fixed;top:calc(var(--safe-t, 0px) + 80px);left:0;right:0;z-index:31;background-color:#ffffff}
 .aib .asn-t b,.aib .asn-t span{text-wrap:balance}
+
+/* ===== v121: landing contrast fixes (WCAG AA >= 4.5:1) ===== */
+/* Light "Built for the whole jobsite" band: italic accent was a white->silver gradient (1.5:1 on #f2f3f5). Steel slate, still italic serif. */
+.lx-plat .lx-h2 em,.lx-plat .lx-h1 em{background:none;-webkit-background-clip:border-box;background-clip:border-box;color:#4a525d;-webkit-text-fill-color:#4a525d}
+/* Dark bands: warm beige at low alpha leftovers -> steel mute #aeb5bf */
+.lx .lx-demo-note,.lx .lx-rule-n,.lx .lx-pass-no,.lx .lx-crews-k{color:#aeb5bf}
