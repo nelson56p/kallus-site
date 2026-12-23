@@ -2682,3 +2682,14 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 .pp-past-bar .btn{flex:none}
 .pp-past-row{opacity:.72}
 .pp-past-row .name{overflow-wrap:anywhere}
+
+/* v126: Me > "Kallus website" row (opens #/landing) with a Share pill for kallus.app/landing */
+.me-website{gap:10px;padding-right:12px}
+.me-website .me-web-main{display:flex;align-items:center;gap:12px;flex:1 1 auto;min-width:0;align-self:stretch;color:inherit;text-decoration:none;-webkit-tap-highlight-color:transparent}
+.me-website .me-web-main>span.grow{display:grid;min-width:0}
+.me-website .me-web-main .xs{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.me-website .me-web-ic{width:18px;height:18px;color:var(--gold-t)}
+.me-web-share{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line2);background:var(--card);color:var(--gold-t);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.me-web-share .i{width:15px;height:15px}
+.me-web-share:active{background:#eceff3;transform:scale(.97)}
+@media (max-width:374px){.me-web-share{width:38px;padding:0}.me-web-share .me-web-share-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}

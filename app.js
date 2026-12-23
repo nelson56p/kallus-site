@@ -7679,6 +7679,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
 {
   const grad = '<svg class="i sch-grad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 9.5 12 5l9.5 4.5L12 14z"/><path d="M6.5 11.6V16c0 1.4 2.5 2.6 5.5 2.6s5.5-1.2 5.5-2.6v-4.4"/><path d="M21.5 9.5v5"/></svg>';
   const strip = () => '<div class="sc-actions" id="sc-actions" role="group" aria-label="Crew actions"><a class="btn gold sc-start" href="#/crews/new">' + icon('i-plus') + ' Start a crew</a><a class="sc-schools" href="#/schools">' + grad + ' <span>For trade schools</span> <span aria-hidden="true">\u2192</span></a></div>';
+  const globe = '<svg class="i me-web-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.75"/><path d="M3.25 12h17.5"/><path d="M12 3.25c2.4 2.4 3.6 5.3 3.6 8.75s-1.2 6.35-3.6 8.75c-2.4-2.4-3.6-5.3-3.6-8.75S9.6 5.65 12 3.25z"/></svg>';
   const STACK = '<div class="stack" style="margin-top:12px">';
   { const vs = viewSearch; viewSearch = () => { const h = vs(); if (S.search?.tab !== 'crews') return h; const i = h.indexOf(STACK); return i < 0 ? h : h.slice(0, i) + strip() + h.slice(i); }; VIEWS.search = viewSearch; }
 
@@ -7697,7 +7698,9 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
 
   const meRows = () => !S.me ? '' :
     '<a class="card section me-jobs me-crews" href="#/crews">' + '<span class="cicon sm">' + icon('i-crew') + '</span><span class="grow"><b class="sm">Crews</b><span class="xs muted">Your crews, find a crew, or start one</span></span><span aria-hidden="true">\u203a</span></a>'
-    + '<a class="card section me-jobs me-schools" href="#/schools"><span class="cicon sm">' + grad + '</span><span class="grow"><b class="sm">For trade schools</b><span class="xs muted">Class cohorts, QR posters &amp; endorsements</span></span><span aria-hidden="true">\u203a</span></a>';
+    + '<a class="card section me-jobs me-schools" href="#/schools"><span class="cicon sm">' + grad + '</span><span class="grow"><b class="sm">For trade schools</b><span class="xs muted">Class cohorts, QR posters &amp; endorsements</span></span><span aria-hidden="true">\u203a</span></a>'
+    // v126: "Kallus website" row right after For trade schools (workers and employers): opens the in-app #/landing preview, plus a Share button for kallus.app/landing.
+    + '<div class="card section me-jobs me-website"><a class="me-web-main" href="#/landing"><span class="cicon sm">' + globe + '</span><span class="grow"><b class="sm">Kallus website</b><span class="xs muted">View &amp; share kallus.app/landing</span></span></a><button class="me-web-share" type="button" data-action="share-website" aria-label="Share Kallus website" title="Share Kallus website">' + icon('i-send') + '<span class="me-web-share-t">Share</span></button></div>';
   { const vm = viewMe; viewMe = () => { let h = vm(); const rows = meRows(); if (!rows || h.includes('me-schools')) return h;
       const help = 'data-action="go-help">'; const i = h.indexOf(help);
       if (i >= 0) { const end = h.indexOf('</button>', i); if (end >= 0) return h.slice(0, end + 9) + rows + h.slice(end + 9); }
@@ -10793,4 +10796,20 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   }
   if (typeof VIEWS === 'object' && VIEWS) VIEWS.me = viewMe;
   window.__kallusPush = { mode, isOn, state: P, load, native: N };
+}
+
+// ===== v126: Kallus website row in Me (share kallus.app/landing) =====
+{
+  ACTIONS['share-website'] = async () => {
+    const url = 'https://kallus.app/landing';
+    if (typeof navigator.share === 'function') {
+      try { await navigator.share({ title: 'Kallus \u00b7 The social network for the trades', text: 'Kallus: show your work, build your Passport, get found.', url }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(url); } catch {
+      const ta = document.createElement('textarea'); ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch {} ta.remove();
+    }
+    toast('Link copied: kallus.app/landing');
+  };
 }
