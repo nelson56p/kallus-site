@@ -2665,3 +2665,8 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 .lx-plat .lx-h2 em,.lx-plat .lx-h1 em{background:none;-webkit-background-clip:border-box;background-clip:border-box;color:#4a525d;-webkit-text-fill-color:#4a525d}
 /* Dark bands: warm beige at low alpha leftovers -> steel mute #aeb5bf */
 .lx .lx-demo-note,.lx .lx-rule-n,.lx .lx-pass-no,.lx .lx-crews-k{color:#aeb5bf}
+
+/* v123: Push notifications switch in Me */
+.push-pref .nm-sw{position:relative}
+.push-pref .nm-sw::before{content:"";position:absolute;inset:-8px -4px}
+.push-pref .nm-sw[disabled]{opacity:.55;cursor:default}

@@ -10513,3 +10513,144 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   window.__kallusAndroidBanner = { init: aibInit, show: aibShow };
   try { aibInit(); } catch {}
 }
+
+// v123: Web Push notifications + "Push notifications" switch in Me --------------------------------------------
+{
+  const PUSH_VAPID_PUBLIC = 'BByYUWL4kDkoyMg0etRoA-TqlfXkblLrOMXAvkblysP6mfJ2yfp8UU7EYSI7AOIiXN0Pt4aP6JYi8zsmNuh-uSk';
+  const P = { enabled: true, sub: null, perm: 'default', loadedFor: null, busy: false };
+  const sb = () => window.__kallusSb || null;
+  const nativeApp = () => { try { const C = window.Capacitor; return !!(C && ((typeof C.isNativePlatform === 'function' && C.isNativePlatform()) || (typeof C.getPlatform === 'function' && C.getPlatform() !== 'web') || C.isNative === true)); } catch { return false; } };
+  const isIOS = () => { try { return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); } catch { return false; } };
+  const standalone = () => { try { return !!(matchMedia('(display-mode: standalone)').matches || navigator.standalone === true); } catch { return false; } };
+  const supported = () => { try { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; } catch { return false; } };
+  const signedIn = () => !!(LIVE && meId() && S.me && S.session);
+  function keyBytes(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const b = atob(s); const o = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) o[i] = b.charCodeAt(i); return o; }
+  async function reg() { const r = await navigator.serviceWorker.getRegistration(); if (r) return r; return navigator.serviceWorker.ready; }
+  async function currentSub() { try { const r = await reg(); return r ? await r.pushManager.getSubscription() : null; } catch { return null; } }
+  async function rpc(name, args) { const c = sb(); if (!c) throw new Error('Not ready'); const { data, error } = await c.rpc(name, args); if (error) throw error; return data; }
+  async function saveSub(sub) { const j = sub.toJSON(); await rpc('push_subscribe', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_ua: String(navigator.userAgent || '').slice(0, 300) }); }
+
+  function mode() {
+    if (!signedIn()) return 'hidden';
+    if (nativeApp()) return 'native';
+    if (isIOS() && !standalone()) return 'ios-tab';
+    if (!supported()) return 'hidden';
+    if (P.perm === 'denied') return 'blocked';
+    return 'switch';
+  }
+  function isOn() { return P.enabled !== false && !!P.sub && P.perm === 'granted'; }
+  function cardHtml() {
+    const m = mode();
+    if (m === 'hidden') return '';
+    let sub = 'Get messages, connection requests, and crew updates when Kallus is closed.', on = false, dis = false;
+    if (m === 'native') { sub = 'Coming soon in an app update'; dis = true; }
+    else if (m === 'ios-tab') { sub = 'Add Kallus to your Home Screen to get notifications'; dis = true; }
+    else if (m === 'blocked') { sub = 'Notifications are blocked. Allow them for Kallus in your device settings.'; dis = true; }
+    else on = isOn();
+    return '<section class="card section push-pref" data-push-mode="' + m + '"><div class="nm-set card-in"><div class="grow"><b class="sm">Push notifications</b><div class="xs muted">' + sub + '</div></div>'
+      + '<button class="nm-sw" type="button" role="switch" aria-checked="' + on + '" aria-label="Push notifications" data-action="push-pref"' + (dis || P.busy ? ' disabled aria-disabled="true"' : '') + '><span></span></button></div></section>';
+  }
+  function refresh() { if (S.route === 'me') { try { render(); } catch {} } }
+
+  async function load(force = false) {
+    if (!signedIn() || mode() !== 'switch') return;
+    const id = meId(); if (!force && P.loadedFor === id) return; P.loadedFor = id;
+    try {
+      P.perm = Notification.permission;
+      const [prefs, sub] = await Promise.all([rpc('push_get_prefs').catch(() => null), currentSub()]);
+      if (meId() !== id) return;
+      if (prefs && typeof prefs.push_enabled === 'boolean') P.enabled = prefs.push_enabled;
+      P.sub = sub;
+      if (sub && P.enabled !== false && P.perm === 'granted') saveSub(sub).catch(() => {});
+      refresh();
+    } catch {}
+  }
+
+  async function turnOn() {
+    let perm = Notification.permission;
+    if (perm !== 'granted') { try { perm = await Notification.requestPermission(); } catch { perm = Notification.permission; } }
+    P.perm = perm;
+    if (perm !== 'granted') { refresh(); if (perm === 'denied') toast('Notifications are blocked. Allow them for Kallus in your device settings.', true); return; }
+    const r = await reg();
+    let sub = await r.pushManager.getSubscription();
+    if (!sub) sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(PUSH_VAPID_PUBLIC) });
+    await saveSub(sub);
+    await rpc('set_push_enabled', { p_on: true });
+    P.sub = sub; P.enabled = true;
+    toast('Push notifications are on for this device.');
+  }
+  async function turnOff() {
+    await rpc('set_push_enabled', { p_on: false });
+    P.enabled = false;
+    const sub = P.sub || await currentSub();
+    if (sub) { try { await rpc('push_unsubscribe', { p_endpoint: sub.endpoint }); } catch {} try { await sub.unsubscribe(); } catch {} }
+    P.sub = null;
+    toast('Push notifications are off.');
+  }
+  ACTIONS['push-pref'] = async () => {
+    if (P.busy || mode() !== 'switch') return;
+    P.busy = true; refresh();
+    try { if (isOn()) await turnOff(); else await turnOn(); }
+    catch (e) { toast((e && e.message) || 'Couldn’t update push notifications. Try again.', true); P.sub = await currentSub(); }
+    finally { P.busy = false; refresh(); }
+  };
+
+  // Insert the card right after New member alerts (workers) and before Show feature tips (workers and employers).
+  const NM_MARK = '</section>';
+  const vm = viewMe;
+  viewMe = function () {
+    let h = vm.apply(this, arguments);
+    try {
+      const card = cardHtml();
+      if (card && typeof h === 'string' && !h.includes('class="card section push-pref"')) {
+        const nm = h.indexOf('data-action="pref-newmembers"');
+        const tips = h.indexOf('class="card section tips-pref"');
+        if (nm >= 0) { const end = h.indexOf(NM_MARK, nm); if (end >= 0) h = h.slice(0, end + NM_MARK.length) + '\n  ' + card + h.slice(end + NM_MARK.length); }
+        else if (tips >= 0) { const start = h.lastIndexOf('<section', tips); if (start >= 0) h = h.slice(0, start) + card + '\n  ' + h.slice(start); }
+        else {
+          const anchor = h.indexOf('Passport privacy');
+          if (anchor >= 0) { const start = h.lastIndexOf('<section', anchor); h = h.slice(0, start) + card + '\n  ' + h.slice(start); }
+          else h += '\n  ' + card;
+        }
+      }
+      if (signedIn()) setTimeout(() => load(), 0);
+    } catch {}
+    return h;
+  };
+
+  // Sign out: remove this device's subscription while the session is still valid.
+  async function cleanup() {
+    if (!supported() || nativeApp()) return;
+    const sub = await currentSub(); if (!sub) return;
+    try { if (sb() && S.session) await rpc('push_unsubscribe', { p_endpoint: sub.endpoint }); } catch {}
+    try { await sub.unsubscribe(); } catch {}
+    P.sub = null; P.loadedFor = null;
+  }
+  let wrapped = null;
+  const wrapSignOut = () => {
+    if (typeof KallusAPI.signOut !== 'function' || KallusAPI.signOut === wrapped) return;
+    const so = KallusAPI.signOut;
+    wrapped = async (...a) => { try { await Promise.race([cleanup(), new Promise((r) => setTimeout(r, 4000))]); } catch {} return so.apply(KallusAPI, a); };
+    KallusAPI.signOut = wrapped;
+  };
+  wrapSignOut();
+  document.addEventListener('click', wrapSignOut, true);
+
+  // Service worker messages: open the deep link, or re-save a rotated subscription.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', async (ev) => {
+      const d = ev.data || {};
+      if (d.type === 'kallus-push-open' && typeof d.url === 'string') {
+        try { const u = new URL(d.url, location.origin); if (u.origin === location.origin) { if (u.hash) location.hash = u.hash; else location.assign(u.href); } } catch {}
+      } else if (d.type === 'kallus-push-resub' && signedIn()) {
+        try {
+          if (d.old) await rpc('push_unsubscribe', { p_endpoint: d.old }).catch(() => {});
+          const sub = await currentSub();
+          if (sub && P.enabled !== false) { await saveSub(sub); P.sub = sub; }
+        } catch {}
+      }
+    });
+  }
+  if (typeof VIEWS === 'object' && VIEWS) VIEWS.me = viewMe;
+  window.__kallusPush = { mode, isOn, state: P, load };
+}

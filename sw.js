@@ -1,16 +1,16 @@
-/* Kallus service worker v111.
+/* Kallus service worker v123.
  * - Content-hashed (?v=...) and vendored static assets are cache-first (instant 0ms cold launch).
  * - HTML shell uses network-with-fast-cache-fallback (450ms race) + background refresh so iOS PWA never stalls.
  * - Supabase, /api/*, and token paths (/c/*, /p/*, /auth/*) always bypass Cache Storage.
  */
-const CACHE = 'kallus-live-v122';
+const CACHE = 'kallus-live-v123';
 const TOKEN_PATH = /^\/(c|p|auth)(\/|$)/;
 const IMMUTABLE_EXT = /\.(?:png|webp|jpg|jpeg|svg|ico|woff2?)$/i;
 const PRECACHE = [
   './',
   './index.html',
-  './app.js?v=d7d3eb3001',
-  './app.css?v=bca0f661ca',
+  './app.js?v=0cda569c60',
+  './app.css?v=098d7c2dae',
   './vendor/supabase-js.mjs',
   './vendor/qrcode.mjs?v=e3793ea824',
   './places.mjs?v=65969f86e3',
@@ -50,5 +50,52 @@ self.addEventListener('fetch', (e) => {
     const timeoutP = new Promise((resolve) => setTimeout(() => resolve(null), 450));
     const winner = await Promise.race([netP.catch(() => null), timeoutP]);
     return winner || cached;
+  })());
+});
+
+// v123: Web Push. Payload is JSON { title, body, url, tag } from the kallus-push Edge Function.
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { try { d = { body: e.data.text() }; } catch { d = {}; } }
+  const title = (d && d.title) || 'Kallus';
+  const url = (d && typeof d.url === 'string' && d.url.startsWith('/')) ? d.url : '/#/notifications';
+  e.waitUntil(self.registration.showNotification(title, {
+    body: (d && d.body) || 'You have a new notification on Kallus',
+    icon: '/icon-192.png',
+    badge: '/favicon-32.png',
+    tag: (d && d.tag) || undefined,
+    renotify: !!(d && d.tag),
+    data: { url },
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const path = (e.notification.data && e.notification.data.url) || '/#/notifications';
+  const target = new URL(path, self.location.origin);
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const mine = wins.filter((c) => { try { return new URL(c.url).origin === self.location.origin; } catch { return false; } });
+    const c = mine.find((w) => w.focused) || mine[0];
+    if (c) {
+      try { await c.focus(); } catch {}
+      // Hash-only navigation keeps the running app state; tell the page, and fall back to navigate().
+      try { c.postMessage({ type: 'kallus-push-open', url: target.href }); } catch {}
+      if ('navigate' in c && new URL(c.url).pathname !== target.pathname) { try { await c.navigate(target.href); } catch {} }
+      return;
+    }
+    await self.clients.openWindow(target.href);
+  })());
+});
+self.addEventListener('pushsubscriptionchange', (e) => {
+  e.waitUntil((async () => {
+    try {
+      const old = e.oldSubscription || null;
+      const key = (e.newSubscription && e.newSubscription.options && e.newSubscription.options.applicationServerKey)
+        || (old && old.options && old.options.applicationServerKey) || null;
+      let sub = e.newSubscription || null;
+      if (!sub && key) sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const c of wins) c.postMessage({ type: 'kallus-push-resub', old: old ? old.endpoint : null, subscription: sub ? sub.toJSON() : null });
+    } catch {}
   })());
 });
