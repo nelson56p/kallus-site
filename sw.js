@@ -9,7 +9,7 @@ const IMMUTABLE_EXT = /\.(?:png|webp|jpg|jpeg|svg|ico|woff2?)$/i;
 const PRECACHE = [
   './',
   './index.html',
-  './app.js?v=8fc63cc695',
+  './app.js?v=49b4bc11a3',
   './app.css?v=6b7a161c8e',
   './vendor/supabase-js.mjs',
   './vendor/qrcode.mjs?v=e3793ea824',

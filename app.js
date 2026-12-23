@@ -10929,4 +10929,5 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     } catch {}
     return h;
   };
+  if (typeof VIEWS === 'object' && VIEWS) VIEWS.me = viewMe;
 }
