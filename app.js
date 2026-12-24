@@ -8527,7 +8527,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
 
     const hero = '<section class="lx-hero">'
       + '<picture class="lx-hero-pic"><source media="(max-width: 767px)" srcset="' + SH + 'hero-bigsky-welder-mobile.webp?v=96" width="720" height="1280">'
-      + img('hero-bigsky-welder.webp?v=96', 'A welder with his hood flipped up rests a gloved hand on a freshly welded steel beam inside the frame of a mountain estate, snowy peaks behind him at golden hour', 1280, 720, 'lx-hero-img', true) + '</picture>'
+      + img('hero-bigsky-welder.webp?v=135', 'A welder with his hood flipped up rests a gloved hand on a freshly welded steel beam inside the frame of a mountain estate, snowy peaks behind him at golden hour', 1280, 720, 'lx-hero-img', true) + '</picture>'
       + '<div class="lx-hero-scrim" aria-hidden="true"></div>'
       + '<div class="lx-hero-in"><div class="lx-hero-copy">'
       +   '<p class="lx-kicker"><span class="lx-kicker-d" aria-hidden="true"></span>Kallus · The Work Passport for the trades</p>'
