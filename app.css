@@ -2709,3 +2709,19 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 .ai-consent-sheet .ai-c-list{margin:0 0 16px;color:var(--body)}
 .ai-consent-sheet .ai-c-actions{display:grid;gap:8px}
 .ai-consent-sheet .ai-c-actions .btn{min-height:44px}
+
+/* v131: video preparing/processing UX, composer lock, buffering spinner, optional town picker */
+.compose2{padding-bottom:calc(28px + env(safe-area-inset-bottom,0px))}
+.compose2.is-clip-busy>*:not(.cp2-clipjob){opacity:.45;pointer-events:none;user-select:none}
+.cp2-cj-h{display:flex;align-items:center;gap:8px}
+.clip-spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--line2,#d6d0c4);border-top-color:var(--gold,#d4a445);animation:clipSpin .75s linear infinite;flex:0 0 auto}
+@keyframes clipSpin{to{transform:rotate(360deg)}}
+.cp2-clipjob .prog.is-indet{position:relative}
+.cp2-clipjob .prog.is-indet span{position:relative;width:38%;animation:clipIndet 1.25s ease-in-out infinite}
+@keyframes clipIndet{0%{transform:translateX(-110%)}100%{transform:translateX(290%)}}
+.clip.is-buffering::after{content:'';position:absolute;top:50%;left:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:3px solid rgba(255,255,255,.32);border-top-color:#ebcc8c;animation:clipSpin .75s linear infinite;z-index:4;pointer-events:none}
+.cp2-loc{display:flex;flex-direction:column;gap:8px;padding:12px}
+.cp2-loc-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.cp2-loc-pill{display:inline-flex;align-items:center;gap:4px;background:rgba(212,164,69,.14);border:1px solid rgba(212,164,69,.42);color:var(--ink);font-weight:600;padding:4px 10px;border-radius:999px;font-size:12px}
+.cp2-loc-pill svg,.cp2-loc .btn svg{width:13px;height:13px}
+@media (prefers-reduced-motion:reduce){.clip-spin,.cp2-clipjob .prog.is-indet span,.clip.is-buffering::after{animation:none}}

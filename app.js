@@ -837,19 +837,21 @@ class MockAdapter {
   getPost(id, viewerId) { return this._io(() => { const p = this.db.posts.find((x) => x.id === id); if (!p || p.hidden) throw new Error('This post is no longer available'); return this._post(p, viewerId); }); }
   // listComments/addComment: see social layer (migration 011)
   toggleLike(postId, userId) { return this._io(() => { const i = this.db.likes.findIndex((l) => l.postId === postId && l.userId === userId); if (i >= 0) { this.db.likes.splice(i, 1); this.db.notifications = (this.db.notifications || []).filter((n) => !(n.kind === 'like' && n.actorId === userId && n.postId === postId && !n.readAt)); } else { this.db.likes.push({ postId, userId, createdAt: new Date().toISOString() }); const p = this.db.posts.find((x) => x.id === postId); if (p) this._notify(p.authorId, userId, 'like', { postId, snippet: p.body }); } return this._post(this.db.posts.find((p) => p.id === postId), userId); }); }
-  createPost(authorId, { category, body, tags = [], photos = [], crewId = null, hourEntryId = null, video = null, companyId = null }) {
+  createPost(authorId, { category, body, tags = [], photos = [], crewId = null, hourEntryId = null, video = null, companyId = null, locationExplicit = false, city = null, region = null, lat = null, lng = null }) {
     return this._io(() => {
       const a = this._p(authorId);
       if (!a.identityVerified) throw new Error('Confirm your identity before posting — Proof is real names only');
       if (!(body || '').trim() && !photos.length) throw new Error('Add a photo or write something');
       if (!CATEGORIES[category]) throw new Error('Pick a category');
       if (hourEntryId && !this.db.hourEntries.some((e) => e.id === hourEntryId && e.workerId === authorId && e.status === 'confirmed')) throw new Error('You can only attach your own foreman-confirmed hours');
-      const p = { id: uid('p'), authorId, category, tags: tags.slice(0, 8), body: (body || '').trim().slice(0, 2000), photos: photos.slice(0, 4), trade: a.trade, city: a.city, region: a.region, lat: a.lat, lng: a.lng, crewId, hourEntryId, companyId: companyId || null, createdAt: new Date().toISOString(), hidden: false, video: video ? { url: video.url, duration: video.duration } : null };
+      const loc = locationExplicit ? { city: city || null, region: city ? (region || null) : null, lat: city && lat != null ? Math.round(lat * 100) / 100 : null, lng: city && lng != null ? Math.round(lng * 100) / 100 : null } : { city: a.city, region: a.region, lat: a.lat, lng: a.lng };
+      const p = { id: uid('p'), authorId, category, tags: tags.slice(0, 8), body: (body || '').trim().slice(0, 2000), photos: photos.slice(0, 4), trade: a.trade, ...loc, crewId, hourEntryId, companyId: companyId || null, createdAt: new Date().toISOString(), hidden: false, video: video ? { url: video.url, duration: video.duration } : null };
       this.db.posts.push(p);
       if (companyId && photos.length && window.__coDemoAddPhotoFromPost) window.__coDemoAddPhotoFromPost(companyId, authorId, photos[0], p.body, p.id);
       return this._post(p, authorId);
     });
   }
+  updatePostLocation(postId, userId, { city = null, region = null, lat = null, lng = null } = {}) { return this._io(() => { const p = this.db.posts.find((x) => x.id === postId); if (!p || p.authorId !== userId) throw new Error('Only the author can edit this'); p.city = city || null; p.region = city ? (region || null) : null; p.lat = city && lat != null ? Math.round(lat * 100) / 100 : null; p.lng = city && lng != null ? Math.round(lng * 100) / 100 : null; return this._post(p, userId); }); }
   deletePost(postId, userId) { return this._io(() => { const p = this.db.posts.find((x) => x.id === postId); if (p?.authorId !== userId) throw new Error('Only the author can delete this'); this.db.posts = this.db.posts.filter((x) => x.id !== postId); }); }
   reportPost(postId, reporterId, { reason, note }) {
     return this._io(() => {
@@ -1196,7 +1198,7 @@ class MockAdapter {
     return this._io(() => {
       const v = Domain.workInput(d); const a = this._p(workerId);
       const now = new Date().toISOString(); let postId = null;
-      if (d.alsoPost) { const p = { id: uid('p'), authorId: workerId, category: d.postCategory || 'work', tags: Domain.hashTags(v.tags), body: d.postBody ?? v.description, photos: v.photos.slice(0, 4), trade: a.trade, city: a.city, region: a.region, lat: a.lat, lng: a.lng, crewId: v.crewId, hourEntryId: null, createdAt: now, hidden: false, video: d.video ? { url: d.video.url, duration: d.video.duration } : null }; this.db.posts.push(p); postId = p.id; }
+      if (d.alsoPost) { const loc = d.locationExplicit ? { city: d.postCity || null, region: d.postCity ? (d.postRegion || null) : null, lat: d.postCity && d.postLat != null ? Math.round(d.postLat * 100) / 100 : null, lng: d.postCity && d.postLng != null ? Math.round(d.postLng * 100) / 100 : null } : { city: a.city, region: a.region, lat: a.lat, lng: a.lng }; const p = { id: uid('p'), authorId: workerId, category: d.postCategory || 'work', tags: Domain.hashTags(v.tags), body: d.postBody ?? v.description, photos: v.photos.slice(0, 4), trade: a.trade, ...loc, crewId: v.crewId, hourEntryId: null, createdAt: now, hidden: false, video: d.video ? { url: d.video.url, duration: d.video.duration } : null }; this.db.posts.push(p); postId = p.id; }
       const w = { id: uid('we'), workerId, ...v, video: d.video ? { url: d.video.url, duration: d.video.duration } : null, postId, vouchedById: null, vouchedName: null, vouchNote: null, vouchedAt: null, createdAt: now };
       this.db.workEntries.push(w); return this._work(w);
     });
@@ -1680,13 +1682,18 @@ class SupabaseAdapter {
   async _uploadClip(userId, v) { const mt = clipType(v.blob?.type || v.mime); const path = `${userId}/clips/${crypto.randomUUID()}.${mt === 'video/webm' ? 'webm' : mt === 'video/quicktime' ? 'mov' : 'mp4'}`; await this._q(this.sb.storage.from('post-clips').upload(path, v.blob, { contentType: mt, cacheControl: '31536000' })); return path; }
   async createPost(authorId, d) { const photoPaths = await this._uploadPhotos('post-photos', authorId, (d.photos || []).slice(0, 10)); const sv = d.video?.provider === 'stream' ? d.video : null; const clip = d.video && !sv ? await this._uploadClip(authorId, d.video).catch(async (e) => { if (photoPaths.length) await this.sb.storage.from('post-photos').remove(photoPaths).catch(() => {}); throw e; }) : null;
     try {
-      const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId, company_id: d.onlyMe ? null : d.companyId || null, only_me: !!d.onlyMe, ...(clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : sv ? { video_provider: 'stream', stream_uid: sv.uid, video_duration: Math.round(sv.duration * 10) / 10 } : {}) }).select('id').single());
+      const locCols = d.locationExplicit ? { location_explicit: true, city: d.city || null, region: d.city ? (d.region || null) : null, lat: d.city && d.lat != null ? d.lat : null, lng: d.city && d.lng != null ? d.lng : null } : {};
+      const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId, company_id: d.onlyMe ? null : d.companyId || null, only_me: !!d.onlyMe, ...locCols, ...(clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : sv ? { video_provider: 'stream', stream_uid: sv.uid, video_duration: Math.round(sv.duration * 10) / 10 } : {}) }).select('id').single());
       if (d.companyId && photoPaths.length && !d.onlyMe) {
-        await this.sb.from('company_photos').insert({ company_id: d.companyId, uploaded_by: authorId, photo_path: photoPaths[0], caption: (d.body || '').trim().slice(0, 140) || null, trade: S.me?.trade || null, city: S.me?.city || null, post_id: r.id }).catch(() => {});
+        await this.sb.from('company_photos').insert({ company_id: d.companyId, uploaded_by: authorId, photo_path: photoPaths[0], caption: (d.body || '').trim().slice(0, 140) || null, trade: S.me?.trade || null, city: d.locationExplicit ? (d.city || null) : (S.me?.city || null), post_id: r.id }).catch(() => {});
       }
       return this.getPost(r.id, authorId);
     }
     catch (e) { if (sv) await streamDelete(sv.uid).catch(() => {}); if (clip) { await this.sb.storage.from('post-clips').remove([clip]).catch(() => {}); if (photoPaths.length) await this.sb.storage.from('post-photos').remove(photoPaths).catch(() => {}); } throw e; } }
+  async updatePostLocation(postId, authorId, { city = null, region = null, lat = null, lng = null } = {}) {
+    await this._q(this.sb.from('posts').update({ location_explicit: true, city: city || null, region: city ? (region || null) : null, lat: city && lat != null ? lat : null, lng: city && lng != null ? lng : null }).eq('id', postId).eq('author_id', authorId));
+    return this.getPost(postId, authorId);
+  }
   async deletePost(postId) {
     const r = await this._q(this.sb.from('posts').select('photo_paths, video_path, stream_uid').eq('id', postId).single()); await this._q(this.sb.from('posts').delete().eq('id', postId));
     if (r.stream_uid) await streamDelete(r.stream_uid).catch(() => {});
@@ -1708,7 +1715,8 @@ class SupabaseAdapter {
     let postId = null, postFailed = false;
     if (d.alsoPost) {
       try {
-        postId = (await this._q(this.sb.from('posts').insert({ author_id: workerId, category: d.postCategory || 'work', body: d.postBody ?? v.description, tags: Domain.hashTags(v.tags), photo_paths: allPaths, crew_id: v.crewId, company_id: d.companyId || null, ...cv }).select('id').single())).id;
+        const locCols = d.locationExplicit ? { location_explicit: true, city: d.postCity || null, region: d.postCity ? (d.postRegion || null) : null, lat: d.postCity && d.postLat != null ? d.postLat : null, lng: d.postCity && d.postLng != null ? d.postLng : null } : {};
+        postId = (await this._q(this.sb.from('posts').insert({ author_id: workerId, category: d.postCategory || 'work', body: d.postBody ?? v.description, tags: Domain.hashTags(v.tags), photo_paths: allPaths, crew_id: v.crewId, company_id: d.companyId || null, ...locCols, ...cv }).select('id').single())).id;
         if (d.companyId && allPaths.length) await this.sb.from('company_photos').insert({ company_id: d.companyId, uploaded_by: workerId, photo_path: allPaths[0], caption: (d.postBody ?? v.description ?? '').trim().slice(0, 140) || null, trade: v.trade || null, city: v.town || null, post_id: postId }).catch(() => {});
       }
       catch (e) { console.warn('work → Vibe post', e); postFailed = true; }
@@ -1816,7 +1824,7 @@ async function createAdapter() {
   return new MockAdapter({ latency: CONFIG.mockLatencyMs, storageKey: PREVIEW ? PREVIEW_DB_KEY : CONFIG.storageKey });   // v78: preview keeps its own demo data, apart from the signed-out demo
 }
 const API_METHODS = ['setCrewMemberRole', 'crewChatInbox', 'crewChatMute', 'crewChatMuteMember', 'dmInbox', 'dmUnread', 'dmOpen', 'dmThread', 'dmSend', 'dmMarkRead', 'dmRespond', 'dmDelete', 'dmSubscribe', 'dmSubscribeInbox', 'listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
-  'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'getStarted', 'onboardingMark', 'submitFeedback', 'adminFeedback', 'profileCredentials', 'userConnections', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'setOnlyMe', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'searchCompanies', 'setWorkCompany', 'respondWorkCompany', 'companyRequests', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'removePastShareLinks', 'getSharedPassport',
+  'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'getStarted', 'onboardingMark', 'submitFeedback', 'adminFeedback', 'profileCredentials', 'userConnections', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'updatePostLocation', 'setOnlyMe', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'searchCompanies', 'setWorkCompany', 'respondWorkCompany', 'companyRequests', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'removePastShareLinks', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
   'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'sendReset', 'setPassword', 'signOut', 'completeOnboarding', 'createCompany', 'setHiring', 'joinCompany', 'getCompanyCode', 'docUrl'];
 const KallusAPI = {
@@ -2582,7 +2590,7 @@ async function addComposePhotos(files, append) {
   if (imgs.length > room) toast('Up to ' + max + ' photos per post. Added the first ' + room + '.', true);
   const added = []; for (const f of imgs.slice(0, room)) { const src = await run(() => readPhoto(f)); if (src) added.push({ type: 'upload', src, alt: 'Uploaded photo' }); }
   if (!added.length) return;
-  composeSetPhotos([...cur, ...added]); updateComposePreview(); if (aiConsentGranted()) aiFill();
+  S.compose.ai = null; S.compose.aiSug = null; composeSetPhotos([...cur, ...added]); updateComposePreview(); if (aiConsentGranted()) aiFill();
 }
 function cpStrip() {
   const ph = S.compose.photos || [], n = ph.length, max = MAX_POST_PHOTOS();
@@ -2606,10 +2614,11 @@ function captionHtml(p, full) {
 function postCard(p, full = false, opts = {}) {
   if (p.reportedByMe) return `<div class="empty">You reported this post. A moderator will review it.</div>`;
   const photo = p.photos?.[0], a = p.author || {}; const c = p.crew ? crewOf(p.crew) : null;
-  const place = [p.city, c ? `<a href="${crewHref(c)}">${esc(c.name)}</a>` : ''].filter(Boolean);
+  const place = [p.city ? [p.city, p.region].filter(Boolean).join(', ') : '', c ? `<a href="${crewHref(c)}">${esc(c.name)}</a>` : ''].filter(Boolean);
+  const metaParts = [a.handle ? `@${esc(a.handle)}` : '', ...place.map((x) => (x.startsWith('<a') ? x : esc(x)))].filter(Boolean);
   const privBadge = p.onlyMe ? `<span class="pill om-badge" title="Only you can see this">🔒 Only me</span>` : '';
   return `<article class="ig${full ? ' full' : ''}" aria-label="Post by ${esc(a.displayName)}">
-    <header class="ig-h">${av(a, 'sm')}<div class="ig-meta"><div class="ig-nl"><a class="ig-n" href="#/u/${esc(a.id)}">${esc(a.displayName)}</a>${seal(a.badge?.verified)}</div><div class="ig-l2">${a.handle ? `@${esc(a.handle)}` : ''}${place.length ? ` · ${place.map((x) => (x.startsWith('<a') ? x : esc(x))).join(' · ')}` : ''}</div></div>
+    <header class="ig-h">${av(a, 'sm')}<div class="ig-meta"><div class="ig-nl"><a class="ig-n" href="#/u/${esc(a.id)}">${esc(a.displayName)}</a>${seal(a.badge?.verified)}</div><div class="ig-l2">${metaParts.join(' · ')}</div></div>
       ${privBadge}<button class="iconbtn ig-more" type="button" data-action="post-menu" data-id="${esc(p.id)}" aria-label="More options">${icon('i-more')}</button></header>
     ${p.company ? `<div class="duo-bar" aria-label="Duo Proof attribution"><span class="duo-pill">DUO PROOF</span><a class="duo-side duo-wk" href="#/u/${esc(a.id)}" title="${esc(a.displayName || 'Worker')}"><span class="duo-nm">${esc(a.displayName || 'Worker')}</span></a><span class="duo-x" aria-hidden="true">×</span><a class="duo-side duo-co" href="#/company/${encodeURIComponent(p.company.slug || p.company.id)}">${p.company.logo_url ? `<img class="duo-co-ic" src="${esc(pubUrl(p.company.logo_url))}" alt="">` : `<span class="duo-co-mono" aria-hidden="true">${esc((p.company.name || 'C').slice(0, 2).toUpperCase())}</span>`}<span class="duo-nm">${esc(p.company.name)}</span>${p.company.verified ? '<span class="duo-v" title="Verified company" aria-label="Verified company">✓</span>' : ''}</a></div>` : ''}
     ${photo && p.video ? clipHtml(p) : photo && phMulti(p) ? multiPhotoHtml(p, !!(full || opts?.eager)) : photo ? `<a href="#/post/${esc(p.id)}" class="photo ig-ph" data-post-photo="${esc(p.id)}" style="aspect-ratio:${phRatio(photo)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo, false, { eager: !!(full || opts?.eager) })}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : `<div class="ig-text">${esc(p.body || '')}</div>`}
@@ -2636,7 +2645,7 @@ function postCardV26(p, full = false) {
   if (p.reportedByMe) return `<div class="empty">You reported this post. A moderator will review it.</div>`;
   const photo = p.photos?.[0];
   return `<article class="post" aria-label="Post by ${esc(p.author.displayName)}">
-    <div class="post-h">${av(p.author)}<div class="meta"><div>${nameB(p.author)}</div><div class="l2">${esc(p.author.title || '')} · ${esc(p.city)} · ${ago(p.createdAt)}</div></div>
+    <div class="post-h">${av(p.author)}<div class="meta"><div>${nameB(p.author)}</div><div class="l2">${[p.author.title, p.city ? [p.city, p.region].filter(Boolean).join(', ') : '', ago(p.createdAt)].filter(Boolean).map((x) => esc(x)).join(' · ')}</div></div>
       ${connectPill(p.author)}
       <button class="iconbtn" style="width:34px;height:34px;border:0;background:transparent" type="button" data-action="post-menu" data-id="${esc(p.id)}" aria-label="More options">${icon('i-more')}</button></div>
     ${photo ? `<a href="#/post/${esc(p.id)}" class="photo" data-post-photo="${esc(p.id)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo)}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : ''}
@@ -2785,15 +2794,18 @@ const AI_PRIVACY = 'Optional AI suggestions use Cloudflare Workers AI (not store
 function viewCompose() {
   const ph = S.compose.photo, crop = S.compose.crop || 'orig', scenes = Object.keys(SCENES), multi = (S.compose.photos || []).length > 1;
   const thumbs = LIVE ? '' : `<div class="cp2-demo"><div class="xs muted">Or try a demo photo</div><div class="thumbs" role="group" aria-label="Demo illustrations">${scenes.map((k) => `<button type="button" data-action="pick-scene" data-scene="${k}" aria-pressed="${ph?.scene === k}" aria-label="${esc(SCENES[k].label)}"><svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${SCENES[k].svg}</svg></button>`).join('')}</div></div>`;
-  const aiRow = ph ? `<div class="cp2-ai"><button type="button" class="ai-chip" data-action="ai-fill" ${S.compose.aiBusy ? 'disabled aria-busy="true"' : ''}>✨ ${S.compose.aiBusy ? 'Reading photo…' : (aiConsentGranted() ? 'AI fill' : 'Suggest caption with AI')}</button>${S.compose.ai ? `<span class="ai-hint" id="cp-ai-hint">Suggested by AI, edit anything <button type="button" data-action="ai-clear">Clear</button></span>` : ''}</div><p class="ai-note" id="cp-ai-note">${AI_PRIVACY}</p>` : '';
-  return `<form data-form="create-post" class="stack compose2${S.compose.aiBusy ? ' ai-busy' : ''}">
-    ${S.compose.aiHint && !isEmployer() ? '<div class="cp2-tip"><span aria-hidden="true">✨</span><span>Pick a job photo and tap <b>Suggest caption with AI</b> if you want a draft caption.</span></div>' : ''}
-    ${S.compose.clipJob ? clipJobHtml() : ph ? `<div class="cp2-prev crop-${crop}${ph.type === 'video' ? ' is-clip' : ''}" id="cp-preview">${ph.type === 'video' ? composeClipHtml(ph) : photoHtml(ph, false)}${multi ? '' : `<button type="button" class="cp2-x" id="cp-clear" data-action="clear-photo" aria-label="Remove photo">${icon('i-x')}</button><label class="cp2-swap">Change<input type="file" accept="image/*,video/*" class="sr-only" data-action="pick-photo"></label>`}</div>${cpStrip()}
+  const clipBusy = !!S.compose.clipJob;
+  const aiReadLabel = ph?.type === 'video' ? 'Reading video…' : 'Reading photo…';
+  const aiRow = ph && !clipBusy ? `<div class="cp2-ai"><button type="button" class="ai-chip" data-action="ai-fill" ${S.compose.aiBusy ? 'disabled aria-busy="true"' : ''}>✨ ${S.compose.aiBusy ? aiReadLabel : (aiConsentGranted() ? 'AI fill' : 'Suggest caption with AI')}</button>${S.compose.ai ? `<span class="ai-hint" id="cp-ai-hint">Suggested by AI, edit anything <button type="button" data-action="ai-clear">Clear</button></span>` : ''}</div><p class="ai-note" id="cp-ai-note">${AI_PRIVACY}</p>` : '';
+  return `<form data-form="create-post" class="stack compose2${S.compose.aiBusy ? ' ai-busy' : ''}${clipBusy ? ' is-clip-busy' : ''}">
+    ${S.compose.aiHint && !isEmployer() ? '<div class="cp2-tip"><span aria-hidden="true">✨</span><span>Pick a job photo or video and tap <b>Suggest caption with AI</b> if you want a draft caption.</span></div>' : ''}
+    ${clipBusy ? clipJobHtml() : ph ? `<div class="cp2-prev crop-${crop}${ph.type === 'video' ? ' is-clip' : ''}" id="cp-preview">${ph.type === 'video' ? composeClipHtml(ph) : photoHtml(ph, false)}${multi ? '' : `<button type="button" class="cp2-x" id="cp-clear" data-action="clear-photo" aria-label="Remove ${ph.type === 'video' ? 'video' : 'photo'}">${icon('i-x')}</button><label class="cp2-swap">Change<input type="file" accept="image/*,video/*" class="sr-only" data-action="pick-photo"></label>`}</div>${cpStrip()}
       ${ph.type === 'upload' ? `<div class="seg cp2-crop" role="group" aria-label="Crop">${[['orig', 'Original'], ['square', 'Square'], ['portrait', '4:5']].map(([k, l]) => `<button type="button" data-action="cp-crop" data-v="${k}" aria-pressed="${crop === k}">${l}</button>`).join('')}</div>` : ''}`
-    : `<label class="cp2-pick" id="cp-preview">${icon('i-camera')}<b>Choose photos or a clip</b><span class="xs muted">Up to ${MAX_POST_PHOTOS()} photos, or a walkthrough up to 3 minutes. Or just write below</span><input type="file" accept="image/*,video/*" multiple class="sr-only" data-action="pick-photo"></label>${thumbs}`}
+    : `<label class="cp2-pick" id="cp-preview">${icon('i-camera')}<b>Choose photos or a video</b><span class="xs muted">Up to ${MAX_POST_PHOTOS()} photos, or a video up to 3 minutes. Or just write below</span><input type="file" accept="image/*,video/*" multiple class="sr-only" data-action="pick-photo"></label>${thumbs}`}
     ${aiRow}
     <div class="field"><label for="cp-body" class="sr-only">Caption</label><textarea id="cp-body" name="body" class="input cp2-cap" maxlength="2000" placeholder="${ph ? 'Write a caption…' : 'What did you build, fix, catch or haul?'}"></textarea></div>
     <div class="cp2-cats" role="radiogroup" aria-label="Type of post">${Object.entries(CATEGORIES).map(([k, l], i) => `<label class="chip"><input type="radio" name="category" value="${k}" ${i === 0 ? 'checked' : ''} class="sr-only"> ${esc(l)}</label>`).join('')}</div>
+    ${composeLocHtml()}
     ${audienceHtml()}
     ${(S.coMine || []).length ? `<div class="field"><label for="cp-company">Post with company <span class="duo-pill sm">DUO PROOF</span></label><select id="cp-company" name="companyId" class="input"><option value="">Personal only</option>${(S.coMine || []).map((co) => `<option value="${esc(co.id)}">${esc(co.name)}${co.city ? ' · ' + esc(co.city) : ''}</option>`).join('')}</select><div class="xs muted" style="margin-top:4px">Shows both you and the company together on Proof, the Company Page, and your Passport.</div></div>` : ''}
     ${isEmployer() ? '' : `<label class="card pp-toggle" for="cp-pp"><span class="grow"><b class="sm">Add to my Passport</b><span class="xs muted" id="cp-pp-note" data-t="Saves it as finished work. Needs a photo or clip.">${crewById(S.compose.crewId)?.crew_only ? 'Passport entries are public, so crew-only posts stay out of your Passport.' : 'Saves it as finished work. Needs a photo or clip.'}${(S.compose.photos || []).length > 6 ? ' Your Passport keeps the first 6 photos.' : ''}</span></span><span class="switch"><input type="checkbox" id="cp-pp" name="addToPassport" ${crewById(S.compose.crewId)?.crew_only ? 'disabled' : 'checked'}><span class="tr"></span></span></label>`}
@@ -2801,7 +2813,7 @@ function viewCompose() {
       <div class="field"><label for="cp-tags">Tags</label><input id="cp-tags" name="tags" class="input" placeholder="electrical, bozeman, elk" autocomplete="off"></div>
       ${isEmployer() ? '' : `<div class="field"><label for="cp-ppd">Passport line</label><input id="cp-ppd" name="ppDesc" class="input" maxlength="160" placeholder="Ran 200A service upgrade, panel swap, residential" autocomplete="off"><input type="hidden" id="cp-ppt" name="ppTrade"></div>`}
       ${ph && !LIVE ? thumbs : ''}</div></details>
-    <button class="btn gold block" type="submit" id="cp-share">${audienceShare()}</button>
+    <button class="btn gold block" type="submit" id="cp-share" ${clipBusy ? 'disabled aria-busy="true"' : ''}>${clipBusy ? 'Uploading…' : audienceShare()}</button>
     <p class="xs muted" style="margin:0;text-align:center">Real names. Real work.</p></form>`;
 }
 function viewUser() {
@@ -3388,10 +3400,24 @@ function renderSheet(sh) {
       <div class="xs muted" style="word-break:break-all">${esc(url.replace(/^https?:\/\//, ''))}</div>
       <div class="row wrap" style="justify-content:center;gap:8px">${typeof navigator !== 'undefined' && navigator.share ? `<button class="btn gold small" type="button" data-action="share-invite" data-url="${esc(url)}">${icon('i-send')} Share</button>` : ''}<button class="btn small ${typeof navigator !== 'undefined' && navigator.share ? 'ghost' : 'gold'}" type="button" data-action="copy" data-text="${esc(`Join me on Kallus, where the trades connect: ${url}`)}">${icon('i-link')} Copy invite</button></div></div>`;
   }
+  if (k === 'edit-post-loc') {
+    const p = [...(S.feed || []), S.post, ...(S.userPosts || []), ...(S.crewPosts || [])].find((x) => x && x.id === sh.id);
+    const profTown = S.me?.city ? [S.me.city, S.me.region].filter(Boolean).join(', ') : '';
+    return `${sheetHead(p?.city ? 'Edit post location' : 'Add post location')}<form data-form="edit-post-loc" data-id="${esc(sh.id)}" class="stack">
+      <div class="xs muted">${p?.city ? `Current: <b>${esc([p.city, p.region].filter(Boolean).join(', '))}</b>` : 'Currently no location on this post.'}</div>
+      ${profTown ? `<div class="row wrap" style="gap:6px"><button type="button" class="btn small ghost" data-action="epl-use-profile">${icon('i-pin')} Use ${esc(profTown)}</button></div>` : ''}
+      <div class="field"><label for="epl-c">Town or city</label><input id="epl-c" name="city" data-place="epl" class="input" value="${esc(p?.city || '')}" placeholder="e.g. Bozeman" autocomplete="off"></div>
+      <div class="field"><label for="epl-r">State or region</label><input id="epl-r" name="region" class="input" value="${esc(p?.region || '')}" placeholder="e.g. MT" autocomplete="off"></div>
+      <input type="hidden" id="epl-k" name="country" value="">
+      <p class="xs muted" style="margin:0">Shown on your post · Town only—skip private addresses or NDA sites.</p>
+      <div class="row wrap" style="gap:8px"><button class="btn gold grow" type="submit">Save location</button>${p?.city ? `<button class="btn ghost" type="button" data-action="clear-post-loc" data-id="${esc(sh.id)}">Remove</button>` : ''}</div>
+    </form>`;
+  }
   if (k === 'post-menu') {
     const p = [...(S.feed || []), S.post, ...(S.userPosts || [])].find((x) => x && x.id === sh.id); const mine = p?.authorId === meId() || p?.author?.id === meId();
     return `${sheetHead('Post options')}<div>
       <button class="opt" type="button" data-action="copy" data-text="${esc(`${CONFIG.publicBase}/post/${sh.id}`)}">${icon('i-link')} Copy link</button>
+      ${mine ? `<button class="opt" type="button" data-action="open-sheet" data-sheet="edit-post-loc" data-id="${esc(sh.id)}">${icon('i-pin')} ${p?.city ? 'Edit location' : 'Add location'}</button>` : ''}
       ${mine ? `<button class="opt bad" type="button" data-action="delete-post" data-id="${esc(sh.id)}">${icon('i-x')} Delete post</button>` : `<button class="opt bad" type="button" data-action="open-sheet" data-sheet="report" data-id="${esc(sh.id)}">${icon('i-flag')} Report post</button>${p?.author ? `<button class="opt bad" type="button" data-action="block-user" data-id="${esc(p.author.id)}" data-name="${esc(p.author.displayName)}">${icon('i-shield')} Block ${esc(p.author.displayName)}</button>` : ''}`}</div>`;
   }
   if (k === 'crew-invite' && S.crewPage) {
@@ -4471,22 +4497,35 @@ const FORMS = {
     void name;
   },
   search: async (fd) => { S.search.q = String(fd.get('q') || ''); await runSearch(); document.getElementById('sq')?.blur(); },
+  'edit-post-loc': async (fd, form) => {
+    const id = form.dataset.id, city = String(fd.get('city') || '').trim(), region = String(fd.get('region') || '').trim(), country = String(fd.get('country') || '').trim();
+    let loc = { city: null, region: null, lat: null, lng: null };
+    if (city) {
+      const pl = resolvePlace({ city, region, country }, S.placeKnown);
+      if (pl.error) return toast(pl.error, true);
+      loc = { city: pl.city, region: pl.region || null, lat: pl.lat ?? null, lng: pl.lng ?? null };
+    }
+    const r = await run(() => KallusAPI.updatePostLocation(id, meId(), loc), loc.city ? 'Post location updated' : 'Location removed from post');
+    if (!r) return;
+    S.sheet = null; swrInvalidate('feed:'); S.feed = null; await refresh({ base: false });
+  },
   'create-post': async (fd) => {
     if (S.compose.photo?.type === 'video' && S.compose.photo.clip?.provider === 'stream' && !S.compose.photo.clip.uid) {
       try { await prepareClipForPost(S.compose.photo.clip); }
-      catch (e) { if (!e?.cancelled) toast(e?.status === 503 ? 'Walkthrough uploads aren’t available yet. Try again later.' : (e?.message || 'Upload failed. Check your signal and tap Post to retry.'), true); else toast('Upload cancelled. Your walkthrough is still here.'); return; }
+      catch (e) { if (!e?.cancelled) toast(e?.status === 503 ? 'Video uploads aren’t available yet. Try again later.' : (e?.message || 'Upload failed. Check your signal and tap Post to retry.'), true); else toast('Upload cancelled. Your video is still here.'); return; }
     }
-    const d = { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: (S.compose.photo?.type === 'upload' && (S.compose.photos || []).length > 1) ? S.compose.photos.slice(0, MAX_POST_PHOTOS()) : S.compose.photo ? [S.compose.photo.type === 'video' ? { type: 'upload', src: S.compose.photo.src, alt: 'Clip poster' } : S.compose.photo] : [], video: S.compose.photo?.type === 'video' ? S.compose.photo.clip : null, crewId: fd.get('crewId') && fd.get('crewId') !== ONLY_ME ? fd.get('crewId') : null, onlyMe: composeOnlyMe() && fd.get('crewId') === ONLY_ME, companyId: String(fd.get('companyId') || '') || null };
+    const loc = S.compose.loc || null;
+    const d = { category: fd.get('category'), body: fd.get('body').trim(), tags: String(fd.get('tags') || '').split(/[,\s]+/).map((t) => t.replace(/^#/, '').toLowerCase()).filter(Boolean).slice(0, 8), photos: (S.compose.photo?.type === 'upload' && (S.compose.photos || []).length > 1) ? S.compose.photos.slice(0, MAX_POST_PHOTOS()) : S.compose.photo ? [S.compose.photo.type === 'video' ? { type: 'upload', src: S.compose.photo.src, alt: 'Video thumbnail' } : S.compose.photo] : [], video: S.compose.photo?.type === 'video' ? S.compose.photo.clip : null, crewId: fd.get('crewId') && fd.get('crewId') !== ONLY_ME ? fd.get('crewId') : null, onlyMe: composeOnlyMe() && fd.get('crewId') === ONLY_ME, companyId: String(fd.get('companyId') || '') || null, locationExplicit: true, city: loc?.city || null, region: loc?.region || null, lat: loc?.lat ?? null, lng: loc?.lng ?? null };
     if (d.onlyMe) d.companyId = null;
     const toPP = !isEmployer() && ((d.onlyMe && d.photos.length > 0) || (fd.get('addToPassport') === 'on' && d.photos.length > 0 && !crewById(d.crewId)?.crew_only));
     let p;
     if (toPP) {   // one upload: work entry + linked Vibe post (keeps the chosen category and the full caption)
       const me = S.me || {};
-      p = await run(() => KallusAPI.addWorkEntry(meId(), { description: String(fd.get('ppDesc') || '').trim().slice(0, 280) || d.body.slice(0, 280) || CATEGORIES[d.category] || 'Finished work', trade: me.trade || (tradeLabel(fd.get('ppTrade')) ? fd.get('ppTrade') : null), town: me.city, region: me.region, tags: d.tags.join(','), crewId: d.crewId || null, companyId: d.companyId || null, onlyMe: !!d.onlyMe, photos: d.photos, video: d.video, alsoPost: true, postCategory: d.category, postBody: d.body }),
+      p = await run(() => KallusAPI.addWorkEntry(meId(), { description: String(fd.get('ppDesc') || '').trim().slice(0, 280) || d.body.slice(0, 280) || CATEGORIES[d.category] || 'Finished work', trade: me.trade || (tradeLabel(fd.get('ppTrade')) ? fd.get('ppTrade') : null), town: loc?.city || me.city, region: loc?.city ? (loc.region || '') : me.region, tags: d.tags.join(','), crewId: d.crewId || null, companyId: d.companyId || null, onlyMe: !!d.onlyMe, photos: d.photos, video: d.video, alsoPost: true, postCategory: d.category, postBody: d.body, locationExplicit: true, postCity: loc?.city || null, postRegion: loc?.region || null, postLat: loc?.lat ?? null, postLng: loc?.lng ?? null }),
         (x) => (d.onlyMe ? 'Saved to your Passport. Only you can see it.' : x.postFailed ? 'Added to your Passport. The Proof post didn’t go through.' : 'Posted to Proof and added to your Passport'));
       if (p) S.pp = null;
     } else p = await run(() => KallusAPI.createPost(meId(), d), d.onlyMe ? 'Saved to your Passport. Only you can see it.' : crewById(d.crewId)?.crew_only ? 'Shared with ' + crewById(d.crewId).name + ' only. Only crew members can see it.' : 'Posted to Proof');
-    if (p) { S.compose.aiHint = false; S.compose.photo = null; S.compose.photos = []; { const cc = crewById(d.crewId); S.compose.crewId = null; S.compose.onlyMe = false; S.feedTab = 'everyone'; S.feedCat = 'all'; go(d.onlyMe ? '#/passport' : cc?.crew_only ? crewHref(cc) : '#/proof'); } }
+    if (p) { S.compose.aiHint = false; S.compose.ai = null; S.compose.aiSug = null; S.compose.photo = null; S.compose.photos = []; S.compose.loc = null; S.compose.locOpen = false; S.feed = null; swrInvalidate('feed:'); { const cc = crewById(d.crewId); S.compose.crewId = null; S.compose.onlyMe = false; S.feedTab = 'everyone'; S.feedCat = 'all'; go(d.onlyMe ? '#/passport' : cc?.crew_only ? crewHref(cc) : '#/proof'); } }
   },
   report: async (fd, form) => { const r = await run(() => KallusAPI.reportPost(form.dataset.id, meId(), { reason: fd.get('reason'), note: fd.get('note') }), 'Thanks. We’ll review it, and it’s hidden from your feed.'); if (r !== undefined) { S.sheet = null; if (S.route === 'post') go('#/proof'); else refresh(); } },
   'log-hours': async (fd) => {
@@ -4774,7 +4813,7 @@ ACTIONS['ai-clear'] = () => {
   const tr = f?.querySelector('#cp-ppt'); if (tr) tr.value = '';
   S.compose.ai = null; updateComposePreview(); document.getElementById('cp-body')?.focus();
 };
-{ const cp = ACTIONS['clear-photo']; ACTIONS['clear-photo'] = (d) => { aiSeq++; S.compose.aiBusy = false; S.compose.aiKey = null; cp(d); }; }
+{ const cp = ACTIONS['clear-photo']; ACTIONS['clear-photo'] = (d) => { aiSeq++; S.compose.aiBusy = false; S.compose.aiKey = null; S.compose.ai = null; S.compose.aiSug = null; cp(d); }; }
 document.addEventListener('change', (e) => { if (e.isTrusted && e.target.name === 'category' && e.target.closest?.('form[data-form="create-post"]')) S.compose.catTouched = true; });
 {
   const fcp2 = FORMS['create-post'];
@@ -4923,9 +4962,14 @@ function clipJobHtml() {
   const j = S.compose.clipJob;
   if (j.stage === 'upload') {
     const pct = Math.max(0, Math.min(100, Math.round(j.pct || 0)));
-    return `<div class="cp2-clipjob" id="cp-preview" role="status" aria-live="polite"><b class="sm">${esc(j.label || 'Uploading your walkthrough…')} ${pct}%</b><div class="prog"><span id="cp-clip-p" style="width:${pct}%"></span></div><span class="xs muted">${esc(j.note || 'Keep Kallus open until the upload finishes.')}</span>${j.cancel ? '<button class="btn small" type="button" data-action="clip-upload-cancel">Cancel upload</button>' : ''}</div>`;
+    return `<div class="cp2-clipjob" id="cp-preview" role="status" aria-live="polite"><b class="sm">${esc(j.label || 'Uploading video…')} ${pct}%</b><div class="prog"><span id="cp-clip-p" style="width:${pct}%"></span></div><span class="xs muted">${esc(j.note || 'Keep Kallus open until the upload finishes.')}</span>${j.cancel ? '<button class="btn small" type="button" data-action="clip-upload-cancel">Cancel upload</button>' : ''}</div>`;
   }
-  return `<div class="cp2-clipjob" id="cp-preview" role="status"><b class="sm">Preparing your walkthrough…</b><div class="prog"><span id="cp-clip-p" style="width:${j.pct || 0}%"></span></div><span class="xs muted">Reading your video…</span></div>`;
+  if (j.stage === 'process') {
+    const hasPct = j.pct != null && Number.isFinite(Number(j.pct)) && Number(j.pct) > 0;
+    const pct = hasPct ? Math.max(1, Math.min(99, Math.round(Number(j.pct)))) : 0;
+    return `<div class="cp2-clipjob" id="cp-preview" role="status" aria-live="polite"><div class="cp2-cj-h"><span class="clip-spin" aria-hidden="true"></span><b class="sm">${esc(j.label || 'Processing video…')}${hasPct ? ' ' + pct + '%' : ''}</b></div><div class="prog${hasPct ? '' : ' is-indet'}"><span id="cp-clip-p" style="width:${hasPct ? pct + '%' : '38%'}"></span></div><span class="xs muted">${esc(j.note || 'Almost there. This usually takes less than a minute.')}</span></div>`;
+  }
+  return `<div class="cp2-clipjob" id="cp-preview" role="status" aria-live="polite"><div class="cp2-cj-h"><span class="clip-spin" aria-hidden="true"></span><b class="sm">${esc(j.label || 'Preparing video…')}</b></div><div class="prog is-indet"><span id="cp-clip-p" style="width:38%"></span></div><span class="xs muted">${esc(j.note || 'Reading your video…')}</span>${j.cancel ? '<button class="btn small ghost" type="button" data-action="clip-prepare-cancel">Cancel</button>' : ''}</div>`;
 }
 const clipRerender = () => { if (document.querySelector('#view form[data-form="create-post"]')) updateComposePreview(); else render(); };
 const onceEv = (el, ev, ms) => new Promise((res, rej) => { const t = setTimeout(() => { el.removeEventListener(ev, h); rej(new Error(ev + ' timeout')); }, ms); const h = () => { clearTimeout(t); el.removeEventListener('error', er); res(); }; const er = () => { clearTimeout(t); rej(new Error('video error')); }; el.addEventListener(ev, h, { once: true }); el.addEventListener('error', er, { once: true }); });
@@ -4959,7 +5003,7 @@ function posterFallback(w = 1080, h = 1350) {
   const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, '#2b3138'); grd.addColorStop(1, '#14181c'); g.fillStyle = grd; g.fillRect(0, 0, w, h);
   g.fillStyle = 'rgba(235,204,140,.95)'; g.beginPath(); g.arc(w / 2, h / 2 - 40, 120, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#14181c'; g.beginPath(); g.moveTo(w / 2 - 38, h / 2 - 105); g.lineTo(w / 2 + 62, h / 2 - 40); g.lineTo(w / 2 - 38, h / 2 + 25); g.closePath(); g.fill();
-  g.fillStyle = '#f3f1ec'; g.font = '700 64px system-ui, -apple-system, sans-serif'; g.textAlign = 'center'; g.fillText('Jobsite walkthrough', w / 2, h / 2 + 190);
+  g.fillStyle = '#f3f1ec'; g.font = '700 64px system-ui, -apple-system, sans-serif'; g.textAlign = 'center'; g.fillText('Video clip', w / 2, h / 2 + 190);
   return c.toDataURL('image/jpeg', 0.85);
 }
 
@@ -4970,7 +5014,7 @@ async function streamApi(path, { method = 'GET', body, auth = true } = {}) {
   if (body !== undefined) headers['content-type'] = 'application/json';
   const r = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, cache: 'no-store' });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(j.error || 'Walkthrough service unavailable'); e.status = r.status; throw e; }
+  if (!r.ok) { const e = new Error(j.error || 'Video service unavailable'); e.status = r.status; throw e; }
   return j;
 }
 async function streamDelete(uid) { if (/^[a-f0-9]{32}$/.test(uid || '')) await streamApi('/api/stream/video/' + uid, { method: 'DELETE' }); }
@@ -4983,31 +5027,56 @@ function loadTus() {
 let hlsLib = null;
 const loadHls = () => (hlsLib ||= import('/vendor/hls.light.mjs').then((m) => m.default).catch((e) => { hlsLib = null; throw e; }));
 
-// Upload progress UI inside the compose preview.
-function clipProgress(label, pct, note, cancel = true) {
-  S.compose.clipJob = { stage: 'upload', label, pct, note, cancel };
+// Upload & processing progress UI inside the compose preview (v131: monotonic, honest processing, background guard).
+let clipUploadAbort = null, clipPickSeq = 0, clipBgHit = false;
+function clipProgress(label, pct, note, cancel = true, stage = 'upload') {
+  const prev = S.compose.clipJob;
+  const sameStage = prev && prev.stage === stage;
+  S.compose.clipJob = { stage, label, pct, note, cancel };
   const box = document.getElementById('cp-preview');
-  const canPatch = box && box.classList.contains('cp2-clipjob') && !!box.querySelector('[data-action="clip-upload-cancel"]') === cancel;
+  const form = box?.closest('form[data-form="create-post"]');
+  const canPatch = box && box.classList.contains('cp2-clipjob') && sameStage && !!box.querySelector('[data-action="clip-upload-cancel"]') === cancel && form?.classList.contains('is-clip-busy');
   if (canPatch) {
-    const p = Math.max(0, Math.min(100, Math.round(pct || 0)));
-    const b = box.querySelector('b'); if (b) b.textContent = `${label} ${p}%`;
-    const bar = document.getElementById('cp-clip-p'); if (bar) bar.style.width = p + '%';
+    const hasPct = pct != null && Number.isFinite(Number(pct)) && (stage === 'upload' || Number(pct) > 0);
+    const p = hasPct ? Math.max(0, Math.min(stage === 'process' ? 99 : 100, Math.round(Number(pct)))) : 0;
+    const b = box.querySelector('b'); if (b) b.textContent = hasPct ? `${label} ${p}%` : label;
+    const prog = box.querySelector('.prog');
+    if (prog) prog.classList.toggle('is-indet', !hasPct);
+    const bar = document.getElementById('cp-clip-p'); if (bar) bar.style.width = (hasPct ? p : 38) + '%';
     const n = box.querySelector('.xs'); if (n && note) n.textContent = note;
   } else clipRerender();
 }
-let clipUploadAbort = null;
 ACTIONS['clip-upload-cancel'] = () => { clipUploadAbort?.(); };
+ACTIONS['clip-prepare-cancel'] = () => { clipPickSeq++; S.compose.clipJob = null; clipRerender(); toast('Video selection cancelled.'); };
+window.addEventListener('beforeunload', (e) => { if (S.compose.clipJob?.stage === 'upload') { e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('visibilitychange', () => {
+  if (S.compose.clipJob?.stage !== 'upload') return;
+  if (document.hidden) clipBgHit = true;
+  else if (clipBgHit) clipProgress(S.compose.clipJob.label, S.compose.clipJob.pct, 'Resuming upload… Keep Kallus open until it finishes.', true, 'upload');
+});
+
+async function streamFetchThumbDataUrl(uid) {
+  const headers = {};
+  const tok = (await KallusAPI.getSession().catch(() => null))?.access_token;
+  if (tok) headers.authorization = 'Bearer ' + tok;
+  const r = await fetch('/api/stream/thumb/' + uid, { headers, cache: 'no-store' });
+  if (!r.ok) return null;
+  const blob = await r.blob();
+  if (!blob || blob.size < 200) return null;
+  return await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(typeof fr.result === 'string' ? fr.result : null); fr.onerror = () => res(null); fr.readAsDataURL(blob); });
+}
 
 async function streamUploadFile(file, onProg) {
   const tus = await loadTus();
   const { uid, uploadURL } = await streamApi('/api/stream/direct-upload', { method: 'POST', body: { size: file.size } });
+  let maxUp = 0;
   try {
     await new Promise((resolve, reject) => {
       const up = new tus.Upload(file, {
         uploadUrl: uploadURL, chunkSize: 50 * 1024 * 1024, retryDelays: [0, 1000, 3000, 5000, 10000, 20000],
-        metadata: { filename: file.name || 'walkthrough', filetype: file.type || 'video/mp4' },
+        metadata: { filename: file.name || 'video', filetype: file.type || 'video/mp4' },
         removeFingerprintOnSuccess: true,
-        onProgress: (sent, total) => onProg?.(total ? sent / total : 0),
+        onProgress: (sent, total) => { const f = total ? Math.max(maxUp, Math.min(1, sent / total)) : maxUp; maxUp = f; onProg?.(f); },
         onError: (e) => reject(e), onSuccess: () => resolve(),
       });
       clipUploadAbort = () => { try { up.abort(); } catch {} reject(Object.assign(new Error('Upload cancelled'), { cancelled: true })); };
@@ -5021,10 +5090,10 @@ async function streamWaitReady(uid, onTick) {
   const t0 = Date.now();
   for (;;) {
     const s = await streamApi('/api/stream/status/' + uid);
-    if (s.tooLong) throw Object.assign(new Error(`Walkthroughs can be up to ${WALK_MAX_LABEL} and this one is ${fmtDur(s.duration)}. Trim it in your Photos app, then pick it again.`), { fatal: true });
+    if (s.tooLong) throw Object.assign(new Error(`Videos can be up to ${WALK_MAX_LABEL} and this one is ${fmtDur(s.duration)}. Trim it in your Photos app, then pick it again.`), { fatal: true });
     if (s.state === 'ready' && s.readyToStream) return s;
     if (s.state === 'error') throw Object.assign(new Error('That video couldn’t be processed. Try recording it again with the camera.'), { fatal: true });
-    if (Date.now() - t0 > 10 * 60 * 1000) throw new Error('Your walkthrough is taking longer than usual to process. Tap Post to try again.');
+    if (Date.now() - t0 > 10 * 60 * 1000) throw new Error('Your video is taking longer than usual to process. Tap Post to try again.');
     onTick?.(s);
     await new Promise((r) => setTimeout(r, 2000));
   }
@@ -5034,80 +5103,148 @@ async function streamWaitReady(uid, onTick) {
 async function prepareClipForPost(clip) {
   if (!clip || clip.provider !== 'stream' || clip.uid) return clip;
   let uid = clip.pendingUid || null;
+  clipBgHit = false;
   try {
     if (!uid) {
-      clipProgress('Uploading your walkthrough…', 0);
-      uid = await streamUploadFile(clip.file, (f) => clipProgress('Uploading your walkthrough…', f * 100));
+      clipProgress('Uploading video…', 0, 'Keep Kallus open until the upload finishes.', true, 'upload');
+      uid = await streamUploadFile(clip.file, (f) => clipProgress('Uploading video…', f * 100, clipBgHit ? 'Resuming upload… Keep Kallus open until it finishes.' : 'Keep Kallus open until the upload finishes.', true, 'upload'));
       clip.pendingUid = uid;
     }
-    clipProgress('Processing your walkthrough…', 100, 'Almost there. This usually takes less than a minute.', false);
-    const s = await streamWaitReady(uid);
+    let maxProc = 0;
+    clipProgress('Processing video…', null, 'Almost there. This usually takes less than a minute.', false, 'process');
+    const s = await streamWaitReady(uid, (st) => {
+      const p = Number(st?.pctComplete);
+      if (Number.isFinite(p) && p > 0) {
+        maxProc = Math.max(maxProc, Math.min(99, Math.round(p)));
+        clipProgress('Processing video…', maxProc, 'Almost there. This usually takes less than a minute.', false, 'process');
+      }
+    });
     clip.uid = uid; clip.pendingUid = null;
     if (Number(s.duration) > 0) clip.duration = Math.round(Math.min(Number(s.duration), CLIP_MAX_S) * 10) / 10;
+    if (!clip.hasRealPoster && S.compose.photo?.type === 'video') {
+      const realThumb = await streamFetchThumbDataUrl(uid).catch(() => null);
+      if (realThumb) { S.compose.photo.src = realThumb; clip.hasRealPoster = true; }
+    }
     return clip;
   } catch (e) {
     if (e?.fatal && uid) { await streamDelete(uid).catch(() => {}); clip.pendingUid = null; }
+    if (!e?.cancelled && clipBgHit && !uid) throw new Error('Upload was paused when you left the app. Tap Post to try again.');
     throw e;
-  } finally { S.compose.clipJob = null; clipUploadAbort = null; clipRerender(); }
+  } finally { S.compose.clipJob = null; clipUploadAbort = null; clipBgHit = false; clipRerender(); }
 }
 
 async function pickClip(file) {
-  if (file.size > CLIP_SRC_MAX_B) { toast('That video is too big. Pick a shorter walkthrough.', true); return; }
+  if (file.size > CLIP_SRC_MAX_B) { toast('That video is too big. Pick a shorter video.', true); return; }
+  const seq = ++clipPickSeq;
+  S.compose.ai = null; S.compose.aiSug = null; S.compose.aiBusy = false; S.compose.aiKey = null;
+  S.compose.clipJob = { stage: 'prepare', label: 'Preparing video…', note: file.name ? `Reading ${file.name}…` : 'Reading your video…', cancel: true };
   if (S.route !== 'compose') go('#/compose');
+  else clipRerender();
   const url = URL.createObjectURL(file); let meta = null;
   try { meta = await clipMeta(url); } catch { meta = null; }   // some browsers can't decode HEVC here; Stream can, so keep going
-  if (meta && meta.duration > CLIP_MAX_S + 0.5) { URL.revokeObjectURL(url); toast(`Walkthroughs can be up to ${WALK_MAX_LABEL} and this one is ${fmtDur(meta.duration)}. Trim it in your Photos app, then pick it again.`, true); return; }
-  let poster = null;
-  if (meta) { try { poster = await clipFrame(url, Math.min(meta.duration / 3, 5)); } catch (e) { console.warn('poster frame', e); } }
+  if (seq !== clipPickSeq) { URL.revokeObjectURL(url); return; }
+  if (meta && meta.duration > CLIP_MAX_S + 0.5) { URL.revokeObjectURL(url); S.compose.clipJob = null; clipRerender(); toast(`Videos can be up to ${WALK_MAX_LABEL} and this one is ${fmtDur(meta.duration)}. Trim it in your Photos app, then pick it again.`, true); return; }
+  let poster = null, hasRealPoster = false;
+  if (meta) { try { poster = await clipFrame(url, Math.min(meta.duration / 3, 5)); hasRealPoster = !!poster; } catch (e) { console.warn('poster frame', e); } }
+  if (seq !== clipPickSeq) { URL.revokeObjectURL(url); return; }
   if (!poster) { const land = meta?.w && meta?.h && meta.w > meta.h; poster = posterFallback(land ? 1350 : 1080, land ? 1080 : 1350); }
   const old = S.compose.photo?.clip; if (old?.url && old.url !== url) URL.revokeObjectURL(old.url);
   if (old?.uid || old?.pendingUid) streamDelete(old.uid || old.pendingUid).catch(() => {});
   S.compose.clipJob = null;
   S.compose.photos = [];
-  S.compose.photo = { type: 'video', src: poster, alt: 'Work clip', clip: { provider: LIVE ? 'stream' : 'local', file, blob: file, url, duration: Math.round(Math.min(meta?.duration || 1, CLIP_MAX_S) * 10) / 10, mime: clipType(file.type || file.name?.split('.').pop()) } };
+  S.compose.photo = { type: 'video', src: poster, alt: 'Video clip', clip: { provider: LIVE ? 'stream' : 'local', file, blob: file, url, hasRealPoster, duration: Math.round(Math.min(meta?.duration || 1, CLIP_MAX_S) * 10) / 10, mime: clipType(file.type || file.name?.split('.').pop()) } };
   clipRerender(); if (aiConsentGranted()) aiFill();
 }
 { const cp = ACTIONS['clear-photo']; ACTIONS['clear-photo'] = (d) => { const c = S.compose.photo?.clip; if (c?.url) URL.revokeObjectURL(c.url); if (c?.uid || c?.pendingUid) streamDelete(c.uid || c.pendingUid).catch(() => {}); cp(d); }; }
 
 // ---- Stream playback: native HLS on iOS/Safari, hls.js elsewhere. Signed URLs come from /api/stream/play. ----
-const STREAM_PLAY = new Map();   // uid -> { t, hlsUrl }
+const STREAM_PLAY = new Map();   // uid -> { t, hlsUrl, thumbnailUrl }
 const HLS_INST = new WeakMap();
+const STREAM_HOST_RE = /^https:\/\/customer-[a-z0-9]+\.cloudflarestream\.com\//;
 async function streamPlayInfo(uid) {
   const c = STREAM_PLAY.get(uid); if (c && Date.now() - c.t < 90 * 60 * 1000) return c;
   const j = await streamApi('/api/stream/play/' + uid, { auth: true });
-  if (!/^https:\/\/customer-[a-z0-9]+\.cloudflarestream\.com\//.test(j.hlsUrl || '')) throw new Error('bad playback url');
-  const info = { t: Date.now(), hlsUrl: j.hlsUrl }; STREAM_PLAY.set(uid, info); return info;
+  if (!STREAM_HOST_RE.test(j.hlsUrl || '')) throw new Error('bad playback url');
+  const thumbnailUrl = STREAM_HOST_RE.test(j.thumbnailUrl || '') ? j.thumbnailUrl : null;
+  const info = { t: Date.now(), hlsUrl: j.hlsUrl, thumbnailUrl }; STREAM_PLAY.set(uid, info); return info;
 }
 const nativeHls = (v) => !!v.canPlayType('application/vnd.apple.mpegurl');
+function setClipBuffering(v, on) { const box = v?.closest?.('.clip'); if (box) box.classList.toggle('is-buffering', !!on); }
 async function attachStream(v) {
   const uid = v.dataset.stream; if (!uid || v.dataset.streamAttached === uid) return;
   v.dataset.streamAttached = uid;
   try {
-    const { hlsUrl } = await streamPlayInfo(uid);
+    const { hlsUrl, thumbnailUrl } = await streamPlayInfo(uid);
     if (!v.isConnected) return;
-    if (nativeHls(v)) { v.src = hlsUrl; return; }
+    if (thumbnailUrl) {
+      v.poster = thumbnailUrl;
+      const img = v.parentElement?.querySelector(':scope > img');
+      if (img && img.src !== thumbnailUrl) {
+        const probe = new Image();
+        probe.onload = () => { if (img.isConnected) { img.src = thumbnailUrl; img.classList.add('loaded'); } };
+        probe.src = thumbnailUrl;
+      }
+    }
+    const maybeStart = () => { if (v.isConnected && v.dataset.wantPlay === '1' && (!reduceMotion() || S.clipSound)) clipPlay(v); };
+    if (nativeHls(v)) { v.src = hlsUrl; maybeStart(); return; }
     const Hls = await loadHls();
     if (Hls?.isSupported()) {
       const h = new Hls({ maxBufferLength: 20, capLevelToPlayerSize: true, enableWorker: false }); HLS_INST.set(v, h);
-      h.on(Hls.Events.ERROR, (_, d) => { if (d?.fatal) { STREAM_PLAY.delete(uid); v.dataset.streamAttached = ''; } });
+      h.on(Hls.Events.ERROR, (_, d) => { if (d?.fatal) { STREAM_PLAY.delete(uid); v.dataset.streamAttached = ''; setClipBuffering(v, false); } });
       h.loadSource(hlsUrl); h.attachMedia(v);
-    } else v.src = hlsUrl;
-  } catch (e) { v.dataset.streamAttached = ''; }
+      maybeStart();
+    } else { v.src = hlsUrl; maybeStart(); }
+  } catch (e) { v.dataset.streamAttached = ''; setClipBuffering(v, false); }
 }
 function scanStreamVideos() { document.querySelectorAll('video[data-stream]').forEach((v) => { if (v.dataset.streamAttached !== v.dataset.stream) attachStream(v); }); }
 
-// Feed playback: one clip plays at a time, muted unless the member turned sound on, only while >= 60% visible.
-S.clipSound = false;
+// Feed playback: one clip plays at a time, muted unless the member turned sound on (persisted), only while >= 60% visible.
+const CLIP_SND_KEY = 'kallus.clipSound';
+S.clipSound = (() => { try { return localStorage.getItem(CLIP_SND_KEY) === '1'; } catch { return false; } })();
+const saveClipSound = (on) => { try { localStorage.setItem(CLIP_SND_KEY, on ? '1' : '0'); } catch {} };
 const CLIP_T = new Map();   // post id -> last time, so re-renders resume instead of restarting
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function syncClipUi() { document.querySelectorAll('.clip-snd').forEach((b) => { b.setAttribute('aria-pressed', String(!!S.clipSound)); b.setAttribute('aria-label', S.clipSound ? 'Mute' : 'Turn sound on'); b.innerHTML = SPK(!!S.clipSound); }); }
+function updateClipMediaSession(v) {
+  if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+  try {
+    if (!v || v.paused || v.muted) { navigator.mediaSession.playbackState = v && !v.paused ? 'playing' : 'paused'; return; }
+    const p = v.dataset.id ? findPost(v.dataset.id) : null;
+    const who = p?.author?.displayName || 'Kallus';
+    const cap = (p?.body || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+    const title = cap ? `${who} · ${cap}` : `${who} · Proof video`;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title, artist: 'Kallus', album: 'Proof',
+      artwork: [
+        { src: location.origin + '/icon-192.png', sizes: '192x192', type: 'image/png' },
+        { src: location.origin + '/icon-512.png', sizes: '512x512', type: 'image/png' },
+      ],
+    });
+    navigator.mediaSession.playbackState = 'playing';
+  } catch {}
+}
 function clipPlay(v) {
   document.querySelectorAll('video[data-clip]').forEach((o) => { if (o !== v && !o.paused) o.pause(); });
   v.muted = !S.clipSound;
-  const pr = v.play(); if (pr?.catch) pr.catch(() => { if (!v.muted) { v.muted = true; S.clipSound = false; syncClipUi(); v.play().catch(() => {}); } });
+  if (v.readyState < 3) setClipBuffering(v, true);
+  const pr = v.play();
+  if (pr?.then) pr.then(() => updateClipMediaSession(v)).catch(() => { if (!v.muted) { v.muted = true; S.clipSound = false; syncClipUi(); v.play().catch(() => {}); } setClipBuffering(v, false); });
 }
+['loadstart', 'waiting'].forEach((ev) => document.addEventListener(ev, (e) => { const v = e.target; if (v?.tagName === 'VIDEO' && v.dataset.clip && !v.paused) setClipBuffering(v, true); }, true));
+['playing', 'canplay', 'pause', 'error', 'ended'].forEach((ev) => document.addEventListener(ev, (e) => { const v = e.target; if (v?.tagName === 'VIDEO' && v.dataset.clip) { setClipBuffering(v, false); if (ev === 'playing' || ev === 'pause' || ev === 'ended') updateClipMediaSession(v); } }, true));
 const clipIO = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver((ents) => {
-  for (const en of ents) { const v = en.target; if (en.isIntersecting && en.intersectionRatio >= 0.6) { if (v.dataset.stream) attachStream(v); if (!reduceMotion() || S.clipSound) clipPlay(v); } else if (!v.paused && document.fullscreenElement !== v) v.pause(); }
+  for (const en of ents) {
+    const v = en.target;
+    if (en.isIntersecting && en.intersectionRatio >= 0.6) {
+      v.dataset.wantPlay = '1';
+      if (v.dataset.stream) attachStream(v);
+      if (!reduceMotion() || S.clipSound) clipPlay(v);
+    } else {
+      v.dataset.wantPlay = '';
+      if (!v.paused && document.fullscreenElement !== v) v.pause();
+      setClipBuffering(v, false);
+    }
+  }
 }, { threshold: [0, 0.6] }) : null;
 let clipScan = 0;
 new MutationObserver(() => { if (clipScan) return; clipScan = requestAnimationFrame(() => { clipScan = 0; document.querySelectorAll('video[data-clip]:not([data-io])').forEach((v) => { v.dataset.io = '1'; clipIO?.observe(v); }); scanStreamVideos(); }); }).observe(document.body, { childList: true, subtree: true });
@@ -5129,15 +5266,15 @@ document.addEventListener('timeupdate', (e) => { const v = e.target; if (v.datas
 })();
 document.addEventListener('visibilitychange', () => { if (document.hidden) document.querySelectorAll('video[data-clip]').forEach((v) => v.pause()); });
 function clipToggleSound(box) {
-  S.clipSound = !S.clipSound; const v = box.querySelector('video');
+  S.clipSound = !S.clipSound; saveClipSound(S.clipSound); const v = box.querySelector('video');
   document.querySelectorAll('video[data-clip]').forEach((o) => { if (o !== v) o.muted = true; });
-  if (v) { v.muted = !S.clipSound; if (v.paused) clipPlay(v); }
+  if (v) { v.muted = !S.clipSound; if (v.paused) clipPlay(v); else updateClipMediaSession(v); }
   syncClipUi();
 }
 ACTIONS['clip-sound'] = (d) => { const box = document.querySelector(`[data-clip-post="${CSS.escape(d.id)}"]`); if (box) clipToggleSound(box); };
 ACTIONS['clip-full'] = (d) => {
   const v = document.querySelector(`[data-clip-post="${CSS.escape(d.id)}"] video`); if (!v) return;
-  S.clipSound = true; v.muted = false; v.controls = true; syncClipUi();
+  S.clipSound = true; saveClipSound(true); v.muted = false; v.controls = true; syncClipUi();
   const off = () => { if (!document.fullscreenElement) { v.controls = false; document.removeEventListener('fullscreenchange', off); } };
   if (v.requestFullscreen) { v.requestFullscreen().then(() => document.addEventListener('fullscreenchange', off)).catch(() => {}); }
   else if (v.webkitEnterFullscreen) { v.addEventListener('webkitendfullscreen', () => { v.controls = false; }, { once: true }); v.webkitEnterFullscreen(); }
@@ -5156,7 +5293,58 @@ document.addEventListener('click', (e) => {   // single tap = sound on/off, doub
   clipTap = { id, t: setTimeout(() => { clipTap = null; clipToggleSound(box); }, 280) };
 }, true);
 
-// admin dashboard (v34) -------------------------------------------------------------------------------------------------
+// Optional town/region location picker for posts (v131: coarse town only, zero device GPS) ---------------------------------
+function composeProfileTown() {
+  const trip = (S.trips || []).find((t) => t.active);
+  if (trip?.city) return { city: trip.city, region: trip.region || '', country: trip.country || '', lat: trip.lat ?? null, lng: trip.lng ?? null };
+  if (S.me?.city) return { city: S.me.city, region: S.me.region || '', country: S.me.country || '', lat: S.me.lat ?? null, lng: S.me.lng ?? null };
+  return null;
+}
+function composeLocHtml() {
+  const loc = S.compose.loc, open = !!S.compose.locOpen, prof = composeProfileTown();
+  const profLabel = prof ? [prof.city, prof.region].filter(Boolean).join(', ') : '';
+  const locLabel = loc ? [loc.city, loc.region].filter(Boolean).join(', ') : '';
+  return `<div class="card cp2-loc">
+    <div class="cp2-loc-top">
+      <div class="grow">
+        <b class="sm">Town or region <span class="xs muted" style="font-weight:400">(optional)</span></b>
+        <div class="xs muted" style="margin-top:2px">Shown on your post · Town only—skip private addresses or NDA sites.</div>
+      </div>
+    </div>
+    ${loc && !open ? `<div class="cp2-loc-chips"><span class="pill cp2-loc-pill">${icon('i-pin')} ${esc(locLabel)}</span><button type="button" class="btn xs ghost" data-action="cp-loc-open">Change</button><button type="button" class="btn xs ghost" data-action="cp-loc-clear">Remove</button></div>`
+      : !open ? `<div class="cp2-loc-chips"><button type="button" class="btn xs" data-action="cp-loc-open">${icon('i-pin')} Add town (optional)</button>${profLabel ? `<button type="button" class="btn xs ghost" data-action="cp-loc-use-profile">Use ${esc(profLabel)}</button>` : ''}</div>`
+      : `<div class="cp2-loc-edit stack" style="gap:8px;margin-top:8px">
+          <div class="field" style="margin:0"><label for="cpl-c" class="sr-only">Town or city</label><input id="cpl-c" data-place="cpl" class="input" value="${esc(loc?.city || '')}" placeholder="Town or city (e.g. Bozeman)" autocomplete="off"></div>
+          <div class="field" style="margin:0"><label for="cpl-r" class="sr-only">State or region</label><input id="cpl-r" class="input" value="${esc(loc?.region || '')}" placeholder="State or region (e.g. MT)" autocomplete="off"></div>
+          <input type="hidden" id="cpl-k" value="">
+          <div class="row wrap" style="gap:6px"><button type="button" class="btn xs gold" data-action="cp-loc-apply">Set town</button>${profLabel ? `<button type="button" class="btn xs ghost" data-action="cp-loc-use-profile">Use ${esc(profLabel)}</button>` : ''}<button type="button" class="btn xs ghost" data-action="cp-loc-close">Cancel</button></div>
+        </div>`}
+  </div>`;
+}
+Object.assign(ACTIONS, {
+  'cp-loc-open': () => { S.compose.locOpen = true; updateComposePreview(); setTimeout(() => document.getElementById('cpl-c')?.focus(), 20); },
+  'cp-loc-close': () => { S.compose.locOpen = false; updateComposePreview(); },
+  'cp-loc-clear': () => { S.compose.loc = null; S.compose.locOpen = false; updateComposePreview(); },
+  'cp-loc-use-profile': () => { const p = composeProfileTown(); if (!p) return; S.compose.loc = p; S.compose.locOpen = false; updateComposePreview(); },
+  'cp-loc-apply': () => {
+    const c = (document.getElementById('cpl-c')?.value || '').trim(), r = (document.getElementById('cpl-r')?.value || '').trim(), k = (document.getElementById('cpl-k')?.value || '').trim();
+    if (!c) { S.compose.loc = null; S.compose.locOpen = false; updateComposePreview(); return; }
+    const pl = resolvePlace({ city: c, region: r, country: k }, S.placeKnown);
+    if (pl.error) return toast(pl.error, true);
+    S.compose.loc = { city: pl.city, region: pl.region || '', country: pl.country || '', lat: pl.lat ?? null, lng: pl.lng ?? null };
+    S.compose.locOpen = false; updateComposePreview();
+  },
+  'epl-use-profile': () => {
+    const p = composeProfileTown(); if (!p) return;
+    const ci = document.getElementById('epl-c'), ri = document.getElementById('epl-r'), ki = document.getElementById('epl-k');
+    if (ci) ci.value = p.city; if (ri) ri.value = p.region || ''; if (ki) ki.value = p.country && p.country !== 'US' ? p.country : '';
+  },
+  'clear-post-loc': async (d) => {
+    const r = await run(() => KallusAPI.updatePostLocation(d.id, meId(), { city: null, region: null, lat: null, lng: null }), 'Location removed from post');
+    if (!r) return;
+    S.sheet = null; swrInvalidate('feed:'); S.feed = null; await refresh({ base: false });
+  },
+});
 
 // admin dashboard (v34) -------------------------------------------------------------------------------------------------
 // Founder-only. The Admin entry and route show only when is_admin() says so; every number comes from admin_stats(), a

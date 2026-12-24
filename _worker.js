@@ -522,12 +522,12 @@ function streamState(v) {
 }
 async function streamRoute(req, env, url) {
   const p = url.pathname;
-  if (!streamReady(env)) return fail(503, 'Walkthrough uploads aren’t available yet');
+  if (!streamReady(env)) return fail(503, 'Video uploads aren’t available yet');
   const origin = req.headers.get('origin'); if (origin && origin !== url.origin) return fail(403, 'Wrong origin');
 
   if (p === '/api/stream/direct-upload') {
     if (req.method !== 'POST') return fail(405, 'POST only');
-    const user = await authUser(req); if (!user) return fail(401, 'Sign in to upload a walkthrough');
+    const user = await authUser(req); if (!user) return fail(401, 'Sign in to upload a video');
     const b = await req.json().catch(() => null);
     const size = Number(b?.size);
     if (!Number.isFinite(size) || size <= 0 || size > STREAM_MAX_BYTES || Math.floor(size) !== size) return fail(400, 'Bad upload size');
@@ -556,10 +556,10 @@ async function streamRoute(req, env, url) {
     const own = await fetch(SB + '/rest/v1/stream_uploads?uid=eq.' + uid + '&select=uid,status,duration,width,height', { headers: { apikey: ANON, authorization: user.auth } });
     const rows = own.ok ? await own.json().catch(() => []) : [];
     if (!rows.length) return fail(404, 'Upload not found');
-    if (rows[0].status === 'deleted') return fail(410, 'That walkthrough was removed');
+    if (rows[0].status === 'deleted') return fail(410, 'That video was removed');
     const r = await cfStream(env, '/' + uid);
     if (r.status === 404) return fail(404, 'Upload not found');
-    if (!r.ok) return fail(502, 'Couldn’t check the walkthrough');
+    if (!r.ok) return fail(502, 'Couldn’t check the video');
     const v = (await r.json().catch(() => null))?.result;
     const state = streamState(v);
     const duration = Number(v?.duration) > 0 ? Number(v.duration) : null;
@@ -588,6 +588,21 @@ async function streamRoute(req, env, url) {
     return json({ uid, hlsUrl: host + '/' + tok + '/manifest/video.m3u8', thumbnailUrl: host + '/' + tok + '/thumbnails/thumbnail.jpg?time=1s&height=720', expiresIn: 7200 });
   }
 
+  m = p.match(/^\/api\/stream\/thumb\/([a-f0-9]{32})$/);
+  if (m) {
+    if (req.method !== 'GET') return fail(405, 'GET only');
+    const uid = m[1], auth = bearerOf(req);
+    let allowed = (await sbRpc('stream_visible', { p_uid: uid }, auth)).data === true;
+    if (!allowed && auth) allowed = (await sbRpc('stream_owner_access', { p_uid: uid }, auth)).data === true;
+    if (!allowed) return fail(404, 'Not found');
+    const r = await cfStream(env, '/' + uid + '/token', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 600 }) });
+    const tok = r.ok ? (await r.json().catch(() => null))?.result?.token : null;
+    if (!tok) return fail(502, 'Thumbnail unavailable');
+    const tRes = await fetch(streamHost(env) + '/' + tok + '/thumbnails/thumbnail.jpg?time=1s&height=720');
+    if (!tRes.ok) return fail(502, 'Thumbnail unavailable');
+    return new Response(tRes.body, { status: 200, headers: { 'content-type': tRes.headers.get('content-type') || 'image/jpeg', 'cache-control': 'private, max-age=300', 'x-content-type-options': 'nosniff' } });
+  }
+
   m = p.match(/^\/api\/stream\/video\/([a-f0-9]{32})$/);
   if (m) {
     if (req.method !== 'DELETE') return fail(405, 'DELETE only');
@@ -596,7 +611,7 @@ async function streamRoute(req, env, url) {
     const chk = await sbRpc('stream_delete_check', { p_uid: uid }, user.auth);
     if (chk.data !== true) return fail(403, 'Not allowed');
     const r = await cfStream(env, '/' + uid, { method: 'DELETE' });
-    if (!r.ok && r.status !== 404) return fail(502, 'Couldn’t remove the walkthrough');
+    if (!r.ok && r.status !== 404) return fail(502, 'Couldn’t remove the video');
     await sbRpc('stream_mark_deleted', { p_uid: uid }, user.auth);
     return json({ uid, deleted: true });
   }
@@ -613,7 +628,7 @@ async function route(req, env, ctx) {
       return env.ASSETS.fetch(req);
     }
     if (url.pathname.startsWith('/api/m/')) return media(req, url, ctx);
-    if (url.pathname.startsWith('/api/stream/')) return streamRoute(req, env, url).catch(() => fail(502, 'Walkthrough service unavailable'));
+    if (url.pathname.startsWith('/api/stream/')) return streamRoute(req, env, url).catch(() => fail(502, 'Video service unavailable'));
     if (req.method !== 'POST') return fail(405, 'POST only');
     const o = req.headers.get('origin'); if (o && o !== url.origin) return fail(403, 'Wrong origin');
     if (url.pathname === '/api/hit') return hit(req, env, ctx).catch(() => noContent());
