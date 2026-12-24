@@ -2731,3 +2731,28 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 .cp2-loc-pill{display:inline-flex;align-items:center;gap:4px;background:rgba(212,164,69,.14);border:1px solid rgba(212,164,69,.42);color:var(--ink);font-weight:600;padding:4px 10px;border-radius:999px;font-size:12px}
 .cp2-loc-pill svg,.cp2-loc .btn svg{width:13px;height:13px}
 @media (prefers-reduced-motion:reduce){.clip-spin,.cp2-clipjob .prog.is-indet span,.cp2-clipfoot .prog.is-indet span,.clip.is-buffering::after{animation:none}}
+
+/* v133: Edit post sheet, menu pencil, Edited label */
+.opt .ep-ic{width:1.15em;height:1.15em;flex:none;display:inline-block}
+.ig-edited{white-space:nowrap;text-transform:none;letter-spacing:0;color:var(--muted,#6b6558);font-weight:500}
+.ep-form{gap:14px}
+.ep-form .field{margin:0}
+.ep-lbl{align-items:baseline;margin-bottom:6px}
+.ep-lbl label{margin:0}
+.ep-count{font-variant-numeric:tabular-nums}
+.ep-count.over{color:var(--bad,#b3261e);font-weight:700}
+.ep-cap{min-height:112px;resize:vertical;line-height:1.45}
+.ep-form .input:focus,.ep-form textarea:focus{outline:2px solid var(--gold,#c8963e);outline-offset:1px;border-color:var(--gold,#c8963e)}
+.ep-l{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
+.ep-cats{flex-wrap:wrap;overflow:visible;margin:0;padding:0}
+.ep-cats .chip{min-height:44px;display:inline-flex;align-items:center}
+.ep-cats .chip:has(input:focus-visible){outline:2px solid var(--gold,#c8963e);outline-offset:2px}
+.ep-loc .cp2-loc-chips .btn{min-height:44px}
+.ep-note{display:flex;gap:8px;align-items:flex-start;margin:0;line-height:1.4}
+.ep-note .i{flex:none;margin-top:1px}
+.ep-err{padding:10px 12px;border-radius:10px;background:#fdecea;color:#8c1d18;border:1px solid #f2b8b5;font-size:14px;line-height:1.4}
+.ep-err[hidden]{display:none}
+.ep-actions{display:flex;flex-direction:column;gap:8px;padding-bottom:4px}
+.ep-save,.ep-cancel{min-height:48px}
+.ep-save[disabled]{opacity:.55;cursor:not-allowed}
+.ep-save .ep-spin{display:inline-block;vertical-align:-3px;margin-right:6px;border-top-color:currentColor}

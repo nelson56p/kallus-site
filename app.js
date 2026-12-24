@@ -365,6 +365,13 @@ const sum = (a, f = (x) => x) => a.reduce((s, x) => s + f(x), 0);
 const fmtH = (h) => Number(h).toLocaleString('en-US', { maximumFractionDigits: 1 });
 const fmtDate = (d, o = { month: 'short', day: 'numeric', year: 'numeric' }) => (d ? new Date(d.length === 10 ? d + 'T12:00:00' : d).toLocaleDateString('en-US', o) : '—');
 const daysUntil = (d) => Math.ceil((new Date(d.length === 10 ? d + 'T12:00:00' : d) - Date.now()) / DAY);
+const EDIT_SVG = '<svg class="ep-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 7l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+function editedLabel(p) {
+  if (!p?.editedAt) return '';
+  const dt = new Date(p.editedAt); if (Number.isNaN(dt.getTime())) return '';
+  const when = dt.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return `<span class="ig-edited" title="Edited ${esc(when)}" aria-label="Edited ${esc(when)}"> · Edited</span>`;
+}
 const ago = (d) => { const m = Math.max(1, Math.round((Date.now() - new Date(d)) / 6e4)); if (m < 60) return `${m}m`; const h = Math.round(m / 60); if (h < 24) return `${h}h`; const dd = Math.round(h / 24); return dd < 7 ? `${dd}d` : fmtDate(d, { month: 'short', day: 'numeric' }); };
 const initials = (n) => n.split(/\s+/).map((s) => s[0]).join('').slice(0, 2).toUpperCase();
 const isoDate = (offsetDays = 0) => new Date(Date.now() + offsetDays * DAY).toISOString().slice(0, 10);
@@ -852,6 +859,18 @@ class MockAdapter {
     });
   }
   updatePostLocation(postId, userId, { city = null, region = null, lat = null, lng = null } = {}) { return this._io(() => { const p = this.db.posts.find((x) => x.id === postId); if (!p || p.authorId !== userId) throw new Error('Only the author can edit this'); p.city = city || null; p.region = city ? (region || null) : null; p.lat = city && lat != null ? Math.round(lat * 100) / 100 : null; p.lng = city && lng != null ? Math.round(lng * 100) / 100 : null; return this._post(p, userId); }); }
+  updatePost(postId, userId, { caption = '', category = 'work', tags = [], location } = {}) { return this._io(() => {
+    const p = this.db.posts.find((x) => x.id === postId); if (!p || p.authorId !== userId) throw new Error('Only the author can edit this post');
+    if (!CATEGORIES[category]) throw new Error('Pick a category');
+    const body = postEditCleanCaption(caption);
+    if (!body && !(p.photos || []).length) throw new Error('Write a caption or keep a photo on this post');
+    const tg = postEditTags(tags);
+    const changed = body !== (p.body || null) || category !== p.category || JSON.stringify(tg) !== JSON.stringify(p.tags || []);
+    p.body = body || ''; p.category = category; p.tags = tg;
+    if (location !== undefined) { const c = location?.city || null; p.city = c; p.region = c ? (location.region || null) : null; p.lat = c && location.lat != null ? Math.round(location.lat * 100) / 100 : null; p.lng = c && location.lng != null ? Math.round(location.lng * 100) / 100 : null; }
+    if (changed) p.editedAt = new Date().toISOString();
+    return this._post(p, userId);
+  }); }
   deletePost(postId, userId) { return this._io(() => { const p = this.db.posts.find((x) => x.id === postId); if (p?.authorId !== userId) throw new Error('Only the author can delete this'); this.db.posts = this.db.posts.filter((x) => x.id !== postId); }); }
   reportPost(postId, reporterId, { reason, note }) {
     return this._io(() => {
@@ -1386,7 +1405,7 @@ const Row = {
     companyId: r.company_id || null,
     company: r.company_id ? { id: r.company_id, name: r.company_name, slug: r.company_slug, logo_url: r.company_logo_url, verified: !!r.company_verified, trade: r.company_trade || null } : null,
     likeCount: r.like_count, commentCount: r.comment_count, liked: likedIds.has(r.id), reportedByMe: reportedIds.has(r.id),
-    onlyMe: !!r.only_me,
+    onlyMe: !!r.only_me, editedAt: r.edited_at || null,
     hourEntry: r.hour_entry_hours ? { hours: Number(r.hour_entry_hours), status: 'confirmed', confirmedByName: r.hour_entry_confirmed_by, workDate: r.hour_entry_date } : null }),
   comment: (r) => ({ id: r.id, postId: r.post_id, workEntryId: r.work_entry_id || null, parentId: r.parent_id || null, authorId: r.author_id, body: r.body, createdAt: r.created_at, author: Row.lite(r.author) }),
   entry: (r) => ({ id: r.id, workerId: r.worker_id, engagementId: r.engagement_id, workDate: r.work_date, hours: Number(r.hours), description: r.description, jobsite: r.jobsite, foremanName: r.foreman_name, foremanContact: r.foreman_contact, photos: (r.photo_paths || []).map((p) => ({ type: 'upload', src: p })), status: r.status, token: r.confirm_token, tokenExpiresAt: r.token_expires_at, confirmedByName: r.confirmed_by_name, confirmedAt: r.confirmed_at, foremanNote: r.foreman_note, createdAt: r.created_at }),
@@ -1694,6 +1713,14 @@ class SupabaseAdapter {
     await this._q(this.sb.from('posts').update({ location_explicit: true, city: city || null, region: city ? (region || null) : null, lat: city && lat != null ? lat : null, lng: city && lng != null ? lng : null }).eq('id', postId).eq('author_id', authorId));
     return this.getPost(postId, authorId);
   }
+  async updatePost(postId, authorId, { caption = '', category = 'work', tags = [], location } = {}) {
+    if (!CATEGORIES[category]) throw new Error('Pick a category');
+    const patch = { body: postEditCleanCaption(caption), category, tags: postEditTags(tags) };
+    if (location !== undefined) { const c = location?.city || null; Object.assign(patch, { location_explicit: true, city: c, region: c ? (location.region || null) : null, lat: c && location.lat != null ? location.lat : null, lng: c && location.lng != null ? location.lng : null }); }
+    const rows = await this._q(this.sb.from('posts').update(patch).eq('id', postId).eq('author_id', authorId).select('id'));
+    if (!rows?.length) throw new Error('Only the author can edit this post');
+    return this.getPost(postId, authorId);
+  }
   async deletePost(postId) {
     const r = await this._q(this.sb.from('posts').select('photo_paths, video_path, stream_uid').eq('id', postId).single()); await this._q(this.sb.from('posts').delete().eq('id', postId));
     if (r.stream_uid) await streamDelete(r.stream_uid).catch(() => {});
@@ -1824,7 +1851,7 @@ async function createAdapter() {
   return new MockAdapter({ latency: CONFIG.mockLatencyMs, storageKey: PREVIEW ? PREVIEW_DB_KEY : CONFIG.storageKey });   // v78: preview keeps its own demo data, apart from the signed-out demo
 }
 const API_METHODS = ['setCrewMemberRole', 'crewChatInbox', 'crewChatMute', 'crewChatMuteMember', 'dmInbox', 'dmUnread', 'dmOpen', 'dmThread', 'dmSend', 'dmMarkRead', 'dmRespond', 'dmDelete', 'dmSubscribe', 'dmSubscribeInbox', 'listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
-  'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'getStarted', 'onboardingMark', 'submitFeedback', 'adminFeedback', 'profileCredentials', 'userConnections', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'updatePostLocation', 'setOnlyMe', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'searchCompanies', 'setWorkCompany', 'respondWorkCompany', 'companyRequests', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'removePastShareLinks', 'getSharedPassport',
+  'updatePost', 'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'getStarted', 'onboardingMark', 'submitFeedback', 'adminFeedback', 'profileCredentials', 'userConnections', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'updatePostLocation', 'setOnlyMe', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'searchCompanies', 'setWorkCompany', 'respondWorkCompany', 'companyRequests', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'removePastShareLinks', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
   'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'sendReset', 'setPassword', 'signOut', 'completeOnboarding', 'createCompany', 'setHiring', 'joinCompany', 'getCompanyCode', 'docUrl'];
 const KallusAPI = {
@@ -2630,7 +2657,7 @@ function postCard(p, full = false, opts = {}) {
     </div>
     <div class="ig-b">${likesLine(p)}${photo ? captionHtml(p, full) : (p.tags?.length ? `<p class="ig-cap">${p.tags.map((t) => `<span class="ig-tag">#${esc(t)}</span>`).join(' ')}</p>` : '')}
       ${!full && p.commentCount ? `<button class="ig-vc" type="button" data-action="open-comments" data-id="${esc(p.id)}">${p.commentCount === 1 ? 'View 1 comment' : `View all ${p.commentCount} comments`}</button>` : ''}
-      <div class="ig-t">${ago(p.createdAt)}</div></div></article>`;
+      <div class="ig-t">${ago(p.createdAt)}${editedLabel(p)}</div></div></article>`;
 }
 function storiesRow() {   // crews + people, Instagram-style circles
   const mine = new Set((S.follows || []).filter((f) => f.targetType === 'crew').map((f) => f.targetId));
@@ -2645,7 +2672,7 @@ function postCardV26(p, full = false) {
   if (p.reportedByMe) return `<div class="empty">You reported this post. A moderator will review it.</div>`;
   const photo = p.photos?.[0];
   return `<article class="post" aria-label="Post by ${esc(p.author.displayName)}">
-    <div class="post-h">${av(p.author)}<div class="meta"><div>${nameB(p.author)}</div><div class="l2">${[p.author.title, p.city ? [p.city, p.region].filter(Boolean).join(', ') : '', ago(p.createdAt)].filter(Boolean).map((x) => esc(x)).join(' · ')}</div></div>
+    <div class="post-h">${av(p.author)}<div class="meta"><div>${nameB(p.author)}</div><div class="l2">${[p.author.title, p.city ? [p.city, p.region].filter(Boolean).join(', ') : '', ago(p.createdAt)].filter(Boolean).map((x) => esc(x)).join(' · ')}${editedLabel(p)}</div></div>
       ${connectPill(p.author)}
       <button class="iconbtn" style="width:34px;height:34px;border:0;background:transparent" type="button" data-action="post-menu" data-id="${esc(p.id)}" aria-label="More options">${icon('i-more')}</button></div>
     ${photo ? `<a href="#/post/${esc(p.id)}" class="photo" data-post-photo="${esc(p.id)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo)}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : ''}
@@ -3400,6 +3427,37 @@ function renderSheet(sh) {
       <div class="xs muted" style="word-break:break-all">${esc(url.replace(/^https?:\/\//, ''))}</div>
       <div class="row wrap" style="justify-content:center;gap:8px">${typeof navigator !== 'undefined' && navigator.share ? `<button class="btn gold small" type="button" data-action="share-invite" data-url="${esc(url)}">${icon('i-send')} Share</button>` : ''}<button class="btn small ${typeof navigator !== 'undefined' && navigator.share ? 'ghost' : 'gold'}" type="button" data-action="copy" data-text="${esc(`Join me on Kallus, where the trades connect: ${url}`)}">${icon('i-link')} Copy invite</button></div></div>`;
   }
+  if (k === 'edit-post') {
+    const p = editPostFind(sh.id);
+    const d = S.editPost && S.editPost.id === sh.id ? S.editPost : (S.editPost = editPostDraft(p));
+    if (!p || !meId() || !(p.authorId === meId() || p.author?.id === meId())) return `${sheetHead('Edit post')}<p class="sm muted">Only the author can edit this post.</p>`;
+    const st = editPostState(p, d);
+    const prof = composeProfileTown(); const profLabel = prof ? [prof.city, prof.region].filter(Boolean).join(', ') : '';
+    const loc = d.loc, locLabel = loc ? [loc.city, loc.region].filter(Boolean).join(', ') : '';
+    const hasMedia = (p.photos || []).length > 0;
+    return `${sheetHead('Edit post')}<form data-form="edit-post" data-id="${esc(sh.id)}" class="stack ep-form" novalidate>
+      <div class="field ep-capf"><div class="row between ep-lbl"><label for="ep-body">Caption</label><span class="xs muted ep-count" id="ep-count" aria-live="polite">${(d.caption || '').length.toLocaleString()} / 2,000</span></div>
+        <textarea id="ep-body" name="caption" class="input ep-cap" rows="4" maxlength="2000" placeholder="${hasMedia ? 'Write a caption…' : 'What did you build, fix, catch or haul?'}">${esc(d.caption || '')}</textarea></div>
+      <div class="field"><span class="ep-l" id="ep-cat-l">Category</span><div class="cp2-cats ep-cats" role="radiogroup" aria-labelledby="ep-cat-l">${Object.entries(CATEGORIES).map(([c, l]) => `<label class="chip"><input type="radio" name="category" value="${c}" ${d.category === c ? 'checked' : ''} class="sr-only"> ${esc(l)}</label>`).join('')}</div></div>
+      <div class="field"><label for="ep-tags">Tags</label><input id="ep-tags" name="tags" class="input" value="${esc(d.tagsText || '')}" placeholder="electrical, bozeman, elk" autocomplete="off" autocapitalize="none"><span class="xs muted">Up to 8 tags, separated by commas or spaces.</span></div>
+      <div class="card cp2-loc ep-loc">
+        <div class="cp2-loc-top"><div class="grow"><b class="sm">Town or region <span class="xs muted" style="font-weight:400">(optional)</span></b>
+          <div class="xs muted" style="margin-top:2px">Shown on your post · Town only—skip private addresses or NDA sites.</div></div></div>
+        ${loc && !d.locOpen ? `<div class="cp2-loc-chips"><span class="pill cp2-loc-pill">${icon('i-pin')} ${esc(locLabel)}</span><button type="button" class="btn xs ghost" data-action="ep-loc-open">Change</button><button type="button" class="btn xs ghost" data-action="ep-loc-clear">Remove</button></div>`
+        : !d.locOpen ? `<div class="cp2-loc-chips"><button type="button" class="btn xs" data-action="ep-loc-open">${icon('i-pin')} Add town</button>${profLabel ? `<button type="button" class="btn xs ghost" data-action="ep-loc-use-profile">Use ${esc(profLabel)}</button>` : ''}</div>`
+        : `<div class="cp2-loc-edit stack" style="gap:8px;margin-top:8px">
+            <div class="field" style="margin:0"><label for="epe-c" class="sr-only">Town or city</label><input id="epe-c" data-place="epe" class="input" value="${esc(d.locCity ?? loc?.city ?? '')}" placeholder="Town or city (e.g. Bozeman)" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="done" maxlength="80"></div>
+            <div class="field" style="margin:0"><label for="epe-r" class="sr-only">State or region</label><input id="epe-r" class="input" value="${esc(d.locRegion ?? loc?.region ?? '')}" placeholder="State or region (e.g. MT)" autocomplete="off" maxlength="40"></div>
+            <input type="hidden" id="epe-k" value="${esc(d.locCountry || '')}">
+            <div class="row wrap" style="gap:6px"><button type="button" class="btn xs gold" data-action="ep-loc-apply">Set town</button>${profLabel ? `<button type="button" class="btn xs ghost" data-action="ep-loc-use-profile">Use ${esc(profLabel)}</button>` : ''}<button type="button" class="btn xs ghost" data-action="ep-loc-close">Cancel</button></div>
+          </div>`}
+      </div>
+      <p class="xs muted ep-note">${icon('i-lock')} <span>Photo, video, trade, and verified hours stay locked to preserve proof integrity.</span></p>
+      <div class="ep-err" id="ep-err" role="alert"${d.error ? '' : ' hidden'}>${esc(d.error || '')}</div>
+      <div class="ep-actions"><button class="btn gold block ep-save" type="submit" id="ep-save"${st.canSave && !d.saving ? '' : ' disabled'} aria-busy="${d.saving ? 'true' : 'false'}">${d.saving ? '<span class="clip-spin ep-spin" aria-hidden="true"></span> Saving…' : 'Save changes'}</button>
+        <button class="btn ghost block ep-cancel" type="button" data-action="ep-cancel"${d.saving ? ' disabled' : ''}>Cancel</button></div>
+    </form>`;
+  }
   if (k === 'edit-post-loc') {
     const p = [...(S.feed || []), S.post, ...(S.userPosts || []), ...(S.crewPosts || [])].find((x) => x && x.id === sh.id);
     const profTown = S.me?.city ? [S.me.city, S.me.region].filter(Boolean).join(', ') : '';
@@ -3417,7 +3475,7 @@ function renderSheet(sh) {
     const p = [...(S.feed || []), S.post, ...(S.userPosts || [])].find((x) => x && x.id === sh.id); const mine = p?.authorId === meId() || p?.author?.id === meId();
     return `${sheetHead('Post options')}<div>
       <button class="opt" type="button" data-action="copy" data-text="${esc(`${CONFIG.publicBase}/post/${sh.id}`)}">${icon('i-link')} Copy link</button>
-      ${mine ? `<button class="opt" type="button" data-action="open-sheet" data-sheet="edit-post-loc" data-id="${esc(sh.id)}">${icon('i-pin')} ${p?.city ? 'Edit location' : 'Add location'}</button>` : ''}
+      ${mine ? `<button class="opt" type="button" data-action="open-sheet" data-sheet="edit-post" data-id="${esc(sh.id)}">${EDIT_SVG} Edit post</button>` : ''}
       ${mine ? `<button class="opt bad" type="button" data-action="delete-post" data-id="${esc(sh.id)}">${icon('i-x')} Delete post</button>` : `<button class="opt bad" type="button" data-action="open-sheet" data-sheet="report" data-id="${esc(sh.id)}">${icon('i-flag')} Report post</button>${p?.author ? `<button class="opt bad" type="button" data-action="block-user" data-id="${esc(p.author.id)}" data-name="${esc(p.author.displayName)}">${icon('i-shield')} Block ${esc(p.author.displayName)}</button>` : ''}`}</div>`;
   }
   if (k === 'crew-invite' && S.crewPage) {
@@ -3645,7 +3703,7 @@ function toast(msg, err = false) {
   const w = toastTarget(), t = document.createElement('div');
   t.className = `toast${err ? ' err' : ''}`; t.textContent = msg; w.appendChild(t); setTimeout(() => t.remove(), 3200);
 }
-const closeSheet = () => { if (S.sheet?.key === 'intro') { setState((s) => { s.sheet = (s.nearYou || []).length ? { key: 'near-you' } : null; }); return; } setState((s) => { s.sheet = null; }); };
+const closeSheet = () => { if (S.sheet?.key === 'edit-post') { if (S.editPost?.saving) return; S.editPost = null; } if (S.sheet?.key === 'intro') { setState((s) => { s.sheet = (s.nearYou || []).length ? { key: 'near-you' } : null; }); return; } setState((s) => { s.sheet = null; }); };
 
 // 18. loaders --------------------------------------------------------------------------------
 async function loadBase({ force = false } = {}) {
@@ -3898,6 +3956,58 @@ document.addEventListener('change', (e) => {
   if (t.name === 'category' && !tog.dataset.touched) tog.checked = PP_DEFAULT_CATS.includes(t.value);
 });
 // post photo gestures (v24): single tap = full photo, double tap = like (never unlikes)
+function postEditCleanCaption(s) {
+  const t = String(s ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim();
+  return t || null;
+}
+function postEditTags(v) {
+  const src = Array.isArray(v) ? v : String(v || '').split(/[,\s]+/);
+  const out = [];
+  for (const raw of src) { const t = String(raw ?? '').replace(/[\u0000-\u001f\u007f]+/g, '').replace(/^#+/, '').toLowerCase().trim(); if (t && !out.includes(t)) out.push(t); }
+  return out;
+}
+const editPostFind = (id) => [...(S.feed || []), S.post, ...(S.userPosts || []), ...(S.myPosts || []), ...(S.crewPosts || []), ...((S.hl?.items || []).map((x) => x.post))].find((x) => x && x.id === id) || null;
+function editPostDraft(p) {
+  return { id: p?.id || null, caption: p?.body || '', category: p?.category || 'work', tagsText: (p?.tags || []).join(', '),
+    loc: p?.city ? { city: p.city, region: p.region || '', country: '', lat: p.lat ?? null, lng: p.lng ?? null } : null,
+    locOpen: false, locCity: '', locRegion: '', locCountry: '', saving: false, error: '' };
+}
+function editPostSync(d) {
+  const f = document.querySelector('form[data-form="edit-post"]'); if (!f || !d) return d;
+  const fd = new FormData(f);
+  d.caption = String(fd.get('caption') ?? d.caption ?? ''); d.category = String(fd.get('category') || d.category); d.tagsText = String(fd.get('tags') ?? d.tagsText ?? '');
+  if (d.locOpen) { d.locCity = document.getElementById('epe-c')?.value ?? d.locCity; d.locRegion = document.getElementById('epe-r')?.value ?? d.locRegion; d.locCountry = document.getElementById('epe-k')?.value ?? d.locCountry; }
+  return d;
+}
+const epLocKey = (l) => (l?.city ? [String(l.city).trim().toLowerCase(), String(l.region || '').trim().toLowerCase()].join('|') : '');
+function editPostState(p, d) {
+  const caption = postEditCleanCaption(d.caption), tags = postEditTags(d.tagsText);
+  const hasMedia = (p?.photos || []).length > 0 || !!p?.video;
+  let invalid = '';
+  if (!CATEGORIES[d.category]) invalid = 'Pick a category.';
+  else if (!caption && !hasMedia) invalid = 'Write a caption. This post has no photo or video.';
+  else if ((caption || '').length > 2000) invalid = 'Captions can be up to 2,000 characters.';
+  else if (tags.length > 8) invalid = 'Up to 8 tags per post.';
+  const origLoc = p?.city ? { city: p.city, region: p.region } : null;
+  const changed = caption !== postEditCleanCaption(p?.body || '') || d.category !== p?.category || JSON.stringify(tags) !== JSON.stringify(postEditTags(p?.tags || [])) || epLocKey(d.loc) !== epLocKey(origLoc);
+  return { caption, tags, invalid, changed, canSave: changed && !invalid && !d.locOpen && !d.saving };
+}
+function editPostPaint() {
+  const d = S.editPost; if (!d || S.sheet?.key !== 'edit-post') return;
+  const p = editPostFind(d.id); if (!p) return;
+  const st = editPostState(p, d), b = document.getElementById('ep-save'), c = document.getElementById('ep-count');
+  if (c) { const n = (d.caption || '').length; c.textContent = n.toLocaleString() + ' / 2,000'; c.classList.toggle('over', n > 2000); }
+  if (b && !d.saving) b.disabled = !st.canSave;
+  const er = document.getElementById('ep-err');
+  if (er && !d.saving) { const msg = st.invalid || ''; if (!d.error || d.errorFromValidation) { d.error = msg; d.errorFromValidation = !!msg; er.textContent = msg; er.hidden = !msg; } }
+}
+function editPostApply(np) {
+  if (!np) return;
+  for (const arr of [S.feed, S.userPosts, S.myPosts, S.crewPosts]) if (Array.isArray(arr)) { const i = arr.findIndex((x) => x && x.id === np.id); if (i >= 0) arr[i] = { ...arr[i], ...np }; }
+  if (S.post && S.post.id === np.id) S.post = { ...S.post, ...np };
+  if (Array.isArray(S.hl?.items)) for (const it of S.hl.items) if (it.post?.id === np.id) it.post = { ...it.post, ...np };
+  if (Array.isArray(S.sr?.projects)) { const i = S.sr.projects.findIndex((x) => x && (x.id === np.id || x.postId === np.id)); if (i >= 0) S.sr.projects[i] = { ...S.sr.projects[i], body: np.body, category: np.category, tags: np.tags, city: np.city, region: np.region }; }
+}
 const findPost = (id) => [...(S.feed || []), S.post, ...(S.userPosts || []), ...(S.crewPosts || [])].find((x) => x && x.id === id);
 function openPhotoFull(a) {
   const mp = a.classList.contains('ph-multi') ? findPost(a.dataset.postPhoto) : null;
@@ -4181,7 +4291,7 @@ const ACTIONS = {
   'co-confirm': (d) => coAnswer(d.id, true),
   'co-decline': (d) => coAnswer(d.id, false),
   'vouch-work': async (d) => { if (await run(() => KallusAPI.vouchWorkEntry(d.id, meId(), { withdraw: d.withdraw === '1' }), d.withdraw === '1' ? 'Vouch removed' : 'Vouched')) { await refresh({ base: false }); if (S.sheet) setState((s) => { s.sheet = { ...s.sheet, v: Date.now() }; }); } },
-  'open-sheet': (d) => { if (d.sheet === 'log-hours') evidencePhoto = null; if (d.sheet === 'add-work') workDraft = { photos: [] }; setState((s) => { s.sheet = { key: d.sheet, id: d.id || null }; }); },
+  'open-sheet': (d) => { if (d.sheet === 'edit-post') S.editPost = null; if (d.sheet === 'log-hours') evidencePhoto = null; if (d.sheet === 'add-work') workDraft = { photos: [] }; setState((s) => { s.sheet = { key: d.sheet, id: d.id || null }; }); },
   'feed-tab': (d) => { S.feedTab = d.tab; S.feed = null; S.feedShow = 6; S.feedLimit = 50; refresh({ base: false }); },
   'pp-nudge-x': () => { localStorage.setItem('kallus.ppNudge.' + meId(), '1'); render(); },
   'cp-crop': (d) => { S.compose.crop = d.v; const p = document.getElementById('cp-preview'); if (p) p.className = `cp2-prev crop-${d.v}`; document.querySelectorAll('[data-action="cp-crop"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === d.v))); },
@@ -4497,6 +4607,33 @@ const FORMS = {
     void name;
   },
   search: async (fd) => { S.search.q = String(fd.get('q') || ''); await runSearch(); document.getElementById('sq')?.blur(); },
+  'edit-post': async (fd, form) => {
+    const id = form.dataset.id, d = S.editPost; if (!d || d.id !== id || d.saving) return;
+    editPostSync(d);
+    const p = editPostFind(id); if (!p) { d.error = 'This post is no longer available.'; rerenderSheet(); return; }
+    const st = editPostState(p, d);
+    if (!st.canSave) { if (st.invalid) { d.error = st.invalid; d.errorFromValidation = true; } else if (d.locOpen) { d.error = 'Set or cancel the town before saving.'; d.errorFromValidation = false; } rerenderSheet(); return; }
+    d.saving = true; d.error = '';
+    const btn = document.getElementById('ep-save'); if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.innerHTML = '<span class="clip-spin ep-spin" aria-hidden="true"></span> Saving…'; }
+    let np;
+    try {
+      const locChanged = epLocKey(d.loc) !== epLocKey(p.city ? { city: p.city, region: p.region } : null);
+      const payload = { caption: d.caption, category: d.category, tags: st.tags };
+      if (locChanged) payload.location = d.loc ? { city: d.loc.city, region: d.loc.region || null, lat: d.loc.lat ?? null, lng: d.loc.lng ?? null } : { city: null, region: null, lat: null, lng: null };
+      np = await KallusAPI.updatePost(id, meId(), payload);
+    } catch (e) {
+      d.saving = false;
+      const m = String(e?.message || '');
+      d.error = (e && (e.code === 'PT429' || e.status === 429)) || /^Too many requests/.test(m) ? 'Slow down a moment. Try again in a few minutes.' : /Failed to fetch|NetworkError|network/i.test(m) ? 'Couldn’t save. Check your connection and try again.' : (m || 'Couldn’t save your changes. Try again.');
+      d.errorFromValidation = false; rerenderSheet();
+      setTimeout(() => { const b = document.getElementById('ep-save'); if (b) b.disabled = !editPostState(editPostFind(id) || p, d).canSave; document.getElementById('ep-err')?.scrollIntoView({ block: 'nearest' }); }, 0);
+      return;
+    }
+    d.saving = false; S.editPost = null; S.sheet = null;
+    editPostApply(np); swrInvalidate('feed:');
+    toast('Post updated');
+    await refresh({ base: false });
+  },
   'edit-post-loc': async (fd, form) => {
     const id = form.dataset.id, city = String(fd.get('city') || '').trim(), region = String(fd.get('region') || '').trim(), country = String(fd.get('country') || '').trim();
     let loc = { city: null, region: null, lat: null, lng: null };
@@ -5452,6 +5589,19 @@ Object.assign(ACTIONS, {
     S.compose.loc = { city: pl.city, region: pl.region || '', country: pl.country || '', lat: pl.lat ?? null, lng: pl.lng ?? null };
     S.compose.locOpen = false; updateComposePreview();
   },
+  'ep-loc-open': () => { const d = S.editPost; if (!d) return; editPostSync(d); d.locOpen = true; d.locCity = d.loc?.city || ''; d.locRegion = d.loc?.region || ''; d.locCountry = d.loc?.country || ''; rerenderSheet(); setTimeout(() => document.getElementById('epe-c')?.focus(), 30); },
+  'ep-loc-close': () => { const d = S.editPost; if (!d) return; editPostSync(d); d.locOpen = false; rerenderSheet(); },
+  'ep-loc-clear': () => { const d = S.editPost; if (!d) return; editPostSync(d); d.loc = null; d.locOpen = false; rerenderSheet(); },
+  'ep-loc-use-profile': () => { const d = S.editPost, p = composeProfileTown(); if (!d || !p) return; editPostSync(d); d.loc = { ...p }; d.locOpen = false; rerenderSheet(); },
+  'ep-loc-apply': () => {
+    const d = S.editPost; if (!d) return; editPostSync(d);
+    const city = String(d.locCity || '').trim(), region = String(d.locRegion || '').trim(), country = String(d.locCountry || '').trim();
+    if (!city) { d.loc = null; d.locOpen = false; rerenderSheet(); return; }
+    const pl = resolvePlace({ city, region, country }, S.placeKnown);
+    if (pl.error) { d.error = pl.error; d.errorFromValidation = false; rerenderSheet(); return; }
+    d.loc = { city: pl.city, region: pl.region || '', country: pl.country || '', lat: pl.lat ?? null, lng: pl.lng ?? null }; d.locOpen = false; if (d.errorFromValidation === false) d.error = ''; rerenderSheet();
+  },
+  'ep-cancel': () => { if (S.editPost?.saving) return; S.editPost = null; closeSheet(); },
   'epl-use-profile': () => {
     const p = composeProfileTown(); if (!p) return;
     const ci = document.getElementById('epl-c'), ri = document.getElementById('epl-r'), ki = document.getElementById('epl-k');
@@ -11237,3 +11387,8 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   };
   if (typeof VIEWS === 'object' && VIEWS) VIEWS.me = viewMe;
 }
+
+// v133 Edit post: live counter + Save state without re-rendering (keeps focus and caret).
+document.addEventListener('input', (e) => { const f = e.target?.closest?.('form[data-form="edit-post"]'); if (!f || !S.editPost) return; editPostSync(S.editPost); if (S.editPost.error && !S.editPost.errorFromValidation && e.target.id !== 'epe-c') { /* keep save error until next save */ } editPostPaint(); });
+document.addEventListener('change', (e) => { const f = e.target?.closest?.('form[data-form="edit-post"]'); if (!f || !S.editPost) return; editPostSync(S.editPost); editPostPaint(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target?.id === 'epe-c' && S.sheet?.key === 'edit-post') { e.preventDefault(); ACTIONS['ep-loc-apply']?.(); } });
