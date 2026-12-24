@@ -2813,7 +2813,7 @@ function viewCompose() {
       <div class="field"><label for="cp-tags">Tags</label><input id="cp-tags" name="tags" class="input" placeholder="electrical, bozeman, elk" autocomplete="off"></div>
       ${isEmployer() ? '' : `<div class="field"><label for="cp-ppd">Passport line</label><input id="cp-ppd" name="ppDesc" class="input" maxlength="160" placeholder="Ran 200A service upgrade, panel swap, residential" autocomplete="off"><input type="hidden" id="cp-ppt" name="ppTrade"></div>`}
       ${ph && !LIVE ? thumbs : ''}</div></details>
-    <button class="btn gold block" type="submit" id="cp-share" ${clipBusy ? 'disabled aria-busy="true"' : ''}>${clipBusy ? 'Uploading…' : audienceShare()}</button>
+    ${clipBusy ? clipJobFootHtml() : `<button class="btn gold block" type="submit" id="cp-share">${audienceShare()}</button>`}
     <p class="xs muted" style="margin:0;text-align:center">Real names. Real work.</p></form>`;
 }
 function viewUser() {
@@ -4696,7 +4696,9 @@ function aiRefreshUi() {
 }
 function openAiConsentSheet(onAllow) {
   if (!meId()) return;
+  if (S.route === 'compose' && S.compose.photo?.type === 'video' && !S.compose.photo.clip?.hasRealPoster) captureLiveComposeFrame();
   aiConsentPending = typeof onAllow === 'function' ? onAllow : null;
+  const isVid = S.route === 'compose' && S.compose.photo?.type === 'video';
   let d = document.getElementById('ai-consent-sheet');
   if (!d) {
     d = document.createElement('dialog');
@@ -4708,8 +4710,8 @@ function openAiConsentSheet(onAllow) {
       + '<button class="iconbtn ai-c-close" type="button" aria-label="Close"><svg aria-hidden="true" width="18" height="18"><use href="#i-x"/></svg></button></div>'
       + '<p class="sm ai-c-lead">Kallus can draft post captions, profile headlines, and tool details using <b>Cloudflare Workers AI</b>.</p>'
       + '<ul class="consent-sum sm ai-c-list">'
-      + '<li><b>What’s sent:</b> only the downscaled photo (up to 768px) or optional draft text for the suggestion you ask for.</li>'
-      + '<li><b>How Cloudflare handles it:</b> stateless processing with zero data retention — Cloudflare does not store your photo or text and does not use it to train its models.</li>'
+      + '<li id="ai-c-what"></li>'
+      + '<li id="ai-c-how"></li>'
       + '<li><b>Improving Kallus:</b> captions you choose to keep may be used as scrubbed writing examples inside Kallus.</li>'
       + '<li><b>Your choice:</b> AI suggestions never run until you allow them, and you can turn them off anytime in <b>Me → AI suggestions</b>.</li>'
       + '</ul>'
@@ -4737,6 +4739,13 @@ function openAiConsentSheet(onAllow) {
     });
     document.body.appendChild(d);
   }
+  const wEl = d.querySelector('#ai-c-what'), hEl = d.querySelector('#ai-c-how');
+  if (wEl) wEl.innerHTML = isVid
+    ? '<b>What’s sent:</b> only a downscaled preview frame from your video (up to 768px) or optional draft text for the suggestion you ask for — never your video file or audio.'
+    : '<b>What’s sent:</b> only the downscaled photo (up to 768px) or optional draft text for the suggestion you ask for.';
+  if (hEl) hEl.innerHTML = isVid
+    ? '<b>How Cloudflare handles it:</b> stateless processing with zero data retention — Cloudflare does not store your preview frame or text and does not use it to train its models.'
+    : '<b>How Cloudflare handles it:</b> stateless processing with zero data retention — Cloudflare does not store your photo or text and does not use it to train its models.';
   if (!d.open) { if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', ''); }
   try { d.querySelector('.ai-c-allow').focus({ preventScroll: true }); } catch {}
 }
@@ -4776,6 +4785,7 @@ function aiDemoFill(ph) {
 let aiSeq = 0;
 const photoKey = (ph) => ph?.src || ph?.scene || null;
 async function aiFill(force = false) {
+  if (S.compose.photo?.type === 'video' && !S.compose.photo.clip?.hasRealPoster) captureLiveComposeFrame();
   const ph = S.compose.photo, key = photoKey(ph); if (!key || !meId() || !aiConsentGranted()) return;
   if (!force && S.compose.aiKey === key) return;
   S.compose.aiKey = key; const seq = ++aiSeq, t0 = Date.now();
@@ -4789,7 +4799,7 @@ async function aiFill(force = false) {
   S.compose.aiBusy = false;
   if (photoKey(S.compose.photo) !== key) { updateComposePreview(); return; }
   if (r && !r.limited && S.gs) S.gs.ai = true;
-  if (!r || r.limited || !r.caption) { updateComposePreview(); if (force) toast(r?.limited ? 'You’ve used today’s AI fills. Try again tomorrow.' : 'AI couldn’t read that photo this time. Fill it in yourself.', true); return; }
+  if (!r || r.limited || !r.caption) { updateComposePreview(); if (force) toast(r?.limited ? 'You’ve used today’s AI fills. Try again tomorrow.' : (ph.type === 'video' ? 'AI couldn’t read that video this time. Fill it in yourself.' : 'AI couldn’t read that photo this time. Fill it in yourself.'), true); return; }
   aiApply(r, force);
 }
 function aiApply(r, force) {
@@ -4962,19 +4972,75 @@ function clipJobHtml() {
   const j = S.compose.clipJob;
   if (j.stage === 'upload') {
     const pct = Math.max(0, Math.min(100, Math.round(j.pct || 0)));
-    return `<div class="cp2-clipjob" id="cp-preview" role="status" aria-live="polite"><b class="sm">${esc(j.label || 'Uploading video…')} ${pct}%</b><div class="prog"><span id="cp-clip-p" style="width:${pct}%"></span></div><span class="xs muted">${esc(j.note || 'Keep Kallus open until the upload finishes.')}</span>${j.cancel ? '<button class="btn small" type="button" data-action="clip-upload-cancel">Cancel upload</button>' : ''}</div>`;
+    return `<div class="cp2-clipjob" id="cp-preview" role="status" aria-live="polite"><b class="sm">${esc(j.label || 'Uploading video…')} ${pct}%</b><div class="prog"><span id="cp-clip-p" style="width:${pct}%"></span></div><span class="xs muted">${esc(j.note || 'Keep Kallus open until the upload finishes.')}</span>${j.cancel ? '<button class="btn small cp2-cj-cancel" type="button" data-action="clip-upload-cancel">Cancel upload</button>' : ''}</div>`;
   }
   if (j.stage === 'process') {
     const hasPct = j.pct != null && Number.isFinite(Number(j.pct)) && Number(j.pct) > 0;
     const pct = hasPct ? Math.max(1, Math.min(99, Math.round(Number(j.pct)))) : 0;
     return `<div class="cp2-clipjob" id="cp-preview" role="status" aria-live="polite"><div class="cp2-cj-h"><span class="clip-spin" aria-hidden="true"></span><b class="sm">${esc(j.label || 'Processing video…')}${hasPct ? ' ' + pct + '%' : ''}</b></div><div class="prog${hasPct ? '' : ' is-indet'}"><span id="cp-clip-p" style="width:${hasPct ? pct + '%' : '38%'}"></span></div><span class="xs muted">${esc(j.note || 'Almost there. This usually takes less than a minute.')}</span></div>`;
   }
-  return `<div class="cp2-clipjob" id="cp-preview" role="status" aria-live="polite"><div class="cp2-cj-h"><span class="clip-spin" aria-hidden="true"></span><b class="sm">${esc(j.label || 'Preparing video…')}</b></div><div class="prog is-indet"><span id="cp-clip-p" style="width:38%"></span></div><span class="xs muted">${esc(j.note || 'Reading your video…')}</span>${j.cancel ? '<button class="btn small ghost" type="button" data-action="clip-prepare-cancel">Cancel</button>' : ''}</div>`;
+  return `<div class="cp2-clipjob" id="cp-preview" role="status" aria-live="polite"><div class="cp2-cj-h"><span class="clip-spin" aria-hidden="true"></span><b class="sm">${esc(j.label || 'Preparing video…')}</b></div><div class="prog is-indet"><span id="cp-clip-p" style="width:38%"></span></div><span class="xs muted">${esc(j.note || 'Reading your video…')}</span>${j.cancel ? '<button class="btn small ghost cp2-cj-cancel" type="button" data-action="clip-prepare-cancel">Cancel</button>' : ''}</div>`;
+}
+function clipJobFootHtml() {
+  const j = S.compose.clipJob; if (!j) return '';
+  if (j.stage === 'upload') {
+    const pct = Math.max(0, Math.min(100, Math.round(j.pct || 0)));
+    return `<div class="cp2-clipfoot" id="cp-clipfoot" role="status" aria-live="polite"><div class="cp2-cj-h"><b class="sm" id="cp-clip-fl">${esc(j.label || 'Uploading video…')} ${pct}%</b></div><div class="prog"><span id="cp-clip-pf" style="width:${pct}%"></span></div>${j.cancel ? '<button class="btn small ghost block cp2-cj-cancel" type="button" data-action="clip-upload-cancel">Cancel upload</button>' : ''}</div>`;
+  }
+  if (j.stage === 'process') {
+    const hasPct = j.pct != null && Number.isFinite(Number(j.pct)) && Number(j.pct) > 0;
+    const pct = hasPct ? Math.max(1, Math.min(99, Math.round(Number(j.pct)))) : 0;
+    return `<div class="cp2-clipfoot" id="cp-clipfoot" role="status" aria-live="polite"><div class="cp2-cj-h"><span class="clip-spin" aria-hidden="true"></span><b class="sm" id="cp-clip-fl">${esc(j.label || 'Processing video…')}${hasPct ? ' ' + pct + '%' : ''}</b></div><div class="prog${hasPct ? '' : ' is-indet'}"><span id="cp-clip-pf" style="width:${hasPct ? pct + '%' : '38%'}"></span></div></div>`;
+  }
+  return `<div class="cp2-clipfoot" id="cp-clipfoot" role="status" aria-live="polite"><div class="cp2-cj-h"><span class="clip-spin" aria-hidden="true"></span><b class="sm" id="cp-clip-fl">${esc(j.label || 'Preparing video…')}</b></div><div class="prog is-indet"><span id="cp-clip-pf" style="width:38%"></span></div>${j.cancel ? '<button class="btn small ghost block cp2-cj-cancel" type="button" data-action="clip-prepare-cancel">Cancel</button>' : ''}</div>`;
+}
+function scrollComposeToClipJob() {
+  requestAnimationFrame(() => {
+    const box = document.getElementById('cp-preview');
+    if (!box || !box.classList.contains('cp2-clipjob')) return;
+    const topBar = document.getElementById('top')?.getBoundingClientRect().height || 0;
+    const asn = document.getElementById('asn');
+    const asnH = asn && !asn.hidden ? asn.getBoundingClientRect().height : 0;
+    const rect = box.getBoundingClientRect();
+    const offset = topBar + asnH + 12;
+    if (rect.top < offset || rect.bottom > window.innerHeight - 60) {
+      window.scrollTo({ top: Math.max(0, window.scrollY + rect.top - offset), behavior: reduceMotion() ? 'auto' : 'smooth' });
+    }
+  });
 }
 const clipRerender = () => { if (document.querySelector('#view form[data-form="create-post"]')) updateComposePreview(); else render(); };
 const onceEv = (el, ev, ms) => new Promise((res, rej) => { const t = setTimeout(() => { el.removeEventListener(ev, h); rej(new Error(ev + ' timeout')); }, ms); const h = () => { clearTimeout(t); el.removeEventListener('error', er); res(); }; const er = () => { clearTimeout(t); rej(new Error('video error')); }; el.addEventListener(ev, h, { once: true }); el.addEventListener('error', er, { once: true }); });
-function clipVideo(url) { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto'; v.style.cssText = 'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none'; document.body.append(v); v.src = url; return v; }
+function clipVideo(url) { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); v.preload = 'auto'; v.style.cssText = 'position:fixed;left:0;top:0;width:16px;height:16px;opacity:0.01;z-index:-1;pointer-events:none'; document.body.append(v); v.src = url; return v; }
 const dropVideo = (v) => { try { v.pause(); v.removeAttribute('src'); v.load(); } catch {} v.remove(); };
+function drawVideoFrame(v, max = 1080) {
+  if (!v || !v.videoWidth || !v.videoHeight || v.readyState < 2) return null;
+  try {
+    const s = Math.min(1, max / Math.max(v.videoWidth, v.videoHeight));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(v.videoWidth * s)); c.height = Math.max(1, Math.round(v.videoHeight * s));
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    const out = c.toDataURL('image/jpeg', 0.85);
+    return out && out.startsWith('data:image/jpeg') ? out : null;
+  } catch { return null; }
+}
+function captureLiveComposeFrame(vEl) {
+  const ph = S.compose.photo;
+  if (!ph || ph.type !== 'video' || ph.clip?.hasRealPoster) return false;
+  const v = vEl || document.querySelector('#cp-preview video.cp2-vid');
+  const frame = drawVideoFrame(v, 1080);
+  if (!frame) return false;
+  ph.src = frame;
+  if (ph.clip) ph.clip.hasRealPoster = true;
+  if (v) {
+    v.poster = frame;
+    const img = v.parentElement?.querySelector(':scope > img');
+    if (img) img.src = frame;
+  }
+  return true;
+}
+['loadeddata', 'playing', 'timeupdate'].forEach((ev) => document.addEventListener(ev, (e) => {
+  const v = e.target;
+  if (v?.tagName === 'VIDEO' && v.classList.contains('cp2-vid') && S.compose.photo?.type === 'video' && !S.compose.photo.clip?.hasRealPoster) captureLiveComposeFrame(v);
+}, true));
 async function clipMeta(url) {
   const v = clipVideo(url);
   try {
@@ -4988,13 +5054,12 @@ async function clipMeta(url) {
 async function clipFrame(url, t, max = 1080) {
   const v = clipVideo(url);
   try {
-    await onceEv(v, 'loadeddata', 12000);
+    if (v.readyState < 2) { v.play?.().catch(() => {}); await onceEv(v, 'loadeddata', 12000); try { v.pause(); } catch {} }
     const at = Math.max(0, Math.min(t, (Number.isFinite(v.duration) ? v.duration : t + 1) - 0.1));
-    if (Math.abs(v.currentTime - at) > 0.01) { v.currentTime = at; await onceEv(v, 'seeked', 8000); }
-    if (!v.videoWidth) throw new Error('no frame');
-    const k = Math.min(1, max / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
-    c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', 0.85);
+    if (Math.abs(v.currentTime - at) > 0.01) { v.currentTime = at; await onceEv(v, 'seeked', 8000).catch(() => {}); }
+    const out = drawVideoFrame(v, max);
+    if (!out) throw new Error('no frame');
+    return out;
   } finally { dropVideo(v); }
 }
 // Poster fallback when this browser can't decode a frame (e.g. HEVC on some desktop browsers): a clean Kallus walkthrough card.
@@ -5039,12 +5104,22 @@ function clipProgress(label, pct, note, cancel = true, stage = 'upload') {
   if (canPatch) {
     const hasPct = pct != null && Number.isFinite(Number(pct)) && (stage === 'upload' || Number(pct) > 0);
     const p = hasPct ? Math.max(0, Math.min(stage === 'process' ? 99 : 100, Math.round(Number(pct)))) : 0;
-    const b = box.querySelector('b'); if (b) b.textContent = hasPct ? `${label} ${p}%` : label;
+    const txt = hasPct ? `${label} ${p}%` : label;
+    const b = box.querySelector('b'); if (b) b.textContent = txt;
     const prog = box.querySelector('.prog');
     if (prog) prog.classList.toggle('is-indet', !hasPct);
     const bar = document.getElementById('cp-clip-p'); if (bar) bar.style.width = (hasPct ? p : 38) + '%';
     const n = box.querySelector('.xs'); if (n && note) n.textContent = note;
-  } else clipRerender();
+    const foot = document.getElementById('cp-clipfoot');
+    if (foot) {
+      const fl = document.getElementById('cp-clip-fl'); if (fl) fl.textContent = txt;
+      const fp = foot.querySelector('.prog'); if (fp) fp.classList.toggle('is-indet', !hasPct);
+      const fb = document.getElementById('cp-clip-pf'); if (fb) fb.style.width = (hasPct ? p : 38) + '%';
+    }
+  } else {
+    clipRerender();
+    if (!prev || !sameStage) scrollComposeToClipJob();
+  }
 }
 ACTIONS['clip-upload-cancel'] = () => { clipUploadAbort?.(); };
 ACTIONS['clip-prepare-cancel'] = () => { clipPickSeq++; S.compose.clipJob = null; clipRerender(); toast('Video selection cancelled.'); };
@@ -5074,7 +5149,7 @@ async function streamUploadFile(file, onProg) {
     await new Promise((resolve, reject) => {
       const up = new tus.Upload(file, {
         uploadUrl: uploadURL, chunkSize: 50 * 1024 * 1024, retryDelays: [0, 1000, 3000, 5000, 10000, 20000],
-        metadata: { filename: file.name || 'video', filetype: file.type || 'video/mp4' },
+        metadata: { filename: 'kallus-video', filetype: file.type || 'video/mp4' },
         removeFingerprintOnSuccess: true,
         onProgress: (sent, total) => { const f = total ? Math.max(maxUp, Math.min(1, sent / total)) : maxUp; maxUp = f; onProg?.(f); },
         onError: (e) => reject(e), onSuccess: () => resolve(),
@@ -5137,9 +5212,9 @@ async function pickClip(file) {
   if (file.size > CLIP_SRC_MAX_B) { toast('That video is too big. Pick a shorter video.', true); return; }
   const seq = ++clipPickSeq;
   S.compose.ai = null; S.compose.aiSug = null; S.compose.aiBusy = false; S.compose.aiKey = null;
-  S.compose.clipJob = { stage: 'prepare', label: 'Preparing video…', note: file.name ? `Reading ${file.name}…` : 'Reading your video…', cancel: true };
+  S.compose.clipJob = { stage: 'prepare', label: 'Preparing video…', note: 'Reading your video…', cancel: true };
   if (S.route !== 'compose') go('#/compose');
-  else clipRerender();
+  else { clipRerender(); scrollComposeToClipJob(); }
   const url = URL.createObjectURL(file); let meta = null;
   try { meta = await clipMeta(url); } catch { meta = null; }   // some browsers can't decode HEVC here; Stream can, so keep going
   if (seq !== clipPickSeq) { URL.revokeObjectURL(url); return; }
@@ -5169,7 +5244,40 @@ async function streamPlayInfo(uid) {
   const info = { t: Date.now(), hlsUrl: j.hlsUrl, thumbnailUrl }; STREAM_PLAY.set(uid, info); return info;
 }
 const nativeHls = (v) => !!v.canPlayType('application/vnd.apple.mpegurl');
-function setClipBuffering(v, on) { const box = v?.closest?.('.clip'); if (box) box.classList.toggle('is-buffering', !!on); }
+const CLIP_BUF = new WeakMap();
+const CLIP_BUF_DELAY_MS = 300;
+function clipBufState(v) { let s = CLIP_BUF.get(v); if (!s) { s = { timer: 0, poll: 0, lastT: -1, active: false }; CLIP_BUF.set(v, s); } return s; }
+function clearClipBuffering(v) {
+  if (!v) return;
+  const s = CLIP_BUF.get(v);
+  if (s) {
+    if (s.timer) { clearTimeout(s.timer); s.timer = 0; }
+    if (s.poll) { clearInterval(s.poll); s.poll = 0; }
+    s.active = false;
+  }
+  const box = v.closest?.('.clip');
+  if (box) box.classList.remove('is-buffering');
+}
+function scheduleClipBuffering(v, delayMs = CLIP_BUF_DELAY_MS) {
+  if (!v || !v.isConnected || v.paused || v.ended) { clearClipBuffering(v); return; }
+  const s = clipBufState(v);
+  if (s.active || s.timer) return;
+  const startT = Number.isFinite(v.currentTime) ? v.currentTime : 0;
+  s.lastT = startT;
+  s.timer = setTimeout(() => {
+    s.timer = 0;
+    if (!v.isConnected || v.paused || v.ended || (Number.isFinite(v.currentTime) && v.currentTime > startT + 0.01)) { clearClipBuffering(v); return; }
+    s.active = true;
+    const box = v.closest?.('.clip');
+    if (box) box.classList.add('is-buffering');
+    if (!s.poll) {
+      s.poll = setInterval(() => {
+        if (!v.isConnected || v.paused || v.ended || (Number.isFinite(v.currentTime) && v.currentTime > s.lastT + 0.01)) clearClipBuffering(v);
+      }, 150);
+    }
+  }, Math.max(0, delayMs));
+}
+function setClipBuffering(v, on) { if (on) scheduleClipBuffering(v, CLIP_BUF_DELAY_MS); else clearClipBuffering(v); }
 async function attachStream(v) {
   const uid = v.dataset.stream; if (!uid || v.dataset.streamAttached === uid) return;
   v.dataset.streamAttached = uid;
@@ -5226,12 +5334,12 @@ function updateClipMediaSession(v) {
 function clipPlay(v) {
   document.querySelectorAll('video[data-clip]').forEach((o) => { if (o !== v && !o.paused) o.pause(); });
   v.muted = !S.clipSound;
-  if (v.readyState < 3) setClipBuffering(v, true);
+  if (v.readyState < 3) scheduleClipBuffering(v, CLIP_BUF_DELAY_MS); else clearClipBuffering(v);
   const pr = v.play();
-  if (pr?.then) pr.then(() => updateClipMediaSession(v)).catch(() => { if (!v.muted) { v.muted = true; S.clipSound = false; syncClipUi(); v.play().catch(() => {}); } setClipBuffering(v, false); });
+  if (pr?.then) pr.then(() => { if (v.readyState >= 3) clearClipBuffering(v); updateClipMediaSession(v); }).catch(() => { if (!v.muted) { v.muted = true; S.clipSound = false; syncClipUi(); v.play().catch(() => {}); } clearClipBuffering(v); });
 }
-['loadstart', 'waiting'].forEach((ev) => document.addEventListener(ev, (e) => { const v = e.target; if (v?.tagName === 'VIDEO' && v.dataset.clip && !v.paused) setClipBuffering(v, true); }, true));
-['playing', 'canplay', 'pause', 'error', 'ended'].forEach((ev) => document.addEventListener(ev, (e) => { const v = e.target; if (v?.tagName === 'VIDEO' && v.dataset.clip) { setClipBuffering(v, false); if (ev === 'playing' || ev === 'pause' || ev === 'ended') updateClipMediaSession(v); } }, true));
+['waiting', 'stalled'].forEach((ev) => document.addEventListener(ev, (e) => { const v = e.target; if (v?.tagName === 'VIDEO' && v.hasAttribute('data-clip') && !v.paused && !v.ended) scheduleClipBuffering(v, CLIP_BUF_DELAY_MS); }, true));
+['playing', 'canplay', 'canplaythrough', 'loadeddata', 'seeked', 'pause', 'error', 'ended', 'emptied'].forEach((ev) => document.addEventListener(ev, (e) => { const v = e.target; if (v?.tagName === 'VIDEO' && v.hasAttribute('data-clip')) { clearClipBuffering(v); if (ev === 'playing' || ev === 'pause' || ev === 'ended') updateClipMediaSession(v); } }, true));
 const clipIO = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver((ents) => {
   for (const en of ents) {
     const v = en.target;
@@ -5249,10 +5357,20 @@ const clipIO = typeof IntersectionObserver !== 'undefined' ? new IntersectionObs
 let clipScan = 0;
 new MutationObserver(() => { if (clipScan) return; clipScan = requestAnimationFrame(() => { clipScan = 0; document.querySelectorAll('video[data-clip]:not([data-io])').forEach((v) => { v.dataset.io = '1'; clipIO?.observe(v); }); scanStreamVideos(); }); }).observe(document.body, { childList: true, subtree: true });
 document.addEventListener('loadedmetadata', (e) => {
-  const v = e.target; if (v.tagName !== 'VIDEO' || !v.dataset.clip) return;
+  const v = e.target; if (v.tagName !== 'VIDEO' || !v.hasAttribute('data-clip')) return;
   const t = CLIP_T.get(v.dataset.id); if (t && Number.isFinite(v.duration) && t < v.duration) v.currentTime = t;
 }, true);
-document.addEventListener('timeupdate', (e) => { const v = e.target; if (v.dataset?.clip) CLIP_T.set(v.dataset.id, v.currentTime);
+document.addEventListener('timeupdate', (e) => {
+  const v = e.target;
+  if (v.tagName === 'VIDEO' && v.hasAttribute('data-clip')) {
+    const t = v.currentTime;
+    CLIP_T.set(v.dataset.id, t);
+    const s = CLIP_BUF.get(v);
+    if (s) {
+      if ((Number.isFinite(t) && t > s.lastT + 0.01) || (!v.paused && v.readyState >= 3)) clearClipBuffering(v);
+      if (Number.isFinite(t)) s.lastT = t;
+    } else if (!v.paused) clearClipBuffering(v);
+  }
   if (v.tagName === 'VIDEO' && Number.isFinite(v.duration) && v.duration > 0) { const bar = v.parentElement?.querySelector(':scope > .clip-prog > span'); if (bar) bar.style.width = Math.min(100, (v.currentTime / v.duration) * 100) + '%'; }
 }, true);
 // Scrubbing: drag or tap the progress bar to move through a walkthrough.
@@ -5264,7 +5382,7 @@ document.addEventListener('timeupdate', (e) => { const v = e.target; if (v.datas
   const end = () => { active = null; };
   document.addEventListener('pointerup', end, true); document.addEventListener('pointercancel', end, true);
 })();
-document.addEventListener('visibilitychange', () => { if (document.hidden) document.querySelectorAll('video[data-clip]').forEach((v) => v.pause()); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) document.querySelectorAll('video[data-clip]').forEach((v) => { v.pause(); clearClipBuffering(v); }); });
 function clipToggleSound(box) {
   S.clipSound = !S.clipSound; saveClipSound(S.clipSound); const v = box.querySelector('video');
   document.querySelectorAll('video[data-clip]').forEach((o) => { if (o !== v) o.muted = true; });
@@ -5312,7 +5430,7 @@ function composeLocHtml() {
       </div>
     </div>
     ${loc && !open ? `<div class="cp2-loc-chips"><span class="pill cp2-loc-pill">${icon('i-pin')} ${esc(locLabel)}</span><button type="button" class="btn xs ghost" data-action="cp-loc-open">Change</button><button type="button" class="btn xs ghost" data-action="cp-loc-clear">Remove</button></div>`
-      : !open ? `<div class="cp2-loc-chips"><button type="button" class="btn xs" data-action="cp-loc-open">${icon('i-pin')} Add town (optional)</button>${profLabel ? `<button type="button" class="btn xs ghost" data-action="cp-loc-use-profile">Use ${esc(profLabel)}</button>` : ''}</div>`
+      : !open ? `<div class="cp2-loc-chips"><button type="button" class="btn xs" data-action="cp-loc-open">${icon('i-pin')} Add town</button>${profLabel ? `<button type="button" class="btn xs ghost" data-action="cp-loc-use-profile">Use ${esc(profLabel)}</button>` : ''}</div>`
       : `<div class="cp2-loc-edit stack" style="gap:8px;margin-top:8px">
           <div class="field" style="margin:0"><label for="cpl-c" class="sr-only">Town or city</label><input id="cpl-c" data-place="cpl" class="input" value="${esc(loc?.city || '')}" placeholder="Town or city (e.g. Bozeman)" autocomplete="off"></div>
           <div class="field" style="margin:0"><label for="cpl-r" class="sr-only">State or region</label><input id="cpl-r" class="input" value="${esc(loc?.region || '')}" placeholder="State or region (e.g. MT)" autocomplete="off"></div>
@@ -5621,7 +5739,7 @@ function getStartedRow() {
   return `<button class="card section me-jobs me-row" type="button" data-action="open-sheet" data-sheet="get-started"><span class="cicon sm">${icon('i-check')}</span><span class="grow"><b class="sm">Get started</b><span class="xs muted">${g.done >= 4 ? 'All done' : `${g.done} of 4 done`}</span></span><span aria-hidden="true">›</span></button>`;
 }
 // "What's on Kallus": three swipeable cards, once, right after onboarding
-const INTRO = [['i-crew', 'Proof', 'Post photos, clips and walkthroughs up to 3 minutes of your work. Like, comment and join crews.'], ['i-passport', 'Passport', 'Your finished jobs and licenses in one profile you own.'], ['i-search', 'Connect', 'Find and message tradespeople anywhere.']];
+const INTRO = [['i-crew', 'Proof', 'Post photos and videos up to 3 minutes of your work. Like, comment and join crews.'], ['i-passport', 'Passport', 'Your finished jobs and licenses in one profile you own.'], ['i-search', 'Connect', 'Find and message tradespeople anywhere.']];
 function introSheet() {
   return `<div class="grab" aria-hidden="true"></div><div class="intro"><div class="intro-top"><b class="sm">What’s on Kallus</b><button class="btn small ghost" type="button" data-action="close-sheet">Skip</button></div>
     <div class="intro-track" role="group" aria-roledescription="carousel" aria-label="What’s on Kallus" tabindex="0">${INTRO.map(([ic, t, p], i) => `<section class="intro-s" aria-label="${i + 1} of ${INTRO.length}"><span class="intro-ic">${icon(ic)}</span><h2>${t}</h2><p>${p}</p></section>`).join('')}</div>
@@ -10028,7 +10146,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     const f = (S.ppFilter && S.ppFilter[ctx.key]) || { k: 'all' };
     const pills = [['all', 'All', list.length]];
     const vids = list.filter((w) => w.video).length;
-    if (vids) pills.push(['video', 'Walkthroughs', vids]);
+    if (vids) pills.push(['video', 'Videos', vids]);
     const towns = new Map(), years = new Map();
     for (const w of list) { const t = (w.town || '').trim(); if (t) towns.set(t, (towns.get(t) || 0) + 1); const y = yearOf(workDateOf(w)); if (y) years.set(y, (years.get(y) || 0) + 1); }
     if (towns.size > 1) [...towns.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8).forEach(([t, n]) => pills.push(['town:' + t, t, n]));
@@ -10190,7 +10308,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     let h = '<div class="pv-banner-priv" role="note">🔒 Only visible to you. Hidden from Proof, search, and public links.</div>';
     if (!work.length && !texts.length && !cols.length) return h + '<div class="pt-empty">Nothing private yet. Choose <b>🔒 Only me · private Passport</b> when you post, or make a job private from its menu.</div>';
     if (work.length) h += '<div class="sec-h pt-h"><h3>Private work</h3><span class="xs muted">' + work.length + '</span></div>' + ((S.ppView || 'grid') === 'timeline' ? workTimeline(work, 'pp') : workReel(work, 'pp', true))
-      + '<div class="pv-flips">' + work.map((w) => '<div class="row between pc-rm"><span class="sm ell">' + esc(w.description) + (w.video ? ' · walkthrough' : '') + '</span><button class="btn small" type="button" data-action="only-me-toggle" data-work="' + esc(w.id) + '" data-to="0">Make public on Proof</button></div>').join('') + '</div>';
+      + '<div class="pv-flips">' + work.map((w) => '<div class="row between pc-rm"><span class="sm ell">' + esc(w.description) + (w.video ? ' · video' : '') + '</span><button class="btn small" type="button" data-action="only-me-toggle" data-work="' + esc(w.id) + '" data-to="0">Make public on Proof</button></div>').join('') + '</div>';
     if (texts.length) h += onlyMeTextSection();
     if (colCards.length) h += '<div class="sec-h pt-h"><h3>Private collections</h3></div><div class="pc-grid">' + colCards.map((c) => collectionCard(c, ctx)).join('') + '</div>';
     return h;
@@ -10480,13 +10598,13 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     && !['intro', 'near-you'].includes(S.sheet?.key) && !document.querySelector('.consent-card');
 
   const TIPS = {
-    'compose-walkthrough': { title: 'Walkthroughs and private saves', body: 'Film a jobsite walkthrough up to 3 minutes, or choose 🔒 Only me · private Passport to keep a post just for you.', cta: 'Use Only me' },
+    'compose-walkthrough': { title: 'Videos and private saves', body: 'Film a jobsite video up to 3 minutes, or choose 🔒 Only me · private Passport to keep a post just for you.', cta: 'Use Only me' },
     'passport-collections': { title: 'Collections', body: 'Group jobs into Collections so GCs and clients can browse by project.', cta: 'New collection' },
     'passport-qr': { title: 'Passport QR code', body: 'Put your Passport on your truck, quote, or resume with a scannable QR code.', cta: 'View QR' },
     'passport-travel': { title: 'Travel Mode', body: 'Heading out of town for work? Turn on Travel Mode so crews and GCs there can find you.', cta: 'Turn on Travel Mode' },
     'passport-tools': { title: 'Tools', body: 'List the smart tools and gear you run so crews and employers know what you bring to the site.', cta: 'Add tool' },
     'passport-certs': { title: 'Licenses and certs', body: 'Store your licenses, OSHA cards, and trade certs in one place.', cta: 'Add cert' },
-    'passport-private': { title: 'Private Passport', body: 'Save private job logs, walkthroughs, and receipts visible only to you.', cta: 'New private post' },
+    'passport-private': { title: 'Private Passport', body: 'Save private job logs, videos, and receipts visible only to you.', cta: 'New private post' },
     'crews-join': { title: 'Crews', body: 'Join a local trade crew or start one for your shop, union, or class.', cta: 'Start a crew' },
     // v118: Proof, Search, Me
     'proof-browse-city': { title: 'Browse any city', body: 'Heading somewhere new? Drop into any town or country to see local tradespeople and crews.', cta: 'Browse a city' },

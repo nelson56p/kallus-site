@@ -2712,7 +2712,13 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 
 /* v131: video preparing/processing UX, composer lock, buffering spinner, optional town picker */
 .compose2{padding-bottom:calc(28px + env(safe-area-inset-bottom,0px))}
-.compose2.is-clip-busy>*:not(.cp2-clipjob){opacity:.45;pointer-events:none;user-select:none}
+.compose2.is-clip-busy>*:not(.cp2-clipjob):not(.cp2-clipfoot){opacity:.45;pointer-events:none;user-select:none}
+.cp2-clipjob .cp2-cj-cancel,.cp2-clipfoot .cp2-cj-cancel{min-height:44px}
+.cp2-clipfoot{display:flex;flex-direction:column;gap:8px;padding:12px 14px;background:var(--card,#fff);border:1px solid var(--line,#e4e0d8);border-radius:14px}
+.cp2-clipfoot .prog{width:100%;height:6px;border-radius:999px;background:var(--line,#e4e0d8);overflow:hidden}
+.cp2-clipfoot .prog>span{display:block;height:100%;background:var(--ink,#111);border-radius:999px;transition:width .18s ease}
+.cp2-clipfoot .prog.is-indet{position:relative}
+.cp2-clipfoot .prog.is-indet span{position:relative;width:38%;animation:clipIndet 1.25s ease-in-out infinite}
 .cp2-cj-h{display:flex;align-items:center;gap:8px}
 .clip-spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--line2,#d6d0c4);border-top-color:var(--gold,#d4a445);animation:clipSpin .75s linear infinite;flex:0 0 auto}
 @keyframes clipSpin{to{transform:rotate(360deg)}}
@@ -2724,4 +2730,4 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 .cp2-loc-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .cp2-loc-pill{display:inline-flex;align-items:center;gap:4px;background:rgba(212,164,69,.14);border:1px solid rgba(212,164,69,.42);color:var(--ink);font-weight:600;padding:4px 10px;border-radius:999px;font-size:12px}
 .cp2-loc-pill svg,.cp2-loc .btn svg{width:13px;height:13px}
-@media (prefers-reduced-motion:reduce){.clip-spin,.cp2-clipjob .prog.is-indet span,.clip.is-buffering::after{animation:none}}
+@media (prefers-reduced-motion:reduce){.clip-spin,.cp2-clipjob .prog.is-indet span,.cp2-clipfoot .prog.is-indet span,.clip.is-buffering::after{animation:none}}
