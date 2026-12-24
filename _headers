@@ -44,3 +44,6 @@
   ! Content-Security-Policy
   X-Frame-Options: SAMEORIGIN
   Content-Security-Policy: default-src 'self'; object-src 'self'; frame-ancestors 'self'
+
+/fonts/*
+  Cache-Control: public, max-age=604800

@@ -1,3 +1,10 @@
+/* v134: self-hosted brand fonts (SIL OFL 1.1, see /fonts/OFL-LICENSES.txt). Served only from kallus.app, no font CDN. */
+@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("/fonts/inter-latin-wght-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Lora";font-style:normal;font-weight:400 700;font-display:swap;src:url("/fonts/lora-latin-wght-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Lora";font-style:italic;font-weight:400 700;font-display:swap;src:url("/fonts/lora-latin-wght-italic.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:400;font-display:swap;src:url("/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:500;font-display:swap;src:url("/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:700;font-display:swap;src:url("/fonts/ibm-plex-mono-latin-700-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 :root{
   color-scheme:light;
   --bg:#f2f3f5;--bg2:#e8ebef;--card:#ffffff;--card2:#f7f8f9;--line:#d8dce2;--line2:#c9cfd8;
@@ -2756,3 +2763,14 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 .ep-save,.ep-cancel{min-height:48px}
 .ep-save[disabled]{opacity:.55;cursor:not-allowed}
 .ep-save .ep-spin{display:inline-block;vertical-align:-3px;margin-right:6px;border-top-color:currentColor}
+
+/* v134: desktop/tablet hero framing. The landscape hero photo (1280x720) has the welding hood right at its top edge, and the fixed KALLUS pill sits over y=18-80px, so anchor the photo to its top (no top crop on wide/short screens) and start it just below the pill. The bottom is clipped by .lx-hero overflow; the photo's top edge fades into the dark hero background / header gradient so there is no seam. Phones (<=767px) keep the v128 portrait behaviour. */
+@media (min-width: 768px){
+  .lx-hero-img{object-position:50% 0%}
+  .lx-hero-pic{top:76px;bottom:auto;height:100%;-webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,0) 0,#000 12px);mask-image:linear-gradient(to bottom,rgba(0,0,0,0) 0,#000 12px)}
+}
+@media (min-width: 960px){
+  .lx-hero-pic{top:88px}
+}
+/* v134: dark canvas behind the dark landing page so rubber-band overscroll never flashes light grey. Only while the landing route is showing (body.lp-on / html.lp-on). */
+html.lp-on,html:has(body.lp-on){background:#0a0a0c}

@@ -1,19 +1,26 @@
-/* Kallus service worker v132.
+/* Kallus service worker v134.
  * - Content-hashed (?v=...) and vendored static assets are cache-first (instant 0ms cold launch).
  * - HTML shell uses network-with-fast-cache-fallback (450ms race) + background refresh so iOS PWA never stalls.
  * - Supabase, /api/*, and token paths (/c/*, /p/*, /auth/*) always bypass Cache Storage.
  */
-const CACHE = 'kallus-live-v133';
+const CACHE = 'kallus-live-v134';
 const TOKEN_PATH = /^\/(c|p|auth)(\/|$)/;
 const IMMUTABLE_EXT = /\.(?:png|webp|jpg|jpeg|svg|ico|woff2?)$/i;
 const PRECACHE = [
   './',
   './index.html',
-  './app.js?v=13b4d56da1',
-  './app.css?v=7860bd865a',
+  './app.js?v=29e778522f',
+  './app.css?v=6ada62dc53',
   './vendor/supabase-js.mjs',
   './vendor/qrcode.mjs?v=e3793ea824',
   './places.mjs?v=65969f86e3',
+  // v134: self-hosted brand fonts, so offline / installed-app launches keep the same typography
+  './fonts/inter-latin-wght-normal.woff2',
+  './fonts/lora-latin-wght-normal.woff2',
+  './fonts/lora-latin-wght-italic.woff2',
+  './fonts/ibm-plex-mono-latin-400-normal.woff2',
+  './fonts/ibm-plex-mono-latin-500-normal.woff2',
+  './fonts/ibm-plex-mono-latin-700-normal.woff2',
 ];
 
 self.addEventListener('install', (e) => {

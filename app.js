@@ -4146,7 +4146,7 @@ async function route() {
     const pub = ['confirm', 'share', 'help', 'schools'];
     if (!S.session) { if (!pub.includes(r)) { if (r !== 'auth' && parts.length && parts[0] !== 'crew' && parts[0] !== 'proof' && parts[0] !== 'vibe' && parts[0] !== 'landing') rememberNext(location.hash); r = 'auth'; loadInvite();
       // v91: plain / (no deep link, not #/auth) shows the flagship landing page; #/auth and every remembered deep link keep the sign-in / invite screen.
-      if ((!parts.length && !/^#\/?auth/.test(location.hash || '')) || parts[0] === 'how' || parts[0] === 'who' || parts[0] === 'showcase' || parts[0] === 'passport') r = 'landing'; } }   // v94: in-page landing anchors #showcase / #passport
+      if ((!parts.length && !/^#\/?auth/.test(location.hash || '')) || parts[0] === 'how' || parts[0] === 'who' || parts[0] === 'showcase' || parts[0] === 'passport' || parts[0] === 'platform') r = 'landing'; } }   // v94: in-page landing anchors #showcase / #passport; v134: + #platform
     else {
       if (!S.me) {
         try {
@@ -8563,7 +8563,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
     const close = '<section class="lx-close">' + img('crane-truss.webp', '', 1152, 864, 'lx-close-bg') + '<div class="lx-close-scrim" aria-hidden="true"></div>'
       + '<div class="lx-wrap lx-close-in">'
       + '<p class="lx-kicker lx-kicker-c">Start today</p><h2 class="lx-h2 lx-close-h">Let your work <em>speak for you.</em></h2><p class="lx-close-m">Your reputation should travel as far as your skills do.</p>'
-      + '<div class="lx-cta lx-cta-c">' + lpStore('') + '<div class="lx-cta-2"><a class="lp-btn lx-btn-glass" href="#/auth" data-action="lp-join">Sign in / Create your Passport</a><a class="lx-demo" href="/?demo=1">Try Demo Mode <span aria-hidden="true">→</span></a></div></div>'
+      + '<div class="lx-cta lx-cta-c">' + lpStore('') + '<div class="lx-cta-2"><a class="lp-btn lx-btn-glass" href="#/auth" data-action="lp-join">Sign in / Create your Passport</a><a class="lx-demo" href="/?demo=1">Explore live demo <span aria-hidden="true">→</span></a></div></div>'
       + '</div></section>';
 
     const foot = '<footer class="lp-foot lx-foot"><div class="lp-wrap lp-foot-in">'
@@ -8576,10 +8576,10 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       + '<div class="lx-head"><p class="lx-kicker lx-kicker-c">Built for the whole jobsite</p><h2 class="lx-h2">One record for workers, <em>crews, and companies.</em></h2>'
       + '<p class="lx-head-s">Everything you need to prove the work, assemble the crew, and keep projects moving—without resumes or middlemen.</p></div>'
       + '<div class="lx-plat-grid">'
-      +   '<article class="lx-plat-c"><p class="lx-eco-k">01 · Company Pages</p><h3>Your shop’s live work portfolio.</h3><p>Shareable company pages with jobsite photo galleries, worker-owned team rosters, and auto-updating share cards.</p></article>'
-      +   '<article class="lx-plat-c"><p class="lx-eco-k">02 · Duo Proof</p><h3>Company + Worker verified together.</h3><p>One work post attributes both the builder and the company across the Proof feed, the Company Page, and the worker’s Passport.</p></article>'
-      +   '<article class="lx-plat-c"><p class="lx-eco-k">03 · Two-Way Project Dispatch</p><h3>Open for work. Need a trade.</h3><p>Post crew availability or project openings by trade, city, and dates—then connect directly with a Kallus Passport.</p></article>'
-      +   '<article class="lx-plat-c"><p class="lx-eco-k">04 · Multi-Leader Crews &amp; Custom Trades</p><h3>Built for real field teams.</h3><p>Share crew leadership across foremen, run verified school cohorts, and list any custom trade alongside core trades.</p></article>'
+      +   '<article class="lx-plat-c"><p class="lx-eco-k">Company Pages</p><h3>Your shop’s live work portfolio.</h3><p>Shareable company pages with jobsite photo galleries, worker-owned team rosters, and auto-updating share cards.</p></article>'
+      +   '<article class="lx-plat-c"><p class="lx-eco-k">Duo Proof</p><h3>Company + Worker verified together.</h3><p>One work post attributes both the builder and the company across the Proof feed, the Company Page, and the worker’s Passport.</p></article>'
+      +   '<article class="lx-plat-c"><p class="lx-eco-k">Two-Way Project Dispatch</p><h3>Open for work. Need a trade.</h3><p>Post crew availability or project openings by trade, city, and dates—then connect directly with a Kallus Passport.</p></article>'
+      +   '<article class="lx-plat-c"><p class="lx-eco-k">Multi-Leader Crews &amp; Custom Trades</p><h3>Built for real field teams.</h3><p>Share crew leadership across foremen, run verified school cohorts, and list any custom trade alongside core trades.</p></article>'
       + '</div></div></section>';
     return '<div class="lp lx">' + nav + '<main class="lp-main">' + hero + showcase + pass + platform + eco + close + '</main>' + foot + '</div>';
   }
@@ -8592,6 +8592,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
     baseChrome();
     const on = S.route === 'landing';
     document.body.classList.toggle('lp-on', on);
+    document.documentElement.classList.toggle('lp-on', on); // v134: dark canvas behind the landing page
     if (on) { document.body.classList.add('bare'); ['top', 'tabbar', 'side', 'aside'].forEach((id) => (document.getElementById(id).style.display = 'none')); document.getElementById('view').classList.add('bare'); }
   };
 
