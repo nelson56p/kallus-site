@@ -1,16 +1,16 @@
-/* Kallus service worker v135.
+/* Kallus service worker v136.
  * - Content-hashed (?v=...) and vendored static assets are cache-first (instant 0ms cold launch).
  * - HTML shell uses network-with-fast-cache-fallback (450ms race) + background refresh so iOS PWA never stalls.
  * - Supabase, /api/*, and token paths (/c/*, /p/*, /auth/*) always bypass Cache Storage.
  */
-const CACHE = 'kallus-live-v135';
+const CACHE = 'kallus-live-v136';
 const TOKEN_PATH = /^\/(c|p|auth)(\/|$)/;
 const IMMUTABLE_EXT = /\.(?:png|webp|jpg|jpeg|svg|ico|woff2?)$/i;
 const PRECACHE = [
   './',
   './index.html',
-  './app.js?v=3aec9ff9fb',
-  './app.css?v=6ada62dc53',
+  './app.js?v=7d09ed5612',
+  './app.css?v=65026a1118',
   './vendor/supabase-js.mjs',
   './vendor/qrcode.mjs?v=e3793ea824',
   './places.mjs?v=65969f86e3',

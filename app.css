@@ -2774,3 +2774,13 @@ img[src^="data:image/gif"][src*="#pv="],video[poster^="data:image/gif"][poster*=
 }
 /* v134: dark canvas behind the dark landing page so rubber-band overscroll never flashes light grey. Only while the landing route is showing (body.lp-on / html.lp-on). */
 html.lp-on,html:has(body.lp-on){background:#0a0a0c}
+
+/* v136: feed clip tap = pause/play (speaker button alone controls sound); clip buttons sit above the scrub bar */
+.clip .clip-btn,.clip-btn{z-index:4}
+.clip-state{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:rgba(10,10,12,.55);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);box-shadow:0 2px 12px rgba(0,0,0,.28),inset 0 0 0 1px rgba(255,255,255,.14);color:#fff;display:grid;place-items:center;pointer-events:none;opacity:0;transform:scale(.86);transition:opacity .18s ease,transform .18s ease;z-index:3}
+.clip-state svg{width:24px;height:24px;margin-left:2px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
+.clip.is-user-paused:not(.is-buffering) .clip-state{opacity:1;transform:scale(1)}
+.clip.is-resumed:not(.is-buffering):not(.is-user-paused) .clip-state{animation:clipStatePulse .6s ease-out forwards}
+.clip:has(> video[controls]) .clip-state{opacity:0!important;animation:none!important}
+@keyframes clipStatePulse{0%{opacity:.92;transform:scale(.82)}45%{opacity:.85;transform:scale(1.06)}100%{opacity:0;transform:scale(1.18)}}
+@media (prefers-reduced-motion:reduce){.clip-state{transition:none}.clip.is-resumed .clip-state{animation:none;opacity:0}}

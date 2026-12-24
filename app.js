@@ -5093,12 +5093,14 @@ const SPK = (on) => on ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M
   : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>';
 const FS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const streamAttr = (v) => (v?.provider === 'stream' && /^[a-f0-9]{32}$/.test(v.uid || '') ? ` data-stream="${v.uid}"` : '');
+const CLIP_STATE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.52.86l10.4-6.5a1 1 0 0 0 0-1.72L9.52 4.64A1 1 0 0 0 8 5.5z" fill="currentColor"/></svg>';
 const progHtml = () => '<div class="clip-prog" aria-hidden="true"><span></span></div>';
 const playBadge = (v, tiny = false) => `<span class="play-b${tiny ? ' tiny' : ''}" aria-label="Clip, ${fmtDur(v.duration)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>${tiny ? '' : fmtDur(v.duration)}</span>`;
 function clipHtml(p) {
   const ph = p.photos[0], v = p.video, src = safeClip(v.url);
-  return `<div class="photo ig-ph clip" data-clip-post="${esc(p.id)}" style="aspect-ratio:${phRatio(ph)}" role="group" aria-label="Work clip, ${fmtDur(v.duration)}. Tap for sound, double-tap to like">
+  return `<div class="photo ig-ph clip" data-clip-post="${esc(p.id)}" style="aspect-ratio:${phRatio(ph)}" role="group" aria-label="Work clip, ${fmtDur(v.duration)}. Tap to pause or play, double-tap to like">
     <img src="${safeImg(ph.src)}" alt="" loading="lazy"><video data-clip data-id="${esc(p.id)}"${streamAttr(v)} muted playsinline webkit-playsinline loop preload="metadata" poster="${safeImg(ph.src)}" ${src ? `src="${src}"` : ''}></video>
+    <span class="clip-state" aria-hidden="true">${CLIP_STATE_SVG}</span>
     <span class="clip-dur">${fmtDur(v.duration)}</span>${progHtml()}
     <button class="clip-btn clip-snd" type="button" data-action="clip-sound" data-id="${esc(p.id)}" aria-pressed="${!!S.clipSound}" aria-label="${S.clipSound ? 'Mute' : 'Turn sound on'}">${SPK(!!S.clipSound)}</button>
     <button class="clip-btn clip-fs" type="button" data-action="clip-full" data-id="${esc(p.id)}" aria-label="Play full screen with sound">${FS_SVG}</button></div>`;
@@ -5450,6 +5452,17 @@ const saveClipSound = (on) => { try { localStorage.setItem(CLIP_SND_KEY, on ? '1
 const CLIP_T = new Map();   // post id -> last time, so re-renders resume instead of restarting
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function syncClipUi() { document.querySelectorAll('.clip-snd').forEach((b) => { b.setAttribute('aria-pressed', String(!!S.clipSound)); b.setAttribute('aria-label', S.clipSound ? 'Mute' : 'Turn sound on'); b.innerHTML = SPK(!!S.clipSound); }); }
+// v136: programmatic muted writes are flagged so the volumechange listener only reacts to the member's own changes in native/fullscreen controls.
+let clipMuteSync = 0;
+function setClipMuted(v, m) { m = !!m; if (!v || v.muted === m) return; clipMuteSync++; try { v.muted = m; } finally { setTimeout(() => { clipMuteSync--; }, 0); } }
+const clipInFullscreen = (v) => !!v && (document.fullscreenElement === v || !!v.webkitDisplayingFullscreen);
+document.addEventListener('volumechange', (e) => {
+  const v = e.target; if (v?.tagName !== 'VIDEO' || !v.hasAttribute('data-clip') || clipMuteSync) return;
+  if (!(v.controls || clipInFullscreen(v))) return;   // only real control changes (fullscreen / native fallback), never background muting
+  const on = !v.muted && v.volume > 0;
+  if (!!S.clipSound === on) return;
+  S.clipSound = on; saveClipSound(on); syncClipUi();
+}, true);
 function updateClipMediaSession(v) {
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
   try {
@@ -5470,10 +5483,10 @@ function updateClipMediaSession(v) {
 }
 function clipPlay(v) {
   document.querySelectorAll('video[data-clip]').forEach((o) => { if (o !== v && !o.paused) o.pause(); });
-  v.muted = !S.clipSound;
+  setClipMuted(v, !S.clipSound);
   if (v.readyState < 3) scheduleClipBuffering(v, CLIP_BUF_DELAY_MS); else clearClipBuffering(v);
   const pr = v.play();
-  if (pr?.then) pr.then(() => { if (v.readyState >= 3) clearClipBuffering(v); updateClipMediaSession(v); }).catch(() => { if (!v.muted) { v.muted = true; S.clipSound = false; syncClipUi(); v.play().catch(() => {}); } clearClipBuffering(v); });
+  if (pr?.then) pr.then(() => { if (v.readyState >= 3) clearClipBuffering(v); updateClipMediaSession(v); }).catch((err) => { if (!v.muted && err?.name !== 'AbortError') { setClipMuted(v, true); S.clipSound = false; saveClipSound(false); syncClipUi(); v.play().catch(() => {}); } clearClipBuffering(v); });
 }
 ['waiting', 'stalled'].forEach((ev) => document.addEventListener(ev, (e) => { const v = e.target; if (v?.tagName === 'VIDEO' && v.hasAttribute('data-clip') && !v.paused && !v.ended) scheduleClipBuffering(v, CLIP_BUF_DELAY_MS); }, true));
 ['playing', 'canplay', 'canplaythrough', 'loadeddata', 'seeked', 'pause', 'error', 'ended', 'emptied'].forEach((ev) => document.addEventListener(ev, (e) => { const v = e.target; if (v?.tagName === 'VIDEO' && v.hasAttribute('data-clip')) { clearClipBuffering(v); if (ev === 'playing' || ev === 'pause' || ev === 'ended') updateClipMediaSession(v); } }, true));
@@ -5483,10 +5496,11 @@ const clipIO = typeof IntersectionObserver !== 'undefined' ? new IntersectionObs
     if (en.isIntersecting && en.intersectionRatio >= 0.6) {
       v.dataset.wantPlay = '1';
       if (v.dataset.stream) attachStream(v);
-      if (!reduceMotion() || S.clipSound) clipPlay(v);
+      if (v.dataset.userPaused !== '1' && (!reduceMotion() || S.clipSound)) clipPlay(v);   // v136: never auto-resume a clip the member paused
     } else {
       v.dataset.wantPlay = '';
-      if (!v.paused && document.fullscreenElement !== v) v.pause();
+      if (!en.isIntersecting && v.dataset.userPaused) { delete v.dataset.userPaused; v.parentElement?.classList.remove('is-user-paused', 'is-resumed'); }
+      if (!v.paused && !clipInFullscreen(v)) v.pause();
       setClipBuffering(v, false);
     }
   }
@@ -5514,7 +5528,7 @@ document.addEventListener('timeupdate', (e) => {
 (() => {
   let active = null;
   const seek = (bar, x) => { const v = bar.parentElement?.querySelector('video'); if (!v || !Number.isFinite(v.duration) || !v.duration) return; const r = bar.getBoundingClientRect(); const f = Math.max(0, Math.min(1, (x - r.left) / r.width)); v.currentTime = f * v.duration; const s = bar.querySelector('span'); if (s) s.style.width = f * 100 + '%'; };
-  document.addEventListener('pointerdown', (e) => { const bar = e.target.closest?.('.clip-prog'); if (!bar) return; e.preventDefault(); e.stopPropagation(); active = bar; try { bar.setPointerCapture(e.pointerId); } catch {} seek(bar, e.clientX); }, true);
+  document.addEventListener('pointerdown', (e) => { if (e.target.closest?.('.clip-btn')) return; const bar = e.target.closest?.('.clip-prog'); if (!bar) return; e.preventDefault(); e.stopPropagation(); active = bar; try { bar.setPointerCapture(e.pointerId); } catch {} seek(bar, e.clientX); }, true);
   document.addEventListener('pointermove', (e) => { if (active) { e.preventDefault(); seek(active, e.clientX); } }, true);
   const end = () => { active = null; };
   document.addEventListener('pointerup', end, true); document.addEventListener('pointercancel', end, true);
@@ -5522,22 +5536,75 @@ document.addEventListener('timeupdate', (e) => {
 document.addEventListener('visibilitychange', () => { if (document.hidden) document.querySelectorAll('video[data-clip]').forEach((v) => { v.pause(); clearClipBuffering(v); }); });
 function clipToggleSound(box) {
   S.clipSound = !S.clipSound; saveClipSound(S.clipSound); const v = box.querySelector('video');
-  document.querySelectorAll('video[data-clip]').forEach((o) => { if (o !== v) o.muted = true; });
-  if (v) { v.muted = !S.clipSound; if (v.paused) clipPlay(v); else updateClipMediaSession(v); }
+  document.querySelectorAll('video[data-clip]').forEach((o) => { if (o !== v) setClipMuted(o, true); });
+  // v136: turning sound on starts a clip that auto-paused, but never restarts one the member paused with a tap; muting never starts playback.
+  if (v) { setClipMuted(v, !S.clipSound); if (v.paused && S.clipSound && v.dataset.userPaused !== '1') clipPlay(v); else updateClipMediaSession(v); }
   syncClipUi();
 }
 ACTIONS['clip-sound'] = (d) => { const box = document.querySelector(`[data-clip-post="${CSS.escape(d.id)}"]`); if (box) clipToggleSound(box); };
+// v136: native controls are enabled only once fullscreen really began, and always cleared on exit or failure,
+// so iPhone/WKWebView never ends up with native controls stuck inline over the Kallus speaker/fullscreen buttons.
+const clipIsIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function clipFsExited(v) {
+  v.controls = false;
+  const box = v.parentElement;
+  if (!v.paused) { delete v.dataset.userPaused; box?.classList.remove('is-user-paused', 'is-resumed'); }
+  else if (v.dataset.userPaused !== '1') { v.dataset.userPaused = '1'; box?.classList.add('is-user-paused'); }
+  const on = !v.muted && v.volume > 0;   // the member may have muted with the native fullscreen controls
+  if (!!S.clipSound !== on) { S.clipSound = on; saveClipSound(on); }
+  syncClipUi();
+}
+function clipEnterWebkitFs(v) {
+  if (typeof v.webkitEnterFullscreen !== 'function') { v.controls = false; return false; }
+  try { if (v.readyState === 0 && v.dataset.stream) attachStream(v); } catch {}
+  v.addEventListener('webkitendfullscreen', () => clipFsExited(v), { once: true });
+  try { v.webkitEnterFullscreen(); } catch { v.controls = false; return false; }
+  setTimeout(() => { if (!clipInFullscreen(v)) v.controls = false; }, 700);
+  return true;
+}
+function clipEnterStdFs(v) {
+  let pr; try { pr = v.requestFullscreen(); } catch { pr = Promise.reject(new Error('fullscreen')); }
+  const onFs = () => {
+    if (document.fullscreenElement === v) v.controls = true;
+    else { document.removeEventListener('fullscreenchange', onFs); clipFsExited(v); }
+  };
+  document.addEventListener('fullscreenchange', onFs);
+  Promise.resolve(pr).then(() => {
+    if (document.fullscreenElement === v) { v.controls = true; return; }
+    setTimeout(() => { if (!clipInFullscreen(v)) { document.removeEventListener('fullscreenchange', onFs); v.controls = false; } }, 700);
+  }).catch(() => {
+    document.removeEventListener('fullscreenchange', onFs); v.controls = false;
+    clipEnterWebkitFs(v);
+  });
+}
 ACTIONS['clip-full'] = (d) => {
   const v = document.querySelector(`[data-clip-post="${CSS.escape(d.id)}"] video`); if (!v) return;
-  S.clipSound = true; saveClipSound(true); v.muted = false; v.controls = true; syncClipUi();
-  const off = () => { if (!document.fullscreenElement) { v.controls = false; document.removeEventListener('fullscreenchange', off); } };
-  if (v.requestFullscreen) { v.requestFullscreen().then(() => document.addEventListener('fullscreenchange', off)).catch(() => {}); }
-  else if (v.webkitEnterFullscreen) { v.addEventListener('webkitendfullscreen', () => { v.controls = false; }, { once: true }); v.webkitEnterFullscreen(); }
+  S.clipSound = true; saveClipSound(true); setClipMuted(v, false); syncClipUi();
+  delete v.dataset.userPaused; v.parentElement?.classList.remove('is-user-paused', 'is-resumed');
+  v.controls = false;
+  if (typeof v.webkitEnterFullscreen === 'function' && (clipIsIOS() || typeof v.requestFullscreen !== 'function')) clipEnterWebkitFs(v);
+  else if (typeof v.requestFullscreen === 'function') clipEnterStdFs(v);
+  else clipEnterWebkitFs(v);
   clipPlay(v);
 };
+// v136: a single tap pauses or plays; only the speaker button controls sound.
+function clipTogglePlay(box) {
+  const v = box.querySelector('video[data-clip]'); if (!v || v.controls) return;
+  if (!v.paused) {
+    v.dataset.userPaused = '1';
+    v.pause(); clearClipBuffering(v); updateClipMediaSession(v);
+    box.classList.remove('is-resumed'); box.classList.add('is-user-paused');
+  } else {
+    delete v.dataset.userPaused;
+    box.classList.remove('is-user-paused'); box.classList.remove('is-resumed'); void box.offsetWidth; box.classList.add('is-resumed');
+    clearTimeout(+box.dataset.resumeT || 0); box.dataset.resumeT = String(setTimeout(() => box.classList.remove('is-resumed'), 650));
+    clipPlay(v);
+  }
+}
 let clipTap = null;
-document.addEventListener('click', (e) => {   // single tap = sound on/off, double tap = like (never unlikes)
+document.addEventListener('click', (e) => {   // single tap = pause/play, double tap = like (never unlikes)
   const box = e.target.closest?.('[data-clip-post]'); if (!box || e.target.closest('button') || e.target.closest('.clip-prog')) return;
+  if (box.querySelector('video')?.controls) return;   // native controls active (fullscreen fallback): don't fight them
   e.preventDefault(); e.stopPropagation(); const id = box.dataset.clipPost;
   if (clipTap && clipTap.id === id) {
     clearTimeout(clipTap.t); clipTap = null;
@@ -5545,7 +5612,7 @@ document.addEventListener('click', (e) => {   // single tap = sound on/off, doub
     const p = findPost(id); if (meId() && p && !p.liked) ACTIONS.like({ id });
     return;
   }
-  clipTap = { id, t: setTimeout(() => { clipTap = null; clipToggleSound(box); }, 280) };
+  clipTap = { id, t: setTimeout(() => { clipTap = null; if (box.isConnected) clipTogglePlay(box); }, 280) };
 }, true);
 
 // Optional town/region location picker for posts (v131: coarse town only, zero device GPS) ---------------------------------
