@@ -2066,7 +2066,7 @@ button.is-copied{white-space:nowrap}
 .hl-ck{background:#0a0a0c;color:#ffffff}
 
 /* Secondary controls: white with crisp steel border, jet ink */
-.btn:not(.gold):not(.danger):not(.ok):not(.bad):not(.del-solid){background:#ffffff;border-color:#c9cfd8;color:#0a0a0c}
+.btn:not(.gold):not(.danger):not(.ok):not(.bad):not(.del-solid):not(.kl-ti-sec):not(.danger-link){background:#ffffff;border-color:#c9cfd8;color:#0a0a0c}
 .btn.ghost{background:transparent}
 .follow:not(.gold){background:#ffffff;border-color:#c9cfd8;color:#0a0a0c}
 .follow[aria-pressed="true"]{border-color:#c9cfd8;color:#4b525c;background:#ffffff}
@@ -3031,3 +3031,84 @@ body.bare:has(.kl-share){background:var(--kl-ground)}
   body.bare:has(.kl-share) .shell, body.bare:has(.kl-share) .shell.no-aside{grid-template-columns:1fr;max-width:none;padding:0}
   body.bare:has(.kl-share) #view.bare{max-width:none;width:100%;margin:0;padding:0 0 48px}
 }
+
+
+/* ===== Wave 3 (v141): Crew/Cohort, Me hub (Titanium mini-Passport), and Dispatch tickets ===== */
+/* Shared role-only pills (verification stays beside name, never mixed into role pill) */
+.kl-role-pill{display:inline-flex;align-items:center;justify-content:center;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;line-height:1.2;letter-spacing:.01em;background:#eef0f4;color:#2b313c;border:1px solid var(--kl-hairline);white-space:nowrap;flex:none}
+.kl-role-pill.dark{background:#101114;color:#fff;border-color:#101114}
+
+/* Crew & Cohort pages (.kl-crew-page.kl-layered) */
+.kl-crew-page.kl-layered{display:block;margin:-12px -14px 0;overflow-x:clip}
+.kl-crew-page .kl-crew-logo{display:flex;align-items:center;justify-content:center;padding:0;overflow:hidden;background:#101114}
+.kl-crew-page .kl-crew-logo .cicon.lg{width:84px;height:84px;border-radius:22px;border:0;margin:0}
+.kl-crew-page .kl-crew-logo .cicon.lg .coin-in{border-radius:22px}
+.kl-crew-page .crew-hero.kl-id{border-top:0;background:var(--kl-card)}
+.kl-crew-page .kl-id .co-name.rs-h{font-family:inherit;font-size:24px;font-weight:800;letter-spacing:-.015em}
+.kl-crew-page .kl-cohort-term{margin-top:4px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#6c5634}
+.kl-crew-page .kl-endorsed-pill{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:4px 10px;border-radius:999px;background:#faf6ee;border:1px solid #dfd2b6;color:#5a431e;font-size:12px;font-weight:700}
+.kl-crew-page .kl-endorsed-pill svg{width:14px;height:14px;flex:none}
+.kl-crew-page .kl-cohort-note{margin:6px 0 0;color:#4b525c;line-height:1.4}
+.kl-crew-page .kl-crew-acts .btn{min-height:var(--kl-tap);height:auto;padding:0 14px;border-radius:12px;font-size:14px}
+.kl-crew-page .kl-crew-body{padding:0 14px 8px}
+.kl-crew-page .kl-crew-body .card{background:var(--kl-card);border:1px solid var(--kl-hairline);border-radius:18px;box-shadow:var(--kl-elev-1)}
+.kl-crew-page .kl-crew-body .rs-card{padding:14px}
+.kl-crew-page .kl-crew-body .rs-card .rs-act .btn{min-height:var(--kl-tap);height:var(--kl-tap);border-radius:12px}
+.kl-crew-page .kl-crew-body .rs-name{display:inline-flex;align-items:center;gap:4px;color:#0a0a0c;text-decoration:none;max-width:100%}
+.kl-crew-page .kl-crew-body .rs-top{align-items:center}
+.kl-crew-page .kl-crew-foot{margin:14px 2px 4px;color:#4b525c}
+@media (min-width:700px){
+  .kl-crew-page.kl-layered{border-radius:22px 22px 0 0}
+  .kl-crew-page .kl-crew-body{padding:0 18px 10px}
+}
+@media (min-width:960px){
+  .kl-crew-page.kl-layered{margin:-22px 0 0}
+}
+
+/* Me Hub (.kl-me) — Dark Titanium mini-Passport + crisp white elevated hairline cards */
+.kl-me{display:grid;gap:12px}
+.kl-me .kl-me-ti{margin:0;border-radius:22px;padding:16px}
+.kl-me .kl-me-ti .kl-tname{font-size:20px;line-height:1.2;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kl-me .kl-me-ti .kl-tsub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kl-me .kl-me-link{display:inline-flex;align-items:center;min-height:32px;margin-top:4px;font-size:13px;font-weight:700;color:#e7d6b5;text-decoration:none}
+.kl-me .kl-me-link:hover{text-decoration:underline}
+.kl-me .kl-me-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;position:relative;z-index:1}
+.kl-me .kl-me-ti .btn.kl-ti-pri{min-height:var(--kl-tap);height:var(--kl-tap);border-radius:12px;background:#fff;color:#0a0a0c;border:1px solid #fff;font-weight:700;font-size:14px;justify-content:center}
+.kl-me .kl-me-ti .btn.kl-ti-pri:hover{background:#f2f3f5}
+.kl-me .kl-me-ti .btn.kl-ti-sec{min-height:var(--kl-tap);height:var(--kl-tap);border-radius:12px;background:rgba(255,255,255,.10);color:#fff;border:1px solid rgba(255,255,255,.28);font-weight:700;font-size:14px;justify-content:center}
+.kl-me .kl-me-ti .btn.kl-ti-sec:hover{background:rgba(255,255,255,.18)}
+.kl-me > .card,.kl-me > a.card,.kl-me > button.card{margin:0;background:var(--kl-card);border:1px solid var(--kl-hairline);border-radius:18px;box-shadow:var(--kl-elev-1)}
+.kl-me > a.me-jobs,.kl-me > button.me-jobs{min-height:58px;padding:12px 14px}
+.kl-me .btn,.kl-me .btn.small{min-height:var(--kl-tap);border-radius:12px}
+.kl-me .btn.danger-link{display:inline-flex;align-items:center;justify-content:center;width:100%;margin-top:12px;min-height:var(--kl-tap);color:#9f2424;background:transparent;border:1px solid rgba(159,36,36,.22);font-weight:700}
+.kl-me .btn.danger-link:hover{background:rgba(159,36,36,.06)}
+.kl-me p,.kl-me .muted{overflow-wrap:anywhere}
+.kl-me #me-companies .co-me-row{gap:10px}
+.kl-me #me-companies .co-me-new{border-radius:12px;font-weight:700}
+@media (max-width:359px){
+  .kl-me .kl-me-acts{grid-template-columns:1fr}
+}
+
+/* Dispatch Tickets (.co-disp.kl-disp) — crisp white hairline card + 2x2 IBM Plex Mono grid */
+.co-disp.kl-disp{background:var(--kl-card);border:1px solid var(--kl-hairline);border-radius:18px;padding:15px;box-shadow:var(--kl-elev-1)}
+.co-disp.kl-disp.is-done{opacity:1;background:#fafbfc}
+.kl-disp-st{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;line-height:1.2}
+.kl-disp-st.ok{background:#e8f5ee;color:#145c38;border:1px solid #bfe3ce}
+.kl-disp-st.done{background:#eef0f4;color:#4b525c;border:1px solid var(--kl-hairline)}
+.kl-disp-co{margin-top:10px;padding:8px 10px;border-radius:12px;background:#f8f9fb;border:1px solid var(--kl-hairline-soft);min-height:var(--kl-tap)}
+.kl-disp-cname{display:block;color:#0a0a0c;line-height:1.25;overflow-wrap:anywhere}
+.co-disp.kl-disp .co-disp-t{margin:10px 0 0;font-size:17px;font-weight:800;letter-spacing:-.01em;line-height:1.25;color:#0a0a0c;overflow-wrap:anywhere}
+.kl-disp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin-top:12px;padding:12px 0 10px;border-top:1px solid var(--kl-hairline-soft);border-bottom:1px solid var(--kl-hairline-soft)}
+.kl-disp-cell{display:grid;gap:2px;min-width:0}
+.kl-dk{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#525965;line-height:1.2}
+.kl-dv{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12px;font-weight:600;color:#101114;line-height:1.3;overflow-wrap:anywhere}
+.kl-disp-crew{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:4px 10px;border-radius:999px;background:#f4f5f8;border:1px solid var(--kl-hairline);font-size:12px;font-weight:600;color:#2b313c}
+.kl-req-dot{width:6px;height:6px;border-radius:999px;background:#6a7280;flex:none}
+.co-disp.kl-disp .co-disp-a{margin-top:12px}
+.co-disp.kl-disp .co-connect{width:100%;min-height:var(--kl-tap);height:var(--kl-tap);border-radius:12px;font-size:14px;font-weight:700;justify-content:center}
+.co-disp.kl-disp .co-manage{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.co-disp.kl-disp .co-manage .btn{min-height:var(--kl-tap);border-radius:12px}
+.kl-disp-closed{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding:0 12px;min-height:var(--kl-tap);border-radius:12px;background:#f2f3f5;border:1px solid var(--kl-hairline);font-size:13px;font-weight:700;color:#3d4450}
+.kl-disp-closed a{color:#0a0a0c;text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center;min-height:var(--kl-tap)}
+.kl-disp-closed a:hover{text-decoration:underline}
+.kl-disp-note{margin-top:10px;font-size:11.5px;line-height:1.4;color:#525965}

@@ -2787,6 +2787,33 @@ function syncCrewForm(form) {
   }
   form.querySelectorAll('.cf-count').forEach((el) => { const k = el.dataset.for; el.textContent = `${String(d[k] || '').length}/${k === 'name' ? 40 : 90}`; });
 }
+function klCrewTradeTex(trade) {
+  const t = String(trade || '').toLowerCase();
+  if (['hvac', 'solar'].includes(t)) return 'hvac';
+  if (['welding', 'ironwork', 'millwright'].includes(t)) return 'welding';
+  if (['electrical', 'lineman', 'elevator'].includes(t)) return 'electrical';
+  if (['plumbing', 'pipefitting'].includes(t)) return 'plumbing';
+  return 'concrete';
+}
+function klCrewHeroBanner(c, posts) {
+  const tex = klCrewTradeTex(c?.trade);
+  const av = c && (c.avatar_url || c.avatarUrl);
+  let photo = null;
+  if (av) photo = /^data:image\/(jpeg|png|webp|svg\+xml)/.test(av) ? av : pubUrl(av);
+  if (!photo && Array.isArray(posts)) {
+    for (const p of posts) {
+      const ph = p?.photos?.[0];
+      const u = ph?.src || ph?.url || (typeof ph === 'string' ? ph : null);
+      if (u && /^https?:\/\/|^\/|^data:image\//.test(u)) { photo = u; break; }
+    }
+  }
+  return {
+    tex,
+    html: '<div class="kl-hero kl-tex-' + tex + '" aria-hidden="true"><div class="kl-hero-media">'
+      + (photo ? '<img class="kl-hero-img" src="' + esc(photo) + '" alt="" onerror="this.remove()">' : '')
+      + '</div><div class="kl-hero-fade"></div></div>',
+  };
+}
 function viewCrewPage() {
   if (S.params[0] === 'new') return viewCrewForm(null);
   if (!S.params[0]) return viewCrewsList();   // v81: bare #/crews is the Crews directory
@@ -2797,25 +2824,40 @@ function viewCrewPage() {
   const leads = own || leadsCrew(c.id) || !!(c.isLeader && meId() && c.isMember);   // v100: owner or co-leader
   if (S.params[1] === 'edit') return (leads || (S.isAdmin && meId())) ? viewCrewForm(c) : empty('Only the crew owner or a crew leader can edit it.');   // v88: Kallus admins can open Edit crew to set the crew photo
   const url = crewInvite(c);
-  return `<section class="card crew-hero" style="--cc:${crewColor(c)}">
-    <div class="row" style="gap:14px;align-items:flex-start">${crewIcon(c, 'lg')}
-      <div class="grow" style="min-width:0"><h2 style="margin:0;font-size:21px">${esc(c.name)}</h2><div class="xs muted" style="margin-top:2px">${crewKind(c)}${c.region ? ` · ${esc(c.region)}` : ''} · ${c.memberCount} member${c.memberCount === 1 ? '' : 's'}</div>
-      ${c.owner ? `<div class="xs muted" style="margin-top:2px">Started by <a href="#/u/${esc(c.owner.id)}">${esc(c.owner.displayName || 'a member')}</a>${own ? ' (you)' : ''}</div>` : ''}
-      ${c.description ? `<p class="sm crew-tagline" style="margin:8px 0 0">${esc(c.description)}</p>` : ''}</div></div>
-    ${c.membersHidden ? `<p class="xs muted crew-lock" style="margin:14px 0 0">${icon('i-lock')} Members are visible to the crew${meId() ? '. Join to see who’s in it.' : '. Sign in and join to see who’s in it.'}</p>` : ''}
-    ${c.members?.length ? `<div class="row crew-members" style="margin-top:14px" aria-label="Members">${c.members.slice(0, 10).map((m) => av(m, 'sm')).join('')}${c.memberCount > 10 ? `<span class="xs muted">+${c.memberCount - 10}</span>` : ''}</div>` : ''}
-    <div class="row wrap" style="margin-top:14px;gap:8px">
-      ${c.isMember ? `<a class="btn gold small" href="#/compose" data-action="compose-crew" data-id="${esc(c.id)}">${icon('i-plus')} Post to this crew</a>${own ? '' : `<button class="btn small ghost" type="button" data-action="crew-join" data-id="${esc(c.id)}">Leave crew</button>`}`
-        : `<button class="btn gold small" type="button" data-action="crew-join" data-id="${esc(c.id)}">${icon('i-plus')} Join crew</button>`}
-      ${c.isMember || own ? `<a class="btn small gold cg-btn" href="#/messages/g.${esc(c.id)}">${MSG_SVG} Chat</a>` : ''}
-      <button class="btn small" type="button" data-action="open-sheet" data-sheet="crew-invite" data-id="${esc(c.id)}">Invite</button>
-      <button class="btn small ghost" type="button" data-action="copy" data-text="${esc(url)}">${icon('i-link')} Copy invite</button>
-      ${leads || (S.isAdmin && meId() && own) ? `<a class="btn small ghost" href="${crewHref(c)}/edit">Edit</a>` : ''}${c.isMember || own ? `<button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="crew-members" data-id="${esc(c.id)}">Members</button>` : ''}</div>
-  </section>
-  ${crewVisCard(c, leads)}
-  ${crewPostsLocked(c, own) ? '<div class="sec-h"><h3>Posts</h3></div><div class="empty crew-posts-lock">' + icon('i-lock') + '<b>Posts are visible to the crew</b><span class="xs muted">Join to see what the crew shares.</span></div>' : ''}
-  <div class="sec-h"${crewPostsLocked(c, own) ? ' hidden' : ''}><h3>Posts${c.crew_only ? ' <span class="pill cv-pill">' + icon('i-lock') + ' Crew only</span>' : ''}</h3><span class="xs muted">${S.crewPosts ? S.crewPosts.length : ''}</span></div>
-  <div class="stack"${crewPostsLocked(c, own) ? ' hidden' : ''}>${!S.crewPosts ? skel(1) : S.crewPosts.some((p) => !p.onlyMe) ? S.crewPosts.filter((p) => !p.onlyMe).map((p) => postCard(p)).join('') : empty(c.isMember ? 'No posts yet. Be the first to post to this crew.' : 'No posts yet. Join and be the first.')}</div>`;
+  const isSch = !!(c.is_school_cohort || c.crew_type === 'school_cohort');
+  const hero = klCrewHeroBanner(c, S.crewPosts);
+  const schoolLine = isSch ? [c.school_name, c.program].filter(Boolean).map(esc).join(' · ') : '';
+  return `<div class="kl-crew-page kl-layered" data-trade-tex="${hero.tex}">
+    <div class="kl-stage">${hero.html}
+      <a class="kl-back" href="#/crews"><span aria-hidden="true">‹</span> Crews</a>
+      <section class="card crew-hero kl-id" style="--cc:${crewColor(c)}">
+        <div class="kl-logo kl-crew-logo">${crewIcon(c, 'lg')}</div>
+        <div class="xs co-kicker">${isSch ? 'School cohort' : 'Trade crew'}</div>
+        <h2 class="co-name">${esc(c.name)}</h2>
+        ${isSch && c.cohort_term ? `<div class="kl-cohort-term">${esc(c.cohort_term)}</div>` : ''}
+        <div class="sm co-bits">${schoolLine || crewKind(c)}${!isSch && c.region ? ` · ${esc(c.region)}` : ''} · ${c.memberCount} member${c.memberCount === 1 ? '' : 's'}</div>
+        ${isSch && c.school_verified ? '<div class="kl-endorsed-pill">' + icon('i-seal') + ' Verified school cohort</div>' : ''}
+        ${isSch ? '<p class="xs kl-cohort-note">Cohort membership · not a license check.</p>' : ''}
+        ${c.owner ? `<div class="xs kl-serves">Started by <a href="#/u/${esc(c.owner.id)}">${esc(c.owner.displayName || 'a member')}</a>${own ? ' (you)' : ''}</div>` : ''}
+        ${c.description ? `<p class="sm co-bio crew-tagline">${esc(c.description)}</p>` : ''}
+        ${c.membersHidden ? `<p class="xs muted crew-lock" style="margin:12px 0 0">${icon('i-lock')} Members are visible to the crew${meId() ? '. Join to see who’s in it.' : '. Sign in and join to see who’s in it.'}</p>` : ''}
+        ${c.members?.length ? `<div class="row crew-members" style="margin-top:12px" aria-label="Members">${c.members.slice(0, 10).map((m) => av(m, 'sm')).join('')}${c.memberCount > 10 ? `<span class="xs muted">+${c.memberCount - 10}</span>` : ''}</div>` : ''}
+        <div class="row wrap kl-crew-acts" style="margin-top:14px;gap:8px">
+          ${c.isMember ? `<a class="btn gold small" href="#/compose" data-action="compose-crew" data-id="${esc(c.id)}">${icon('i-plus')} Post to this crew</a>${own ? '' : `<button class="btn small ghost" type="button" data-action="crew-join" data-id="${esc(c.id)}">Leave crew</button>`}`
+            : `<button class="btn gold small" type="button" data-action="crew-join" data-id="${esc(c.id)}">${icon('i-plus')} Join crew</button>`}
+          ${c.isMember || own ? `<a class="btn small gold cg-btn" href="#/messages/g.${esc(c.id)}">${MSG_SVG} Chat</a>` : ''}
+          <button class="btn small" type="button" data-action="open-sheet" data-sheet="crew-invite" data-id="${esc(c.id)}">Invite</button>
+          <button class="btn small ghost" type="button" data-action="copy" data-text="${esc(url)}">${icon('i-link')} Copy invite</button>
+          ${leads || (S.isAdmin && meId() && own) ? `<a class="btn small ghost" href="${crewHref(c)}/edit">Edit</a>` : ''}${c.isMember || own ? `<button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="crew-members" data-id="${esc(c.id)}">Members</button>` : ''}</div>
+      </section>
+    </div>
+    <div class="kl-crew-body">
+      ${crewVisCard(c, leads)}
+      ${crewPostsLocked(c, own) ? '<div class="sec-h"><h3>Posts</h3></div><div class="empty crew-posts-lock">' + icon('i-lock') + '<b>Posts are visible to the crew</b><span class="xs muted">Join to see what the crew shares.</span></div>' : ''}
+      <div class="sec-h"${crewPostsLocked(c, own) ? ' hidden' : ''}><h3>Posts${c.crew_only ? ' <span class="pill cv-pill">' + icon('i-lock') + ' Crew only</span>' : ''}</h3><span class="xs muted">${S.crewPosts ? S.crewPosts.length : ''}</span></div>
+      <div class="stack"${crewPostsLocked(c, own) ? ' hidden' : ''}>${!S.crewPosts ? skel(1) : S.crewPosts.some((p) => !p.onlyMe) ? S.crewPosts.filter((p) => !p.onlyMe).map((p) => postCard(p)).join('') : empty(c.isMember ? 'No posts yet. Be the first to post to this crew.' : 'No posts yet. Join and be the first.')}</div>
+      <p class="xs muted kl-crew-foot">Each member owns their own Kallus Passport.</p>
+    </div></div>`;
 }
 const AI_PRIVACY = 'Optional AI suggestions use Cloudflare Workers AI (not stored, not used to train Cloudflare models) and only run if you turn them on. Captions you keep help improve suggestions in Kallus.';
 function viewCompose() {
@@ -2938,7 +2980,7 @@ function workTile(w, i, src) {
 function workReel(entries, src, mine = false) {
   if (!entries) return skel(1);
   if (!entries.length) return mine ? `<button class="card reel-empty" type="button" data-action="open-sheet" data-sheet="add-work"><span class="reel-empty-ic">${icon('i-camera')}</span><b>Your first finished job starts your Passport</b><span class="btn gold small">${icon('i-plus')} Add finished work</span></button>` : empty('No work added yet.');
-  return `<div class="reel">${entries.map((w, i) => workTile(w, i, src)).join('')}</div>${LIVE ? '' : '<p class="xs muted" style="margin:6px 2px 0">Demo: illustrations stand in for real jobsite photos.</p>'}`;
+  return `<div class="reel">${entries.map((w, i) => workTile(w, i, src)).join('')}</div>${LIVE ? '' : '<p class="xs muted reel-note" style="margin:6px 2px 0">Demo: illustrations stand in for real jobsite photos.</p>'}`;
 }
 function workTimeline(entries, src) {
   if (!entries?.length) return workReel(entries, src, src === 'pp');
@@ -3071,7 +3113,28 @@ function privacyCard() {
 function viewMe() {
   const me = S.me; if (!me) return skel(1);
   const worker = !isEmployer();
-  return `<section class="card" style="padding:16px"><div class="row" style="gap:12px">${av(me, 'lg')}<div class="grow"><h2>${esc(me.displayName)}${seal(me.badge?.verified)}</h2><div class="muted sm">@${esc(me.handle)} · ${esc(me.title)}</div><a class="xs" href="#/u/${esc(me.id)}">View public profile →</a></div></div><button class="btn small block" style="margin-top:12px" type="button" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button></section>
+  const avUrl = me.avatarUrl ? photoUrl(me.avatarUrl) : '';
+  const meLoc = [me.city, me.region].filter(Boolean).join(', ');
+  const meSub = [me.title || (me.trade ? tradeLabel(me.trade) : ''), meLoc].filter(Boolean).join(' · ') || ('@' + (me.handle || 'member'));
+  return `<section class="kl-me-ti kl-tcard" aria-label="Your Work Passport">
+    <div class="kl-tbrush" aria-hidden="true"></div>
+    <div class="kl-tsheen" aria-hidden="true"></div>
+    <span class="kl-reg tl" aria-hidden="true"></span><span class="kl-reg tr" aria-hidden="true"></span>
+    <span class="kl-reg bl" aria-hidden="true"></span><span class="kl-reg br" aria-hidden="true"></span>
+    <div class="kl-tbar"><span>KALLUS · WORK PASSPORT</span>${me.badge?.verified ? '<span class="kl-tbadge ok">VERIFIED</span>' : (!worker ? '<span class="kl-tbadge">COMPANY</span>' : '<span class="kl-tbadge">@' + esc(me.handle || 'member') + '</span>')}</div>
+    <div class="kl-trow">
+      <div class="kl-med${avUrl ? ' has-img' : ''}" aria-hidden="true">${avUrl ? `<img src="${esc(avUrl)}" alt="">` : esc(klInitials(me.displayName))}</div>
+      <div class="kl-tid">
+        <h2 class="kl-tname">${esc(me.displayName)}${seal(me.badge?.verified)}</h2>
+        <div class="kl-tsub">${esc(meSub)}</div>
+        <a class="kl-me-link" href="${worker ? '#/passport' : '#/u/' + esc(me.id)}">${worker ? 'View Passport →' : 'View public profile →'}</a>
+      </div>
+    </div>
+    <div class="kl-me-acts">
+      <button class="btn kl-ti-pri" type="button" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button>
+      ${worker ? `<button class="btn kl-ti-sec" type="button" data-action="pp-share">${icon('i-send')} Share…</button>` : `<button class="btn kl-ti-sec" type="button" data-action="copy" data-text="${esc(profileLink(me.id, me.handle))}">${icon('i-link')} Share…</button>`}
+    </div>
+  </section>
   ${getStartedRow()}${coReqRow()}${helpRow()}
   ${meMsgCard()}
   ${meConnCard()}
@@ -7843,7 +7906,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
     const owner = m.id === c.created_by;
     return '<article class="card rs-card" data-rs-id="' + esc(m.id) + '"><div class="row rs-top" style="gap:12px;align-items:flex-start">' + av(m, 'md')
       + '<div class="grow" style="min-width:0"><a class="rs-name" href="#/u/' + esc(m.id) + '"><b>' + esc(m.displayName || 'Member') + '</b>' + seal(m.badge?.verified) + '</a>'
-      + (owner ? ' <span class="pill rs-owner">Crew lead</span>' : ((m.crewRole === 'leader' || (c.leaderIds || []).includes(m.id)) ? ' <span class="pill rs-owner cr-leader">Leader</span>' : ''))
+      + (owner ? ' <span class="kl-role-pill dark">Lead</span>' : ((m.crewRole === 'leader' || (c.leaderIds || []).includes(m.id)) ? ' <span class="kl-role-pill">Leader</span>' : ' <span class="kl-role-pill">Member</span>'))
       + '<div class="xs muted rs-role ell">' + esc(role) + '</div>' + (counts ? '<div class="xs rs-counts">' + esc(counts) + '</div>' : '<div class="xs muted rs-counts">Building their Passport</div>') + '</div></div>'
       + (s.thumbs?.length ? '<div class="rs-ths">' + s.thumbs.map(thumbHtml).join('') + '</div>' : '')
       + '<div class="row rs-act" style="gap:8px"><a class="btn small gold grow" href="#/u/' + esc(m.id) + '">' + icon('i-passport') + ' View Passport</a>' + (m.id !== meId() ? messageBtn(m) : '') + '</div></article>';
@@ -7863,19 +7926,23 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
     const { people } = rosterPeople(c), locked = crewPostsLocked(c, !!(meId() && c.created_by === meId()));
     const posts = locked ? null : (S.crewPosts || []).length;
     const stat = (n, l) => '<div class="rs-st"><b>' + n + '</b><span class="xs muted">' + l + '</span></div>';
-    return '<div class="rs" id="rs">'
-      + '<a class="uc-back rs-back" href="' + crewHref(c) + '">' + icon('i-back') + '<span>' + esc(c.name) + '</span></a>'
-      + '<section class="card crew-hero rs-hero" style="--cc:' + crewColor(c) + '"><div class="xs rs-k">For employers · Crew roster</div>'
-      + '<div class="row" style="gap:14px;align-items:flex-start;margin-top:8px">' + crewIcon(c, 'lg') + '<div class="grow" style="min-width:0"><h2 class="rs-h">' + esc(c.name) + '</h2>'
-      + '<div class="xs muted" style="margin-top:2px">' + crewKind(c) + (c.region ? ' · ' + esc(c.region) : '') + '</div>'
-      + (c.description ? '<p class="sm crew-tagline" style="margin:8px 0 0">' + esc(c.description) + '</p>' : '') + '</div></div>'
+    const hero = klCrewHeroBanner(c, S.crewPosts);
+    return '<div class="rs kl-crew-page kl-layered" id="rs" data-trade-tex="' + hero.tex + '">'
+      + '<div class="kl-stage">' + hero.html
+      + '<a class="kl-back" href="' + crewHref(c) + '"><span aria-hidden="true">‹</span> ' + esc(c.name) + '</a>'
+      + '<section class="card crew-hero rs-hero kl-id" style="--cc:' + crewColor(c) + '"><div class="kl-logo kl-crew-logo">' + crewIcon(c, 'lg') + '</div><div class="xs co-kicker">Crew roster</div>'
+      + '<h2 class="co-name rs-h">' + esc(c.name) + '</h2>'
+      + '<div class="sm co-bits">' + crewKind(c) + (c.region ? ' · ' + esc(c.region) : '') + '</div>'
+      + (c.description ? '<p class="sm co-bio crew-tagline">' + esc(c.description) + '</p>' : '')
       + '<div class="rs-sts">' + stat(c.memberCount ?? people.length, (c.memberCount ?? people.length) === 1 ? 'member' : 'members') + (posts == null ? '' : stat(posts, posts === 1 ? 'crew post' : 'crew posts')) + stat(people.filter((m) => m.badge?.verified).length, 'verified') + '</div>'
-      + '<div class="row wrap" style="gap:8px;margin-top:12px"><button class="btn small gold" type="button" data-action="copy" data-text="' + esc(tsRosterUrl(c)) + '">' + icon('i-link') + ' Copy link</button>'
+      + '<div class="row wrap kl-crew-acts" style="gap:8px;margin-top:12px"><button class="btn small gold" type="button" data-action="copy" data-text="' + esc(tsRosterUrl(c)) + '">' + icon('i-link') + ' Copy link</button>'
       + (navigator.share ? '<button class="btn small" type="button" data-action="share-crew" data-url="' + esc(tsRosterUrl(c)) + '" data-title="' + esc(c.name + ' roster') + '">Share…</button>' : '')
       + '<a class="btn small ghost" href="' + crewHref(c) + '">Crew page</a></div>'
-      + '<p class="xs muted" style="margin:10px 0 0">Every card opens that person’s Passport: their proof of work, tools and verified credentials.</p></section>'
+      + '<p class="xs muted" style="margin:10px 0 0">Every card opens that person’s Passport: their proof of work, tools and verified credentials.</p></section></div>'
+      + '<div class="kl-crew-body">'
       + (people.length > 1 ? '<div class="sbar rs-sbar"><span class="sbar-ic">' + icon('i-search') + '</span><label for="rs-q" class="sr-only">Find a member</label><input id="rs-q" type="search" class="input" value="' + esc(RS.q) + '" placeholder="Name, trade, town or tool" autocomplete="off" maxlength="60"></div>' : '')
-      + '<div id="rs-body">' + rosterList(c) + '</div></div>';
+      + '<div id="rs-body">' + rosterList(c) + '</div>'
+      + '<p class="xs muted kl-crew-foot">Each member owns their own Kallus Passport.</p></div></div>';
   }
   document.addEventListener('input', (e) => { if (e.target?.id !== 'rs-q') return; RS.q = e.target.value; rosterRefresh(); });
   { const lr = loadRoute; loadRoute = async () => { await lr(); if (S.route !== 'crews' || !S.crewPage) return;
@@ -8091,7 +8158,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
     const canE = !!d.can_endorse && p.id !== meId();
     return '<article class="card rs-card tsc-card" data-rs-id="' + esc(p.id) + '"><div class="row rs-top" style="gap:12px;align-items:flex-start">' + av(p, 'md')
       + '<div class="grow" style="min-width:0"><a class="rs-name" href="#/u/' + esc(p.id) + '"><b>' + esc(p.displayName || 'Member') + '</b>' + seal(p.badge?.verified) + '</a>'
-      + (m.is_owner ? ' <span class="pill rs-owner">' + (isSchool(c) ? 'Cohort lead' : 'Crew lead') + '</span>' : '') + (m.is_instructor && !m.is_owner ? ' <span class="pill rs-owner">Instructor</span>' : '') + (!m.is_owner && S.crewPage && S.crewPage.id === c.id && (S.crewPage.leaderIds || []).includes(m.profile?.id) ? ' <span class="pill rs-owner cr-leader">Leader</span>' : '')
+      + (m.is_owner ? ' <span class="kl-role-pill dark">' + (isSchool(c) ? 'Instructor' : 'Lead') + '</span>' : m.is_instructor ? ' <span class="kl-role-pill dark">Instructor</span>' : (S.crewPage && S.crewPage.id === c.id && (S.crewPage.leaderIds || []).includes(m.profile?.id) ? ' <span class="kl-role-pill">Leader</span>' : ' <span class="kl-role-pill">' + (isSchool(c) ? 'Student' : 'Member') + '</span>'))
       + '<div class="xs muted rs-role ell">' + esc(role) + '</div>' + (counts ? '<div class="xs rs-counts">' + esc(counts) + '</div>' : '<div class="xs muted rs-counts">Building their Passport</div>') + '</div></div>'
       + (ends.length ? '<div class="tsc-ends">' + ends.map((e) => endChip(e, !!d.can_endorse)).join('') + '</div>' : '')
       + (s.thumbs?.length ? '<div class="rs-ths">' + s.thumbs.map(thumbHtml).join('') + '</div>' : '')
@@ -8115,24 +8182,30 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
     const endorsed = people.filter((m) => (m.endorsements || []).length).length;
     const url = CONFIG.publicBase + '/#/crews/' + encodeURIComponent(c.slug || c.id) + '/roster';
     const q = TS.q[c.id] || '';
-    return '<div class="rs tsc-rs" id="rs" data-tsc-cohort="' + (school ? '1' : '0') + '">'
-      + '<a class="uc-back rs-back" href="' + crewHref(c) + '">' + icon('i-back') + '<span>' + esc(c.name) + '</span></a>'
-      + '<section class="card crew-hero rs-hero" style="--cc:' + crewColor(c) + '"><div class="xs rs-k">For employers · ' + (school ? 'Cohort roster' : 'Crew roster') + '</div>'
-      + '<div class="row" style="gap:14px;align-items:flex-start;margin-top:8px">' + crewIcon(c, 'lg') + '<div class="grow" style="min-width:0"><h2 class="rs-h">' + esc(c.name) + '</h2>'
-      + '<div class="xs muted" style="margin-top:2px">' + crewKind(c) + (c.region ? ' · ' + esc(c.region) : '') + '</div>'
+    const hero = klCrewHeroBanner(c, S.crewPosts);
+    return '<div class="rs tsc-rs kl-crew-page kl-layered" id="rs" data-tsc-cohort="' + (school ? '1' : '0') + '" data-trade-tex="' + hero.tex + '">'
+      + '<div class="kl-stage">' + hero.html
+      + '<a class="kl-back" href="' + crewHref(c) + '"><span aria-hidden="true">‹</span> ' + esc(c.name) + '</a>'
+      + '<section class="card crew-hero rs-hero kl-id" style="--cc:' + crewColor(c) + '"><div class="kl-logo kl-crew-logo">' + crewIcon(c, 'lg') + '</div><div class="xs co-kicker">' + (school ? 'School cohort' : 'Crew roster') + '</div>'
+      + '<h2 class="co-name rs-h">' + esc(c.name) + '</h2>'
+      + (school && c.cohort_term ? '<div class="kl-cohort-term">' + esc(c.cohort_term) + '</div>' : '')
+      + '<div class="sm co-bits">' + crewKind(c) + (c.region ? ' · ' + esc(c.region) : '') + '</div>'
       + (school ? schoolBadge(c) : '')
+      + (school ? '<p class="xs kl-cohort-note">Cohort membership · not a license check.</p>' : '')
       + (school && fld(c, 'instructor_name') ? '<div class="xs tsc-instr">Instructor: <b>' + esc(c.instructor_name) + '</b></div>' : '')
-      + (c.description ? '<p class="sm crew-tagline" style="margin:8px 0 0">' + esc(c.description) + '</p>' : '') + '</div></div>'
+      + (c.description ? '<p class="sm co-bio crew-tagline">' + esc(c.description) + '</p>' : '')
       + '<div class="rs-sts' + (school ? ' four' : '') + '">' + stat(people.length, school ? (people.length === 1 ? 'student' : 'students') : (people.length === 1 ? 'member' : 'members')) + stat(people.filter((m) => liteOf(m.profile)?.badge?.verified).length, 'verified')
       + (school ? stat(endorsed, 'endorsed') : stat((S.crewPosts || []).length, (S.crewPosts || []).length === 1 ? 'crew post' : 'crew posts')) + '</div>'
-      + '<div class="row wrap" style="gap:8px;margin-top:12px"><button class="btn small gold" type="button" data-action="copy" data-text="' + esc(url) + '">' + icon('i-link') + ' Copy link</button>'
+      + '<div class="row wrap kl-crew-acts" style="gap:8px;margin-top:12px"><button class="btn small gold" type="button" data-action="copy" data-text="' + esc(url) + '">' + icon('i-link') + ' Copy link</button>'
       + (navigator.share ? '<button class="btn small" type="button" data-action="share-crew" data-url="' + esc(url) + '" data-title="' + esc(c.name + ' roster') + '">Share…</button>' : '')
       + (canManage(c) ? '<button class="btn small ghost tsc-manage" type="button" data-action="tsc-settings">' + grad + ' Cohort settings</button>' : '')
       + '<a class="btn small ghost" href="' + crewHref(c) + '">Crew page</a></div>'
       + '<p class="xs muted" style="margin:10px 0 0">' + (school ? 'Full cohort roster' + (d.is_member ? '' : ' shared by the school') + '. Every card opens that student’s Passport: proof of work, tools, verified credentials and instructor endorsements.' : 'Every card opens that person’s Passport: their proof of work, tools and verified credentials.') + '</p>'
-      + (d.can_endorse ? '<p class="xs tsc-tip">' + icon('i-seal') + ' You’re an instructor for this cohort. Tap <b>Endorse</b> on a student to add a verified skill to their Passport.</p>' : '') + '</section>'
+      + (d.can_endorse ? '<p class="xs tsc-tip">' + icon('i-seal') + ' You’re an instructor for this cohort. Tap <b>Endorse</b> on a student to add a verified skill to their Passport.</p>' : '') + '</section></div>'
+      + '<div class="kl-crew-body">'
       + (people.length > 1 ? '<div class="sbar rs-sbar"><span class="sbar-ic">' + icon('i-search') + '</span><label for="tsc-rs-q" class="sr-only">Find a ' + (school ? 'student' : 'member') + '</label><input id="tsc-rs-q" type="search" class="input" value="' + esc(q) + '" placeholder="Name, trade, town, skill or tool" autocomplete="off" maxlength="60"></div>' : '')
-      + '<div id="tsc-rs-body">' + cohortList(c, d) + '</div></div>';
+      + '<div id="tsc-rs-body">' + cohortList(c, d) + '</div>'
+      + '<p class="xs muted kl-crew-foot">Each member owns their own Kallus Passport.</p></div></div>';
   }
   document.addEventListener('input', (e) => { if (e.target?.id !== 'tsc-rs-q' || !S.crewPage) return; TS.q[S.crewPage.id] = e.target.value; refreshRoster(); });
 
@@ -9895,27 +9968,43 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     const extra = [c.memberCount ? c.memberCount + (c.memberCount === 1 ? ' on the team' : ' on the team') : '', c.photoCount ? c.photoCount + (c.photoCount === 1 ? ' work photo' : ' work photos') : '', c.openCount ? c.openCount + ' open' : ''].filter(Boolean).join(' · ');
     return '<a class="prow-item sres co-row" href="' + coHref(c) + '">' + coLogo(c, 'sm') + '<span class="grow" style="min-width:0"><span class="sm name" style="display:block">' + esc(c.name) + '</span><span class="xs muted ell" style="display:block">' + (bits || 'Company') + '</span>' + (extra ? '<span class="xs co-row-x ell" style="display:block">' + esc(extra) + '</span>' : '') + '</span><span class="muted" aria-hidden="true">›</span></a>';
   }
-  function coStatusPill(d) { return d.status === 'open' ? '' : '<span class="pill co-st">' + (d.status === 'filled' ? 'Filled' : 'Closed') + '</span>'; }
+  function coStatusPill(d) {
+    if (d.status === 'open') return '<span class="kl-disp-st ok">Open</span>';
+    return '<span class="kl-disp-st done">' + (d.status === 'filled' ? 'Filled' : 'Closed') + '</span>';
+  }
   function coDispatchCard(d, { manage = false, showCompany = true } = {}) {
     const co = d.company || {};
-    const meta = [tradeLabel(d.trade), d.city, coDates(d.start_date, d.end_date)].filter(Boolean).map(esc);
-    const more = [d.kind === 'open_for_work' && d.crew_size ? 'Crew of ' + d.crew_size : '', d.kind === 'need_trade' && d.crew_size ? d.crew_size + (d.crew_size === 1 ? ' person' : ' people') + ' needed' : '', d.pay_rate ? esc(d.pay_rate) : ''].filter(Boolean);
+    const tradeVal = tradeLabel(d.trade) || 'Any trade';
+    const payVal = d.pay_rate ? String(d.pay_rate).trim() : 'Negotiable';
+    const datesVal = coDates(d.start_date, d.end_date) || 'Flexible';
+    const locVal = d.city || co.city || 'See details';
+    const crewNote = d.kind === 'open_for_work' && d.crew_size ? 'Crew of ' + d.crew_size : (d.kind === 'need_trade' && d.crew_size ? d.crew_size + (d.crew_size === 1 ? ' person' : ' people') + ' needed' : '');
     const own = manage;
     const mine = meId() && co.owner_id === meId();
     const connect = d.status === 'open' && !mine ? '<button class="btn gold co-connect" type="button" data-action="co-connect" data-id="' + esc(d.id) + '">' + icon('i-send') + ' Connect with Passport</button>' : '';
+    const closedBar = d.status !== 'open'
+      ? '<div class="kl-disp-closed"><span>' + (d.status === 'filled' ? 'Filled' : 'Closed') + (d.updated_at ? ' · ' + fmtDate(d.updated_at, { month: 'short', day: 'numeric' }) : '') + '</span>' + (showCompany && co.id ? '<a href="' + coHref(co) + '">View company ›</a>' : '') + '</div>'
+      : '';
     const acts = own ? '<div class="co-manage" role="group" aria-label="Manage listing">'
       + (d.status === 'open' ? '<button class="btn small" type="button" data-action="co-dstatus" data-id="' + esc(d.id) + '" data-status="filled">Mark filled</button><button class="btn small" type="button" data-action="co-dstatus" data-id="' + esc(d.id) + '" data-status="closed">Close</button>'
         : '<button class="btn small" type="button" data-action="co-dstatus" data-id="' + esc(d.id) + '" data-status="open">Reopen</button>')
       + '<button class="btn small" type="button" data-action="co-dedit" data-id="' + esc(d.id) + '">Edit</button>'
       + '<button class="btn small danger" type="button" data-action="co-ddelete" data-id="' + esc(d.id) + '">Delete</button></div>' : '';
-    return '<article class="card co-disp' + (d.status !== 'open' ? ' is-done' : '') + '" data-dispatch="' + esc(d.id) + '" data-kind="' + esc(d.kind) + '">'
+    return '<article class="card co-disp kl-disp' + (d.status !== 'open' ? ' is-done' : '') + '" data-dispatch="' + esc(d.id) + '" data-kind="' + esc(d.kind) + '">'
       + '<div class="row co-disp-top"><span class="co-kind ' + (d.kind === 'open_for_work' ? 'open' : 'need') + '">' + coKindLabel(d.kind) + '</span>' + coStatusPill(d) + '<span class="xs muted" style="margin-left:auto">' + ago(d.created_at) + '</span></div>'
+      + (showCompany && co.id ? '<a class="co-disp-co kl-disp-co" href="' + coHref(co) + '">' + coLogo(co, 'xs') + '<span class="grow" style="min-width:0"><span class="sm name kl-disp-cname">' + esc(co.name) + '</span><span class="xs muted ell" style="display:block">' + esc([tradeLabel(co.trade), co.city].filter(Boolean).join(' · ') || 'Company page') + '</span></span><span class="muted" aria-hidden="true">›</span></a>' : '')
       + '<h3 class="co-disp-t">' + esc(d.title) + '</h3>'
-      + (meta.length ? '<div class="sm co-disp-m">' + meta.join(' · ') + '</div>' : '')
-      + (more.length ? '<div class="xs muted co-disp-m2">' + more.join(' · ') + '</div>' : '')
+      + '<div class="kl-disp-grid" role="list" aria-label="Project details">'
+      + '<div class="kl-disp-cell" role="listitem"><span class="kl-dk">TRADE</span><span class="kl-dv">' + esc(tradeVal) + '</span></div>'
+      + '<div class="kl-disp-cell" role="listitem"><span class="kl-dk">PAY</span><span class="kl-dv">' + esc(payVal) + '</span></div>'
+      + '<div class="kl-disp-cell" role="listitem"><span class="kl-dk">DATES</span><span class="kl-dv">' + esc(datesVal) + '</span></div>'
+      + '<div class="kl-disp-cell" role="listitem"><span class="kl-dk">LOCATION</span><span class="kl-dv">' + esc(locVal) + '</span></div>'
+      + '</div>'
+      + (crewNote ? '<div class="kl-disp-crew"><span class="kl-req-dot" aria-hidden="true"></span>' + esc(crewNote) + '</div>' : '')
       + (d.details ? '<p class="sm co-disp-d">' + esc(d.details) + '</p>' : '')
-      + (showCompany && co.id ? '<a class="co-disp-co" href="' + coHref(co) + '">' + coLogo(co, 'xs') + '<span class="grow" style="min-width:0"><span class="sm name ell" style="display:block">' + esc(co.name) + '</span><span class="xs muted ell" style="display:block">' + esc([tradeLabel(co.trade), co.city].filter(Boolean).join(' · ') || 'Company page') + '</span></span><span class="muted" aria-hidden="true">›</span></a>' : '')
-      + (connect || acts ? '<div class="co-disp-a">' + connect + '</div>' : '') + acts
+      + (connect ? '<div class="co-disp-a">' + connect + '</div>' : '')
+      + closedBar + acts
+      + '<div class="kl-disp-note">Posted by company · Confirm pay &amp; terms directly.</div>'
       + '</article>';
   }
   const coFindDispatch = (id) => { const a = (S.coDispatch || []).find((d) => d.id === id); if (a) return a.company ? a : { ...a, company: (S.coPage?.company?.id === a.company_id ? S.coPage.company : null) }; const b = (S.coPage?.dispatch || []).find((d) => d.id === id); return b ? { ...b, company: b.company || S.coPage.company } : null; };
@@ -10131,7 +10220,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
         const body = loading
           ? '<p class="xs muted co-me-empty" role="status">Loading your companies…</p>'
           : mine.length
-            ? '<div class="slist co-me-list">' + mine.map((c) => '<a class="prow-item sres co-row co-me-row" href="' + coHref(c) + '">' + coLogo(c, 'sm') + '<span class="grow" style="min-width:0"><span class="sm name ell co-me-name">' + esc(c.name) + '</span><span class="xs muted ell co-me-sub">' + esc([tradeLabel(c.trade), c.city, coMeRole(c.myRole)].filter(Boolean).join(' · ')) + '</span></span><span class="muted" aria-hidden="true">›</span></a>').join('') + '</div>'
+            ? '<div class="slist co-me-list">' + mine.map((c) => '<a class="prow-item sres co-row co-me-row" href="' + coHref(c) + '">' + coLogo(c, 'sm') + '<span class="grow" style="min-width:0"><span class="sm name ell co-me-name">' + esc(c.name) + '</span><span class="xs muted ell co-me-sub">' + esc([tradeLabel(c.trade), c.city].filter(Boolean).join(' · ') || 'Company page') + '</span></span><span class="kl-role-pill' + (c.myRole === 'owner' ? ' dark' : '') + '">' + esc(coMeRole(c.myRole)) + '</span><span class="muted" aria-hidden="true">›</span></a>').join('') + '</div>'
             : S.coMineErr
               ? '<p class="xs muted co-me-empty">Couldn’t load your companies. Open Me again to retry.</p>'
               : '<p class="xs muted co-me-empty">No companies yet. Create a company page to show your work photos, team and project dispatch listings.</p>';
@@ -11654,6 +11743,17 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     return h;
   };
   if (typeof VIEWS === 'object' && VIEWS) VIEWS.me = viewMe; // v138: safe only because every Me section now wraps viewMe (see v138 My Companies)
+}
+
+// ===== Wave 3 (v141): Wrap Me hub in .kl-me container so all sections share crisp hairline elevation & 44px targets =====
+{
+  const vmWave3 = viewMe;
+  viewMe = function () {
+    const h = vmWave3.apply(this, arguments);
+    if (typeof h !== 'string' || !h || h.includes('class="kl-me"')) return h;
+    return '<div class="kl-me">' + h + '</div>';
+  };
+  if (typeof VIEWS === 'object' && VIEWS) VIEWS.me = viewMe;
 }
 
 // v133 Edit post: live counter + Save state without re-rendering (keeps focus and caret).
