@@ -3197,24 +3197,122 @@ function viewConfirm() {
       <p class="xs muted" style="margin:0;text-align:center">No account needed. Each link works once and expires in ${CONFIG.confirmLinkDays} days. Confirming is a statement that you supervised this work.</p>
     </form>${demoBack}`;
 }
+function klShareTradeLayer(trade) {
+  const t = String(trade || '').toLowerCase();
+  if (t === 'hvac') return '/layers/hvac-trade-v139.svg?v=139';
+  if (t === 'welding' || t === 'ironwork' || t === 'millwright') return '/layers/welding-trade-v139.svg?v=139';
+  if (t === 'electrical' || t === 'lineman' || t === 'solar') return '/layers/electrical-trade-v139.svg?v=139';
+  if (t === 'plumbing' || t === 'pipefitting') return '/layers/plumbing-trade-v139.svg?v=139';
+  return '/layers/concrete-trade-v139.svg?v=139';
+}
+function klInitials(name) {
+  const parts = String(name || 'K').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'K';
+  return (parts.length === 1 ? parts[0].slice(0, 2) : parts[0][0] + parts[1][0]).toUpperCase();
+}
+function klShareCredRow(c, isSelf) {
+  const st = Domain.credState(c);
+  const pillCls = isSelf ? 'sl' : (st.key === 'expired' ? 'bad' : st.key === 'expiring' ? 'am' : 'ok');
+  const pillTxt = isSelf ? 'Not checked' : (st.key === 'expired' ? 'Expired' : st.key === 'expiring' ? 'Expiring soon' : 'On record');
+  const ciCls = isSelf ? '' : (st.key === 'expired' ? ' bad' : st.key === 'expiring' ? ' am' : ' ok');
+  const subBits = [c.issuer, c.number ? '#' + c.number : '', isSelf ? 'Added by worker' : st.label].filter(Boolean);
+  return `<div class="kl-crow"><span class="kl-ci${ciCls}" aria-hidden="true">${icon(isSelf ? 'i-user' : 'i-shield')}</span><div class="kl-tx"><div class="kl-nm">${esc(c.name)}</div><div class="kl-sb">${esc(subBits.join(' · '))}</div></div><span class="kl-sp ${pillCls}">${esc(pillTxt)}</span></div>`;
+}
 function viewShare() {
   const s = S.shared; if (!s) return skel(1);
-  const head = `<div class="row no-print" style="margin:6px 0 14px"><svg width="24" height="24" aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span><span style="flex:1"></span>${demoTag()}</div>`;
-  if (s.state !== 'ok') return head + empty(s.state === 'revoked' ? 'The owner revoked this link.' : s.state === 'expired' ? 'This link has expired.' : 'This link isn’t valid.') + `<div class="row section no-print"><button class="btn small" type="button" data-action="back">← Back</button></div>`;
-  const p = s.profile, wk = s.work;
+  const cold = !S.session && LIVE;
+  const topAction = cold
+    ? `<a class="kl-sh-signin" href="#/auth" data-action="auth-next">Sign in</a>`
+    : `${demoTag()}<button class="kl-sh-signin" type="button" data-action="back">← Back</button>`;
+  const topBar = `<header class="kl-sh-top no-print"><div class="kl-sh-in"><a class="kl-sh-brand" href="#/${S.session ? 'proof' : 'landing'}" aria-label="Kallus home"><svg width="22" height="22" aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a><div class="kl-sh-top-r">${topAction}</div></div></header>`;
+  if (s.state !== 'ok') {
+    const msg = s.state === 'revoked' ? 'The owner revoked this link.' : s.state === 'expired' ? 'This link has expired.' : 'This link isn’t valid.';
+    return `<div class="kl-share">${topBar}<div class="kl-sh-body"><div class="kl-sh-card kl-sh-empty-card"><h2>Shared Passport unavailable</h2><p class="sm muted">${esc(msg)}</p><div class="row wrap" style="gap:8px;margin-top:14px">${cold ? `<a class="btn gold" href="#/auth" data-action="auth-next">Sign in to Kallus</a><a class="btn" href="#/landing">Learn about Kallus</a>` : `<button class="btn" type="button" data-action="back">← Back</button>`}</div></div></div></div>`;
+  }
+  const p = s.profile || {}, wk = s.work;
   const view = S.ppView || 'grid';
-  return `${head}<article class="doc">
-    <div class="row between"><div class="kicker" style="color:#7a6438">Kallus Passport · shared link</div><svg width="28" height="28" aria-hidden="true"><use href="#i-logo"/></svg></div>
-    ${p ? `<div class="row" style="margin-top:12px;gap:14px">${avBox(p.displayName, p.color, p.avatarUrl, 'xl')}<div style="min-width:0"><h2>${esc(p.displayName)}${seal(p.badge.verified)}</h2><div class="muted sm">${esc([p.title, [p.city, p.region].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</div><div class="row wrap" style="margin-top:6px;gap:6px">${p.badge.verified ? '<span class="pill ok">Verified tradesperson</span>' : ''}${p.trade && tradeLabel(p.trade) ? `<span class="pill">${esc(tradeLabel(p.trade))}</span>` : ''}</div></div></div>` : ''}
-    ${wk ? `${portfolioStats(wk.stats, true)}${coCount(wk.stats.companyConfirmed || 0)}
-      <div class="row between" style="margin-top:18px"><h3 style="margin:0">Completed work</h3>${wk.entries.length > 1 ? `<div class="seg small no-print" role="group" aria-label="Layout">${[['grid', 'Grid'], ['timeline', 'Timeline']].map(([k, l]) => `<button type="button" data-action="pp-view" data-v="${k}" aria-pressed="${view === k}">${l}</button>`).join('')}</div>` : ''}</div>
-      <div style="margin-top:10px">${view === 'timeline' ? workTimeline(wk.entries, 'share') : workReel(wk.entries, 'share')}</div>` : ''}
-    ${s.hours ? `<h3 style="margin-top:18px">Hours log</h3><div class="stats" style="border-color:#e3dccd;margin-top:6px"><div class="stat"><b style="color:#1b1813">${fmtH(s.hours.confirmedHours12m)}</b><span style="color:#7a6438">Vouched 12m</span></div><div class="stat"><b style="color:#1b1813">${fmtH(s.hours.confirmedHoursTotal)}</b><span style="color:#7a6438">Vouched all</span></div><div class="stat"><b style="color:#1b1813">${fmtH(s.hours.reportedHours)}</b><span style="color:#7a6438">Reported</span></div><div class="stat"><b style="color:#1b1813">${s.hours.foremen12m}</b><span style="color:#7a6438">Foremen</span></div></div>` : ''}
-    ${s.contact ? `<p class="sm" style="margin-top:12px">${esc(s.contact.email || '')} · ${esc(s.contact.phone || '')}</p>` : ''}
-    ${s.history ? `<h3 style="margin-top:18px">Work history</h3>${s.history.map((g) => `<div class="entry"><div><div class="name sm">${esc(g.role)} · ${esc(g.employerName)}</div><div class="xs muted">${esc(g.city)} · ${fmtDate(g.startedOn, { month: 'short', year: 'numeric' })} – ${g.endedOn ? fmtDate(g.endedOn, { month: 'short', year: 'numeric' }) : 'Present'}${g.foremen.length ? ` · vouched by ${g.foremen.map(esc).join(', ')}` : ''}</div></div><div style="text-align:right">${g.confirmed ? `<span class="pill ok">${fmtH(g.confirmed)} vouched</span>` : ''}<div class="xs muted">${fmtH(g.logged + (g.priorReportedHours || 0))} reported</div></div></div>`).join('')}` : ''}
-    ${s.credentials ? `<h3 style="margin-top:18px">Licenses & certifications</h3>${s.credentials.map((c) => { const st = Domain.credState(c); return `<div class="entry"><div><div class="name sm">${esc(c.name)}</div><div class="xs muted">${esc(c.issuer)}${c.number ? ` · #${esc(c.number)}` : ''}</div></div><span class="pill ${st.cls === 'ok' ? 'ok' : ''}">${esc(st.label)}</span></div>`; }).join('')}` : ''}
-    <p class="xs muted" style="margin-top:18px;border-top:1px solid #e3dccd;padding-top:10px">Shared for “${esc(s.label)}”${s.expiresAt ? `, valid until ${fmtDate(s.expiresAt)}` : ''}. “Vouched” means another Kallus member backed that job. “Confirmed by” means the company the job was for confirmed it on Kallus. “Verified” means a confirmed email and ${CONFIG.badge.minWorkEntries} finished jobs with the worker’s own photos; Kallus doesn’t check photo ID. Check credentials with the issuer.${LIVE ? '' : ' Demo data.'}</p>
-  </article><div class="row section no-print"><button class="btn small" type="button" data-action="print">${icon('i-print')} Save as PDF</button><button class="btn small ghost" type="button" data-action="back">← Back</button></div>`;
+  const workEntries = wk?.entries || [];
+  const firstPhoto = workEntries.find((e) => e.photos && e.photos.length)?.photos?.[0] || null;
+  const firstPhotoUrl = firstPhoto ? pubUrl(firstPhoto) : '';
+  const tradeTex = klShareTradeLayer(p.trade);
+  const loc = [p.city, p.region].filter(Boolean).join(', ');
+  const roleLine = p.title || (p.trade && tradeLabel(p.trade)) || '';
+  const avUrl = p.avatarUrl ? pubUrl(p.avatarUrl) : '';
+  const credArr = Array.isArray(s.credentials) ? s.credentials : null;
+  const credCount = credArr ? credArr.length : 0;
+  const issuerCreds = credArr ? credArr.filter((c) => !!(c.issuer || c.number || c.kind === 'license' || c.kind === 'certification')) : [];
+  const selfCreds = credArr ? credArr.filter((c) => !(c.issuer || c.number || c.kind === 'license' || c.kind === 'certification')) : [];
+  const vouchedCount = wk?.stats?.vouched || 0;
+  const workCount = wk?.stats?.entries || workEntries.length || 0;
+  const col1Val = credArr ? credCount : (wk?.stats?.trades || 0);
+  const col1Lbl = credArr ? (credCount === 1 ? 'CREDENTIAL' : 'CREDENTIALS') : 'TRADES';
+
+  const credsHtml = credArr ? `<section class="kl-cv" aria-label="Credentials and verification">
+    <div class="kl-cv-h"><h2>Credentials &amp; Verification</h2><span class="kl-cnt">${credCount} TOTAL</span></div>
+    ${credCount === 0
+      ? `<div class="kl-tier"><div class="kl-crow-empty"><div class="kl-nm">No credentials added</div><div class="kl-sb">This worker has not added licenses or certifications to this Passport.</div></div></div>`
+      : `${issuerCreds.length ? `<div class="kl-tier"><div class="kl-tier-h"><span class="kl-k ok">ISSUER RECORD</span><span class="kl-ln"></span><span class="kl-n">${issuerCreds.length}</span></div>${issuerCreds.map((c) => klShareCredRow(c, false)).join('')}</div>` : ''}
+         ${selfCreds.length ? `<div class="kl-tier"><div class="kl-tier-h"><span class="kl-k sl">SELF-DECLARED</span><span class="kl-ln"></span><span class="kl-n">${selfCreds.length}</span></div>${selfCreds.map((c) => klShareCredRow(c, true)).join('')}</div>` : ''}`}
+  </section>` : '';
+
+  const workHtml = wk ? `<section class="kl-sh-card kl-sh-work">
+    ${coCount(wk.stats?.companyConfirmed || 0)}
+    <div class="row between"><h3 style="margin:0">Completed work</h3>${workEntries.length > 1 ? `<div class="seg small no-print" role="group" aria-label="Layout">${[['grid', 'Grid'], ['timeline', 'Timeline']].map(([k, l]) => `<button type="button" data-action="pp-view" data-v="${k}" aria-pressed="${view === k}">${l}</button>`).join('')}</div>` : ''}</div>
+    <div style="margin-top:10px">${workEntries.length ? (view === 'timeline' ? workTimeline(workEntries, 'share') : workReel(workEntries, 'share')) : '<div class="kl-sh-empty-proof"><b>No completed work yet.</b> Work proof appears here after the worker adds finished jobs with photos.</div>'}</div>
+  </section>` : '';
+
+  const hoursHtml = s.hours ? `<section class="kl-sh-card"><h3>Hours log</h3><div class="stats" style="margin-top:8px"><div class="stat"><b>${fmtH(s.hours.confirmedHours12m)}</b><span>Vouched 12m</span></div><div class="stat"><b>${fmtH(s.hours.confirmedHoursTotal)}</b><span>Vouched all</span></div><div class="stat"><b>${fmtH(s.hours.reportedHours)}</b><span>Reported</span></div><div class="stat"><b>${s.hours.foremen12m}</b><span>Foremen</span></div></div></section>` : '';
+
+  const histHtml = s.history ? `<section class="kl-sh-card"><h3>Work history</h3>${s.history.length ? s.history.map((g) => `<div class="entry"><div><div class="name sm">${esc(g.role)} · ${esc(g.employerName)}</div><div class="xs muted">${esc(g.city)} · ${fmtDate(g.startedOn, { month: 'short', year: 'numeric' })} – ${g.endedOn ? fmtDate(g.endedOn, { month: 'short', year: 'numeric' }) : 'Present'}${g.foremen?.length ? ` · vouched by ${g.foremen.map(esc).join(', ')}` : ''}</div></div><div style="text-align:right">${g.confirmed ? `<span class="pill ok">${fmtH(g.confirmed)} vouched</span>` : ''}<div class="xs muted">${fmtH((g.logged || 0) + (g.priorReportedHours || 0))} reported</div></div></div>`).join('') : '<p class="sm muted" style="margin:6px 0 0">No work history listed.</p>'}</section>` : '';
+
+  const contactHtml = s.contact && (s.contact.email || s.contact.phone) ? `<section class="kl-sh-card"><h3>Contact</h3><p class="sm" style="margin:6px 0 0">${esc([s.contact.email, s.contact.phone].filter(Boolean).join(' · '))}</p></section>` : '';
+
+  return `<div class="kl-share">
+    ${topBar}
+    <div class="kl-sh-emp no-print"><div class="kl-sh-in kl-sh-emp-in">${icon('i-lock')}<span class="kl-sh-emp-t"><b>Read-only Work Passport</b> · Shared link</span>${s.expiresAt ? `<span class="kl-sh-exp">Valid until ${fmtDate(s.expiresAt)}</span>` : ''}</div></div>
+    <div class="kl-sh-hero">
+      <div class="kl-sh-blur" aria-hidden="true">${firstPhotoUrl ? `<img class="kl-sh-blur-img" src="${esc(firstPhotoUrl)}" alt="">` : `<img class="kl-sh-blur-tex" src="${tradeTex}" alt="">`}</div>
+      <div class="kl-sh-body">
+        <article class="kl-tcard" aria-label="Work Passport">
+          <div class="kl-tbrush" aria-hidden="true"></div>
+          <div class="kl-tsheen" aria-hidden="true"></div>
+          <span class="kl-reg tl" aria-hidden="true"></span><span class="kl-reg tr" aria-hidden="true"></span>
+          <span class="kl-reg bl" aria-hidden="true"></span><span class="kl-reg br" aria-hidden="true"></span>
+          <div class="kl-tbar"><span>KALLUS · WORK PASSPORT</span>${p.badge?.verified ? '<span class="kl-tbadge ok">VERIFIED</span>' : '<span class="kl-tbadge">SHARED</span>'}</div>
+          <div class="kl-trow">
+            <div class="kl-med${avUrl ? ' has-img' : ''}" aria-hidden="true">${avUrl ? `<img src="${esc(avUrl)}" alt="">` : esc(klInitials(p.displayName))}</div>
+            <div class="kl-tid">
+              <h1 class="kl-tname">${esc(p.displayName || 'Tradesperson')}${seal(p.badge?.verified)}</h1>
+              ${(roleLine || loc) ? `<div class="kl-tsub">${esc(roleLine)}${roleLine && loc ? '<span class="dotsep"> · </span>' : ''}${loc ? `<span class="loc">${esc(loc)}</span>` : ''}</div>` : ''}
+              ${p.title && p.trade && tradeLabel(p.trade) ? `<div class="kl-ttrade">${esc(tradeLabel(p.trade))}</div>` : ''}
+            </div>
+          </div>
+          <div class="kl-tstats">
+            <div><b>${col1Val}</b><span>${col1Lbl}</span></div>
+            <div><b>${vouchedCount}</b><span>VOUCHED</span></div>
+            <div><b>${workCount}</b><span>WORK PROOFS</span></div>
+          </div>
+        </article>
+        <div class="kl-sh-acts no-print" role="group" aria-label="Passport actions">
+          <button class="btn gold" type="button" data-action="share-link-native">${icon('i-send')} Share…</button>
+          <button class="btn" type="button" data-action="share-link-copy">${icon('i-link')} Copy link</button>
+          <button class="btn" type="button" data-action="print">${icon('i-print')} Save as PDF</button>
+        </div>
+        ${credsHtml}
+        ${workHtml}
+        ${hoursHtml}
+        ${histHtml}
+        ${contactHtml}
+        <aside class="kl-legal" aria-label="Verification notice">
+          ${icon('i-shield')}
+          <div>
+            <p><b>Kallus doesn’t check photo ID.</b> “Verified” means a confirmed email and ${CONFIG.badge.minWorkEntries} finished jobs with the worker’s own photos; Kallus doesn’t check photo ID. Check credentials with the issuer.</p>
+            <p class="kl-legal-meta">Shared for “${esc(s.label)}”${s.expiresAt ? `, valid until ${fmtDate(s.expiresAt)}` : ''}. “Vouched” means another Kallus member backed that job. “Confirmed by” means the company the job was for confirmed it on Kallus.${LIVE ? '' : ' Demo data.'}</p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>`;
 }
 
 // username field: live availability check (debounced) + suggestion chips built from the name
@@ -4331,6 +4429,14 @@ const ACTIONS = {
   'remove-past-link': async (d, el) => { if (el) el.disabled = true; const n = await run(() => KallusAPI.removePastShareLinks(d.id, meId())); if (n) toast('Past link removed'); else if (n === 0) toast('That link is already gone.'); await refresh(); },
   'clear-past-links': async (d, el) => { if (el) el.disabled = true; const n = await run(() => KallusAPI.removePastShareLinks(null, meId())); if (n) toast(n === 1 ? 'Past link cleared' : `${n} past links cleared`); await refresh(); },
   print: () => exportPassportPdf(),
+  'share-link-copy': () => copyText(location.href),
+  'share-link-native': async () => {
+    const nm = S.shared?.profile?.displayName;
+    const title = nm ? nm + ' · Work Passport on Kallus' : 'Work Passport on Kallus';
+    try { if (navigator.share) { await navigator.share({ title, url: location.href }); return; } }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+    copyText(location.href);
+  },
   export: () => download(`kallus-passport-${S.me.handle}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), profile: S.me, ...S.pp }, null, 2)),
   'job-tab': (d) => { S.jobTab[isEmployer() ? 'employer' : 'worker'] = d.tab; render(); },
   'goto-jobtab': (d) => { S.jobTab.employer = d.tab; go('#/jobs'); },
@@ -9276,86 +9382,145 @@ function fitCardLine(ctx, text, maxW) {
   return s + '…';
 }
 
-async function buildCrewShareCardBlob(crew, photoSrc) {
-  const img = await loadCardImageSafe(photoSrc);
+function drawSplitTradePattern(c, trade, x0, W, H) {
+  const g = c.createLinearGradient(x0, 0, W, H);
+  g.addColorStop(0, '#191d24'); g.addColorStop(0.55, '#12151b'); g.addColorStop(1, '#0b0d11');
+  c.fillStyle = g; c.fillRect(x0, 0, W - x0, H);
+  c.strokeStyle = 'rgba(255,255,255,0.04)'; c.lineWidth = 1;
+  for (let x = x0; x < W; x += 32) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
+  for (let y = 0; y < H; y += 32) { c.beginPath(); c.moveTo(x0, y); c.lineTo(W, y); c.stroke(); }
+  const t = String(trade || '').toLowerCase();
+  c.save(); c.strokeStyle = 'rgba(213,221,232,0.16)'; c.lineWidth = 2;
+  if (t === 'hvac') {
+    c.beginPath(); c.roundRect(640, 96, 480, 190, 14); c.stroke();
+    for (const ly of [142, 176, 210, 244]) { c.beginPath(); c.moveTo(670, ly); c.lineTo(1090, ly); c.stroke(); }
+    c.beginPath(); c.arc(960, 430, 118, 0, Math.PI * 2); c.stroke();
+    c.setLineDash([8, 8]); c.beginPath(); c.arc(960, 430, 66, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+    c.beginPath(); c.moveTo(640, 380); c.lineTo(805, 380); c.lineTo(805, 540); c.stroke();
+  } else if (t === 'welding' || t === 'ironwork' || t === 'millwright') {
+    c.strokeStyle = 'rgba(230,196,154,0.18)';
+    c.beginPath(); c.moveTo(560, 540); c.lineTo(740, 120); c.lineTo(920, 540); c.moveTo(630, 380); c.lineTo(850, 380); c.stroke();
+    c.beginPath(); c.moveTo(840, 540); c.lineTo(1020, 120); c.lineTo(1180, 500); c.stroke();
+  } else if (t === 'electrical' || t === 'lineman' || t === 'solar') {
+    c.beginPath(); c.moveTo(600, 140); c.lineTo(860, 140); c.lineTo(860, 260); c.lineTo(1120, 260); c.stroke();
+    c.beginPath(); c.moveTo(600, 220); c.lineTo(790, 220); c.lineTo(790, 380); c.lineTo(1120, 380); c.stroke();
+    c.beginPath(); c.roundRect(940, 100, 160, 110, 10); c.stroke();
+  } else if (t === 'plumbing' || t === 'pipefitting') {
+    c.beginPath(); c.roundRect(600, 160, 404, 304, 44); c.stroke();
+    c.beginPath(); c.arc(1004, 312, 24, 0, Math.PI * 2); c.stroke();
+  } else {
+    c.beginPath(); c.roundRect(610, 110, 510, 410, 16); c.stroke();
+    c.beginPath(); c.moveTo(610, 246); c.lineTo(1120, 246); c.moveTo(610, 382); c.lineTo(1120, 382); c.stroke();
+  }
+  c.restore();
+}
+function renderSplitShareCanvas({ kindLabel, name, subtitle, body, footerUrl, initials, accent, badgeImg, heroImg, trade }) {
   const W = 1200, H = 630;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const c = cv.getContext('2d');
-  const SANS = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
-  c.fillStyle = '#0d0c0a'; c.fillRect(0, 0, W, H);
-  // Subtle glow behind medallion
-  const cx = 286, cy = 315;
-  const grad = c.createRadialGradient(cx, cy, 40, cx, cy, 310);
-  grad.addColorStop(0, 'rgba(201,164,92,0.16)'); grad.addColorStop(1, 'rgba(201,164,92,0)');
-  c.fillStyle = grad; c.fillRect(0, 0, 620, H);
-  // Frame + top accent
-  c.strokeStyle = '#342c1e'; c.lineWidth = 2;
-  c.beginPath(); c.roundRect(24, 24, W - 48, H - 48, 24); c.stroke();
-  c.fillStyle = '#c9a45c'; c.fillRect(64, 24, 240, 5);
-  // Circular photo or Kallus emblem medallion
-  const r = 194;
-  if (img && (img.naturalWidth || img.width) > 0) {
-    c.save();
-    c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.closePath(); c.clip();
-    const side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
-    const inset = Math.round(side * 0.06);
-    const sx = Math.round(((img.naturalWidth || img.width) - side) / 2) + inset;
-    const sy = Math.round(((img.naturalHeight || img.height) - side) / 2) + inset;
-    c.drawImage(img, sx, sy, side - inset * 2, side - inset * 2, cx - r, cy - r, r * 2, r * 2);
+  const SANS = '"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  const MONO = '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+  const fit = (txt, maxW) => {
+    let t = String(txt || '').replace(/\s+/g, ' ').trim();
+    if (c.measureText(t).width <= maxW) return t;
+    while (t.length > 1 && c.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+    return t.trimEnd() + '…';
+  };
+  c.fillStyle = '#07080a'; c.fillRect(0, 0, W, H);
+  // Right 62%: full-bleed photo or brushed-graphite trade texture
+  const rx = 456, rw = W - rx;
+  if (heroImg && (heroImg.naturalWidth || heroImg.width) > 0) {
+    const iw = heroImg.naturalWidth || heroImg.width, ih = heroImg.naturalHeight || heroImg.height;
+    const scale = Math.max(rw / iw, H / ih);
+    const dw = iw * scale, dh = ih * scale;
+    c.save(); c.beginPath(); c.rect(rx, 0, rw, H); c.clip();
+    c.drawImage(heroImg, rx + (rw - dw) / 2, (H - dh) / 2, dw, dh);
     c.restore();
   } else {
-    const mg = c.createRadialGradient(cx, cy - 30, 20, cx, cy, r);
-    mg.addColorStop(0, '#2a2215'); mg.addColorStop(1, '#120f0a');
-    c.fillStyle = mg;
-    c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
-    c.strokeStyle = 'rgba(201,164,92,0.32)'; c.lineWidth = 2;
-    c.beginPath(); c.arc(cx, cy, r - 18, 0, Math.PI * 2); c.stroke();
-    const initial = (String(crew.name || 'K').trim().charAt(0) || 'K').toUpperCase();
-    c.fillStyle = '#e5c176'; c.font = '800 148px ' + SANS; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(initial, cx, cy - 6);
-    c.fillStyle = '#a88c52'; c.font = '700 18px ' + SANS;
-    c.fillText('K A L L U S', cx, cy + 104);
+    drawSplitTradePattern(c, trade, rx, W, H);
+  }
+  // Smooth horizontal feather from solid obsidian left panel into right photo/texture
+  const fg = c.createLinearGradient(0, 0, W, 0);
+  fg.addColorStop(0, '#07080a'); fg.addColorStop(0.38, '#07080a');
+  fg.addColorStop(0.45, 'rgba(7,8,10,0.96)'); fg.addColorStop(0.54, 'rgba(7,8,10,0.72)');
+  fg.addColorStop(0.65, 'rgba(7,8,10,0.22)'); fg.addColorStop(0.78, 'rgba(7,8,10,0)');
+  c.fillStyle = fg; c.fillRect(0, 0, W, H);
+  // Left accent bar & outer hairline
+  c.fillStyle = accent || '#9e7656'; c.fillRect(0, 0, 5, H);
+  c.strokeStyle = 'rgba(255,255,255,0.10)'; c.lineWidth = 2; c.strokeRect(1, 1, W - 2, H - 2);
+  // Top brand row: diamond + KALLUS + kind pill
+  const lx = 64, maxW = 500;
+  c.save(); c.translate(lx + 14, 66); c.rotate(Math.PI / 4);
+  c.strokeStyle = '#ffffff'; c.lineWidth = 3.2; c.strokeRect(-9, -9, 18, 18); c.restore();
+  c.fillStyle = '#ffffff'; c.font = '800 22px ' + SANS; c.textBaseline = 'middle';
+  c.fillText('K A L L U S', lx + 40, 67);
+  const pill = String(kindLabel || 'KALLUS').toUpperCase();
+  c.font = '700 13px ' + MONO;
+  const pw = c.measureText(pill).width + 26;
+  c.fillStyle = 'rgba(255,255,255,0.04)'; c.strokeStyle = 'rgba(255,255,255,0.28)'; c.lineWidth = 1.2;
+  c.beginPath(); c.roundRect(lx + 196, 52, pw, 28, 14); c.fill(); c.stroke();
+  c.fillStyle = '#e5e7eb'; c.fillText(pill, lx + 209, 67);
+  // Rounded logo/monogram tile
+  const bx = lx, by = 136, bs = 108;
+  c.save(); c.beginPath(); c.roundRect(bx, by, bs, bs, 28); c.closePath(); c.clip();
+  if (badgeImg && (badgeImg.naturalWidth || badgeImg.width) > 0) {
+    const iw = badgeImg.naturalWidth || badgeImg.width, ih = badgeImg.naturalHeight || badgeImg.height, side = Math.min(iw, ih);
+    c.drawImage(badgeImg, (iw - side) / 2, (ih - side) / 2, side, side, bx, by, bs, bs);
+  } else {
+    c.fillStyle = '#1c2026'; c.fillRect(bx, by, bs, bs);
+    c.fillStyle = '#ffffff'; c.font = '800 40px ' + SANS; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(initials || klInitials(name), bx + bs / 2, by + bs / 2 + 2);
     c.textAlign = 'left';
   }
-  c.strokeStyle = '#c9a45c'; c.lineWidth = 4;
-  c.beginPath(); c.arc(cx, cy, r + 7, 0, Math.PI * 2); c.stroke();
-  // Text right column
-  const rx = 540, maxW = W - 76 - rx;
-  c.fillStyle = '#d6b26c'; c.font = '800 26px ' + SANS; c.textBaseline = 'top';
-  c.fillText('K A L L U S', rx, 102);
+  c.restore();
+  c.strokeStyle = 'rgba(255,255,255,0.24)'; c.lineWidth = 2;
+  c.beginPath(); c.roundRect(bx, by, bs, bs, 28); c.stroke();
+  // Name (auto-sized, up to 2 lines)
+  const rawName = String(name || 'Kallus').replace(/\s+/g, ' ').trim();
+  let sz = 56;
+  for (const s of [56, 50, 44, 38, 34]) { c.font = '800 ' + s + 'px ' + SANS; sz = s; if (c.measureText(rawName).width <= maxW) break; }
+  c.textBaseline = 'top'; c.fillStyle = '#ffffff'; c.font = '800 ' + sz + 'px ' + SANS;
+  const lines = [];
+  { const words = rawName.split(' '); let cur = ''; for (const w of words) { const t = cur ? cur + ' ' + w : w; if (c.measureText(t).width <= maxW || !cur) cur = t; else { lines.push(cur); cur = w; } } if (cur) lines.push(cur); }
+  const shown = lines.slice(0, 2);
+  if (lines.length > 2) shown[1] = fit(shown[1] + ' ' + lines.slice(2).join(' '), maxW);
+  let y = 268;
+  shown.forEach((ln) => { c.fillText(fit(ln, maxW), lx, y); y += sz + 8; });
+  y += 6;
+  if (subtitle) {
+    c.fillStyle = '#d5d9e0'; c.font = '600 23px ' + SANS;
+    c.fillText(fit(subtitle, maxW), lx, y); y += 36;
+  }
+  if (body && y < 465) {
+    c.fillStyle = '#a7aeb8'; c.font = '500 20px ' + SANS;
+    c.fillText(fit(body, maxW), lx, y);
+  }
+  // Hairline + footer URL
+  c.strokeStyle = 'rgba(255,255,255,0.14)'; c.lineWidth = 1.5;
+  c.beginPath(); c.moveTo(lx, 518); c.lineTo(lx + 476, 518); c.stroke();
+  c.fillStyle = '#ffffff'; c.font = '700 22px ' + SANS; c.textBaseline = 'middle';
+  c.fillText(fit(footerUrl, maxW), lx, 556);
+  return new Promise((res) => cv.toBlob((b) => res(b), 'image/jpeg', 0.92));
+}
+async function buildCrewShareCardBlob(crew, photoSrc) {
+  try { await document.fonts?.load('800 56px Inter'); } catch {}
+  const img = await loadCardImageSafe(photoSrc);
   const isSchool = !!(crew.is_school_cohort || crew.crew_type === 'school_cohort');
   const pill = isSchool ? 'SCHOOL COHORT' : (crew.kind === 'passion' ? 'PASSION CREW' : 'CREW');
-  c.font = '700 15px ' + SANS;
-  const pw = c.measureText(pill).width + 26;
-  c.fillStyle = '#261f13'; c.beginPath(); c.roundRect(rx + 188, 100, pw, 30, 15); c.fill();
-  c.strokeStyle = '#c9a45c'; c.lineWidth = 1; c.stroke();
-  c.fillStyle = '#ebcc8c'; c.textBaseline = 'middle'; c.fillText(pill, rx + 201, 115);
-  // Crew name with automatic font scaling so it never clips
-  const rawName = String(crew.name || 'Crew').replace(/\s+/g, ' ').trim();
-  let nameSize = 68;
-  for (const sz of [68, 60, 52, 46, 40]) {
-    c.font = '800 ' + sz + 'px ' + SANS;
-    nameSize = sz;
-    if (c.measureText(rawName).width <= maxW) break;
-  }
-  c.textBaseline = 'top'; c.fillStyle = '#faf8f3'; c.font = '800 ' + nameSize + 'px ' + SANS;
-  c.fillText(fitCardLine(c, rawName, maxW), rx, 174 + Math.round((68 - nameSize) * 0.45));
   const tLbl = !isSchool && crew.trade && typeof tradeLabel === 'function' ? tradeLabel(crew.trade) : '';
-  const sub = [crew.school_name, tLbl, crew.region].filter(Boolean).join('  ·  ');
-  if (sub) {
-    c.fillStyle = '#c6c0b4'; c.font = '500 26px ' + SANS;
-    c.fillText(fitCardLine(c, sub, maxW), rx, 268);
-  }
-  if (crew.description) {
-    c.fillStyle = '#d6b26c'; c.font = '600 28px ' + SANS;
-    c.fillText(fitCardLine(c, '“' + String(crew.description).replace(/\s+/g, ' ').trim() + '”', maxW), rx, 326);
-  }
-  c.strokeStyle = '#342c1e'; c.lineWidth = 2; c.beginPath(); c.moveTo(rx, 420); c.lineTo(W - 76, 420); c.stroke();
-  c.fillStyle = '#a59e91'; c.font = '500 20px ' + SANS;
-  c.fillText(isSchool ? 'Join this cohort on Kallus' : 'Join this crew on Kallus', rx, 448);
-  c.fillStyle = '#d6b26c'; c.font = '600 21px ' + SANS;
-  c.fillText(fitCardLine(c, 'kallus.app/crews/' + String(crew.slug || '').toLowerCase(), maxW), rx, 486);
-  return new Promise((res) => cv.toBlob((b) => res(b), 'image/jpeg', 0.90));
+  const sub = [crew.school_name, tLbl, crew.region].filter(Boolean).join(' · ');
+  return renderSplitShareCanvas({
+    kindLabel: pill,
+    name: crew.name || 'Crew',
+    subtitle: sub,
+    body: crew.description || (isSchool ? 'Join this cohort on Kallus' : 'Join this crew on Kallus'),
+    footerUrl: 'kallus.app/crews/' + String(crew.slug || '').toLowerCase(),
+    initials: klInitials(crew.name),
+    accent: isSchool ? '#9e7656' : '#4a5568',
+    badgeImg: null,
+    heroImg: img,
+    trade: crew.trade,
+  });
 }
 
 async function resolveCrewAvatarForCard(crew) {
@@ -9682,54 +9847,37 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     try { const sb = KallusAPI.adapter && KallusAPI.adapter.sb; if (LIVE && sb) { const { data } = await sb.storage.from('post-photos').createSignedUrl(p, 120); if (data?.signedUrl) return data.signedUrl; } } catch {}
     return pubUrl(p);
   }
-  async function buildCompanyCardBlob(co, logoSrc) {
-    try { await document.fonts?.load('800 64px Inter'); } catch {}
-    const W = 1200, H = 630, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
-    c.fillStyle = '#0A0A0C'; c.fillRect(0, 0, W, H);
-    c.fillStyle = '#141519'; c.fillRect(0, 0, W, 14);
-    // logo tile
-    const x0 = 76, y0 = 135, s = 360;
-    const img = await loadImg(logoSrc);
-    c.save(); c.beginPath(); c.roundRect(x0, y0, s, s, 56); c.closePath(); c.clip();
-    if (img && (img.naturalWidth || img.width) > 0) {
-      const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height, side = Math.min(iw, ih);
-      c.drawImage(img, (iw - side) / 2, (ih - side) / 2, side, side, x0, y0, s, s);
-    } else {
-      c.fillStyle = '#1F2329'; c.fillRect(x0, y0, s, s);
-      c.fillStyle = '#FFFFFF'; c.font = '800 150px ' + SANS; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(coInitials(co.name), x0 + s / 2, y0 + s / 2 + 6);
-      c.textAlign = 'left';
-    }
-    c.restore();
-    c.strokeStyle = '#3A404A'; c.lineWidth = 3; c.beginPath(); c.roundRect(x0, y0, s, s, 56); c.stroke();
-    const rx = 500, maxW = W - 76 - rx;
-    // diamond + wordmark
-    c.save(); c.translate(rx + 14, 116); c.rotate(Math.PI / 4); c.fillStyle = '#FFFFFF'; c.fillRect(-12, -12, 24, 24); c.restore();
-    c.fillStyle = '#FFFFFF'; c.font = '800 26px ' + SANS; c.textBaseline = 'middle'; c.fillText('K A L L U S', rx + 42, 117);
-    const pill = 'COMPANY';
-    c.font = '700 15px ' + SANS; const pw = c.measureText(pill).width + 26;
-    c.strokeStyle = '#6B7280'; c.lineWidth = 1.5; c.beginPath(); c.roundRect(rx + 200, 102, pw, 30, 15); c.stroke();
-    c.fillStyle = '#E5E7EB'; c.fillText(pill, rx + 213, 118);
-    const rawName = String(co.name || 'Company').replace(/\s+/g, ' ').trim();
-    let size = 68; for (const sz of [68, 60, 52, 46, 40, 36]) { c.font = '800 ' + sz + 'px ' + SANS; size = sz; if (c.measureText(rawName).width <= maxW) break; }
-    c.textBaseline = 'top'; c.fillStyle = '#FFFFFF'; c.font = '800 ' + size + 'px ' + SANS;
-    const lines = []; { const words = rawName.split(' '); let cur = ''; for (const w of words) { const t = cur ? cur + ' ' + w : w; if (c.measureText(t).width <= maxW || !cur) cur = t; else { lines.push(cur); cur = w; } } if (cur) lines.push(cur); }
-    const shown = lines.slice(0, 2); if (lines.length > 2) shown[1] = fitLine(c, shown[1] + ' ' + lines.slice(2).join(' '), maxW);
-    shown.forEach((ln, i) => c.fillText(fitLine(c, ln, maxW), rx, 168 + i * (size + 8)));
-    let y = 168 + shown.length * (size + 8) + 14;
-    const sub = [tradeLabel(co.trade), co.city, co.service_area && co.service_area !== co.city ? co.service_area : ''].filter(Boolean).join('  ·  ');
-    if (sub) { c.fillStyle = '#C9CFD8'; c.font = '500 26px ' + SANS; c.fillText(fitLine(c, sub, maxW), rx, y); y += 44; }
-    if (co.bio && y < 420) { c.fillStyle = '#E5E7EB'; c.font = '500 25px ' + SANS; c.fillText(fitLine(c, String(co.bio).replace(/\s+/g, ' ').trim(), maxW), rx, y); }
-    c.strokeStyle = '#2A2F36'; c.lineWidth = 2; c.beginPath(); c.moveTo(rx, 470); c.lineTo(W - 76, 470); c.stroke();
-    c.fillStyle = '#9CA3AF'; c.font = '500 20px ' + SANS; c.fillText('Company page · work photos · project dispatch', rx, 492);
-    c.fillStyle = '#FFFFFF'; c.font = '600 22px ' + SANS; c.fillText(fitLine(c, 'kallus.app/company/' + String(co.slug || '').toLowerCase(), maxW), rx, 526);
-    return new Promise((res) => cv.toBlob((b) => res(b), 'image/jpeg', 0.9));
+  async function coHeroPhotoSrc(co, explicitPhotoSrc) {
+    if (explicitPhotoSrc !== undefined) return explicitPhotoSrc;
+    const p = (S.coPage?.company?.id === co?.id && S.coPage?.photos?.[0]?.photo_path) || co?.hero_photo_path || null;
+    if (!p) return null;
+    if (/^(data:|blob:|https?:|\/)/.test(p)) return p;
+    try { const sb = KallusAPI.adapter && KallusAPI.adapter.sb; if (LIVE && sb) { const { data } = await sb.storage.from('post-photos').createSignedUrl(p, 120); if (data?.signedUrl) return data.signedUrl; } } catch {}
+    return pubUrl(p);
   }
-  // Permanent rule: every company share card regenerates whenever a displayed field is created or edited.
-  async function refreshCompanyCard(co) {
+  async function buildCompanyCardBlob(co, logoSrc, heroPhotoSrc) {
+    try { await document.fonts?.load('800 56px Inter'); } catch {}
+    const [badgeImg, heroImg] = await Promise.all([loadImg(logoSrc), loadImg(heroPhotoSrc)]);
+    const sub = [tradeLabel(co.trade), co.city, co.service_area && co.service_area !== co.city ? co.service_area : ''].filter(Boolean).join(' · ');
+    return renderSplitShareCanvas({
+      kindLabel: 'COMPANY',
+      name: co.name || 'Company',
+      subtitle: sub,
+      body: co.bio || 'Work photos, team and project dispatch',
+      footerUrl: 'kallus.app/company/' + String(co.slug || '').toLowerCase(),
+      initials: coInitials(co.name),
+      accent: '#4a5568',
+      badgeImg,
+      heroImg,
+      trade: co.trade,
+    });
+  }
+  // Permanent rule: every company share card regenerates whenever a displayed field or work photo is created or edited.
+  async function refreshCompanyCard(co, explicitPhotoSrc) {
     if (!co || !co.id || !meId()) return null;
     try {
-      const blob = await buildCompanyCardBlob(co, await coLogoSrc(co)); if (!blob) return null;
+      const [logoSrc, heroSrc] = await Promise.all([coLogoSrc(co), coHeroPhotoSrc(co, explicitPhotoSrc)]);
+      const blob = await buildCompanyCardBlob(co, logoSrc, heroSrc); if (!blob) return null;
       let payload = blob;
       if (!LIVE) payload = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
       const r = await KallusAPI.coSetCard(co.id, meId(), payload);
@@ -9737,7 +9885,6 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       return r;
     } catch (e) { console.warn('company card', e); return null; }
   }
-
   // ---- Views ----
   function coLogo(c, cls = '') {
     const src = c?.logo_url ? coPhotoSrc(c.logo_url) : null; const ok = src && coImg(src);
@@ -10147,7 +10294,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     const duo = !!fd.get('duoProof');
     const out = await run(() => KallusAPI.coAddPhoto(cid, meId(), { src: S.coPhotoDraft, caption: String(fd.get('caption') || '').trim() || null, trade: t.v, city: String(fd.get('city') || '').trim() || null, duoProof: duo, companyName: S.coPage?.company?.name || '' }), duo ? 'Published as Duo Proof' : 'Work photo added');
     if (!out) return;
-    S.coPhotoDraft = null; S.sheet = null; await reloadCompany(); render();
+    S.coPhotoDraft = null; S.sheet = null; await reloadCompany(); if (S.coPage?.company) refreshCompanyCard(S.coPage.company); render();
   };
 
   // file inputs inside company sheets
@@ -10206,7 +10353,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   window.__loadCoSearch = loadCoSearch;
   // Keep the selected Search tab visible in the scrollable tab strip (Companies / Dispatch sit past the right edge at 390px).
   { const r0 = render; render = function () { const out = r0.apply(this, arguments); try { const strip = document.querySelector('.co-stabs'); const on = strip && strip.querySelector('button[aria-pressed="true"]'); if (strip && on) { const sr = strip.getBoundingClientRect(), br = on.getBoundingClientRect(); if (br.right > sr.right - 4) strip.scrollLeft += br.right - sr.right + 12; else if (br.left < sr.left + 4) strip.scrollLeft -= sr.left - br.left + 12; } } catch {} return out; }; }
-  window.__kallusCompanies = { refreshCompanyCard, buildCompanyCardBlob };
+  window.__kallusCompanies = { refreshCompanyCard, buildCompanyCardBlob, buildCrewShareCardBlob };
 }
 
 // ===== v110: How Kallus works, rebuilt for the full platform (Proof, Passport, Duo Proof & Company Pages, Project Dispatch, Crews, Tools & Search, Worked With & Confirmed) =====
@@ -10673,6 +10820,11 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     const tab = tabFor(ctx);
     let shareCreds = null;
     if (ctx.share) {
+      const klCv = root.querySelector('.kl-cv');
+      if (klCv) {
+        counts.certs = klCv.querySelectorAll('.kl-crow').length;
+        shareCreds = klCv.cloneNode(true);
+      }
       const ch = [...root.querySelectorAll('h3')].find((e) => /^Licenses & certifications/.test(e.textContent.trim()));
       if (ch) {
         shareCreds = doc.createElement('div'); shareCreds.className = 'pcreds';
@@ -10704,12 +10856,14 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     const wrap = doc.createElement('div');
     wrap.innerHTML = tabBar(ctx, counts) + '<div class="pt-panel" role="tabpanel">' + body + '</div>';
     if (ctx.share) {
-      const oldWork = [...root.querySelectorAll('.reel, .tl')];
+      const oldWork = [...root.querySelectorAll('.reel, .tl, .reel-note')];
       const headRow = [...root.querySelectorAll('.row.between')].find((e) => /Completed work/.test(e.textContent));
       const anchorEl = headRow || oldWork[0];
       if (!anchorEl) return html;
+      const oldBox = headRow ? headRow.nextElementSibling : null;
       anchorEl.replaceWith(wrap);
-      oldWork.forEach((e) => e.remove());
+      oldWork.forEach((e) => { if (!wrap.contains(e)) e.remove(); });
+      if (oldBox && !wrap.contains(oldBox) && !oldBox.textContent.trim()) oldBox.remove();
       root.querySelectorAll('#hl-sec, #tl-sec').forEach((e) => { if (!wrap.contains(e)) e.remove(); });
     } else {
       const reel = sec.querySelector('.reel, .tl, .reel-empty, .empty');

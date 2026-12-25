@@ -1,1 +1,1 @@
-{"version":1,"include":["/api/*","/crews/*","/company/*"],"exclude":[]}
+{"version":1,"include":["/api/*","/crews/*","/company/*","/p/*"],"exclude":[]}

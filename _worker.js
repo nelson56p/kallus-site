@@ -313,7 +313,7 @@ function crewSummary(c) {
 const crewHasPhoto = (c) => typeof c?.avatar_url === 'string' && CREW_PHOTO_RE.test(c.avatar_url);
 const crewHasCard = (c) => typeof c?.card_url === 'string' && CREW_CARD_PATH_RE.test(c.card_url);
 function crewCardVer(c) {
-  const s = [c.card_url || '', c.avatar_url || '', c.name || '', c.description || '', c.school_name || '', c.region || '', c.trade || ''].join('|');
+  const s = ['v140', c.card_url || '', c.avatar_url || '', c.name || '', c.description || '', c.school_name || '', c.region || '', c.trade || ''].join('|');
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(36);
@@ -414,7 +414,7 @@ async function companyPreviewFor(key) {
 const coHasCard = (c) => typeof c?.card_url === 'string' && CO_CARD_PATH_RE.test(c.card_url);
 const coHasLogo = (c) => typeof c?.logo_url === 'string' && CO_LOGO_RE.test(c.logo_url);
 function coCardVer(c) {
-  const s = [c.card_url || '', c.logo_url || '', c.name || '', c.trade || '', c.city || '', c.service_area || '', c.bio || '', c.updated_at || ''].join('|');
+  const s = ['v140', c.card_url || '', c.logo_url || '', c.name || '', c.trade || '', c.city || '', c.service_area || '', c.bio || '', String(c.photoCount || 0), c.updated_at || ''].join('|');
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(36);
@@ -483,14 +483,340 @@ async function companyCard(req, env, rawKey) {
   } catch { return fallback(); }
 }
 
+
+// Dynamic Split-Panel Share Cards & Worker Passport Link Previews (v140) ----------------------------------------------
+// Renders crisp 1200x630 split-panel editorial SVG cards dynamically from live data (zero baked static names/details).
+// Every user-controlled field is strictly XML-escaped. Private fields (email, phone, grant label, UUIDs) are never exposed.
+const SHARE_PAGE_RE = /^\/p\/([A-Za-z0-9_-]{4,128})\/?$/;
+const SHARE_CARD_SVG_RE = /^\/p\/([A-Za-z0-9_-]{4,128})\/card\.svg$/;
+const CO_CARD_SVG_RE = /^\/company\/([^/]{1,240})\/card\.svg$/;
+const CREW_CARD_SVG_RE = /^\/crews\/([^/]{1,240})\/card\.svg$/;
+
+const escXml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+function initialsOf(name) {
+  const parts = String(name || 'K').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'K';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+function wrapText(text, maxChars, maxLines) {
+  const words = oneLine(text, maxChars * maxLines + 40).split(' ').filter(Boolean);
+  const lines = [];
+  let cur = '';
+  for (const word of words) {
+    const next = cur ? cur + ' ' + word : word;
+    if (next.length <= maxChars || !cur) cur = next;
+    else { lines.push(cur); cur = word; if (lines.length >= maxLines - 1) break; }
+  }
+  if (cur && lines.length < maxLines) lines.push(cur);
+  if (lines.length > maxLines) lines.length = maxLines;
+  const last = lines.length - 1;
+  if (last >= 0 && lines[last].length > maxChars) lines[last] = lines[last].slice(0, maxChars - 1).trimEnd() + '…';
+  return lines;
+}
+function tradePatternSvg(trade) {
+  const t = String(trade || '').toLowerCase();
+  if (t === 'hvac') {
+    return `<g stroke="#d5dde8" stroke-opacity=".14" fill="none">
+      <rect x="640" y="96" width="480" height="190" rx="14" stroke-width="2"/>
+      <line x1="670" y1="142" x2="1090" y2="142" stroke-width="2"/><line x1="670" y1="176" x2="1090" y2="176" stroke-width="2"/>
+      <line x1="670" y1="210" x2="1090" y2="210" stroke-width="2"/><line x1="670" y1="244" x2="1090" y2="244" stroke-width="2"/>
+      <circle cx="960" cy="430" r="118" stroke-width="2"/><circle cx="960" cy="430" r="66" stroke-width="1.5" stroke-dasharray="8 8"/>
+      <path d="M640 380 H805 V540" stroke-width="2"/><path d="M640 420 H765 V540" stroke-width="1.5"/>
+    </g>`;
+  }
+  if (t === 'welding' || t === 'ironwork' || t === 'millwright') {
+    return `<g stroke="#e6c49a" stroke-opacity=".16" fill="none">
+      <path d="M560 540 L740 120 L920 540 M630 380 H850" stroke-width="2.2"/>
+      <path d="M840 540 L1020 120 L1180 500" stroke-width="1.8"/>
+      <line x1="560" y1="220" x2="1180" y2="220" stroke-width="1.2" stroke-dasharray="10 10"/>
+      <circle cx="740" cy="120" r="18" stroke-width="1.8"/><circle cx="1020" cy="120" r="18" stroke-width="1.8"/>
+    </g>`;
+  }
+  if (t === 'electrical' || t === 'lineman' || t === 'solar') {
+    return `<g stroke="#cfd8e6" stroke-opacity=".15" fill="none">
+      <path d="M600 140 H860 V260 H1120 M600 220 H790 V380 H1120 M600 460 H920 V340 H1120" stroke-width="2"/>
+      <circle cx="860" cy="140" r="8" fill="#cfd8e6" fill-opacity=".22"/><circle cx="790" cy="380" r="8" fill="#cfd8e6" fill-opacity=".22"/>
+      <circle cx="920" cy="340" r="8" fill="#cfd8e6" fill-opacity=".22"/>
+      <rect x="940" y="100" width="160" height="110" rx="10" stroke-width="1.8"/>
+    </g>`;
+  }
+  if (t === 'plumbing' || t === 'pipefitting') {
+    return `<g stroke="#c9d7e3" stroke-opacity=".15" fill="none">
+      <path d="M600 160 H960 A44 44 0 0 1 1004 204 V420 A44 44 0 0 1 960 464 H680" stroke-width="2.4"/>
+      <path d="M600 208 H936 A20 20 0 0 1 956 228 V396 A20 20 0 0 1 936 416 H680" stroke-width="1.4"/>
+      <circle cx="1004" cy="312" r="24" stroke-width="2"/>
+    </g>`;
+  }
+  return `<g stroke="#d5dce6" stroke-opacity=".14" fill="none">
+    <rect x="610" y="110" width="510" height="410" rx="16" stroke-width="1.8"/>
+    <line x1="610" y1="246" x2="1120" y2="246" stroke-width="1.4"/>
+    <line x1="610" y1="382" x2="1120" y2="382" stroke-width="1.4"/>
+    <line x1="865" y1="110" x2="865" y2="520" stroke-width="1.4" stroke-dasharray="8 8"/>
+  </g>`;
+}
+function renderSplitCardSvg({ kindLabel, name, subtitle, body, footerUrl, initials, accent, avatarDataUri, photoDataUri, trade, verified }) {
+  const safeKind = escXml(oneLine(kindLabel, 24).toUpperCase());
+  const nameLines = wrapText(name || 'Kallus', 20, 2);
+  const nameSize = nameLines.length > 1 || (nameLines[0] && nameLines[0].length > 14) ? 46 : 56;
+  const subText = escXml(oneLine(subtitle, 48));
+  const bodyLines = body ? wrapText(body, 40, 2) : [];
+  const foot = escXml(oneLine(footerUrl, 52));
+  const init = escXml(initials || initialsOf(name));
+  const accentHex = /^#[0-9a-fA-F]{6}$/.test(accent || '') ? accent : '#9e7656';
+  const kindW = Math.max(88, safeKind.length * 10 + 28);
+  const nameY = 304;
+  const subY = nameY + nameLines.length * (nameSize + 6) + 12;
+  const bodyY = subText ? subY + 34 : subY;
+  const isPassport = safeKind === 'PASSPORT';
+  const badgeBg = isPassport ? 'url(#med-gold)' : '#1c2026';
+  const badgeFg = isPassport ? '#1a1408' : '#ffffff';
+  const badgeStroke = isPassport ? 'rgba(255,236,200,.55)' : 'rgba(255,255,255,.22)';
+
+  const rightVisual = photoDataUri
+    ? `<image href="${photoDataUri}" x="456" y="0" width="744" height="630" preserveAspectRatio="xMidYMid slice"/>`
+    : `<rect x="456" y="0" width="744" height="630" fill="url(#graphite)"/>
+       <rect x="456" y="0" width="744" height="630" fill="url(#grid)"/>
+       ${tradePatternSvg(trade)}`;
+
+  const avatarEl = avatarDataUri
+    ? `<clipPath id="av-clip"><rect x="64" y="138" width="108" height="108" rx="28"/></clipPath>
+       <image href="${avatarDataUri}" x="64" y="138" width="108" height="108" preserveAspectRatio="xMidYMid slice" clip-path="url(#av-clip)"/>
+       <rect x="64" y="138" width="108" height="108" rx="28" fill="none" stroke="${badgeStroke}" stroke-width="2"/>`
+    : `<rect x="64" y="138" width="108" height="108" rx="28" fill="${badgeBg}" stroke="${badgeStroke}" stroke-width="2"/>
+       <text x="118" y="206" text-anchor="middle" font-family="Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="40" font-weight="800" fill="${badgeFg}">${init}</text>`;
+
+  const verifiedEl = verified
+    ? `<g transform="translate(${248 + kindW + 12}, 52)">
+         <rect x="0" y="0" width="104" height="28" rx="14" fill="rgba(31,122,69,.22)" stroke="rgba(159,211,178,.55)" stroke-width="1.2"/>
+         <text x="52" y="19" text-anchor="middle" font-family="IBM Plex Mono,ui-monospace,monospace" font-size="12" font-weight="700" letter-spacing="1.4" fill="#b7ebd0">VERIFIED</text>
+       </g>`
+    : '';
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="graphite" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#191d24"/>
+      <stop offset="55%" stop-color="#12151b"/>
+      <stop offset="100%" stop-color="#0b0d11"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#ffffff" stroke-opacity=".04" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="feather" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#07080a" stop-opacity="1"/>
+      <stop offset="38%" stop-color="#07080a" stop-opacity="1"/>
+      <stop offset="45%" stop-color="#07080a" stop-opacity=".96"/>
+      <stop offset="54%" stop-color="#07080a" stop-opacity=".70"/>
+      <stop offset="65%" stop-color="#07080a" stop-opacity=".22"/>
+      <stop offset="78%" stop-color="#07080a" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="med-gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#d4b06a"/>
+      <stop offset="100%" stop-color="#b8924e"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="#07080a"/>
+  ${rightVisual}
+  <rect width="1200" height="630" fill="url(#feather)"/>
+  <rect x="0" y="0" width="5" height="630" fill="${accentHex}" fill-opacity=".85"/>
+  <rect x="1" y="1" width="1198" height="628" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="2"/>
+  <g transform="translate(64, 52)">
+    <rect x="5" y="5" width="18" height="18" transform="rotate(45 14 14)" fill="none" stroke="#ffffff" stroke-width="3.2"/>
+    <text x="40" y="21" font-family="Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="21" font-weight="800" letter-spacing="4.2" fill="#ffffff">KALLUS</text>
+    <rect x="184" y="0" width="${kindW}" height="28" rx="14" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.28)" stroke-width="1.2"/>
+    <text x="${184 + kindW / 2}" y="19" text-anchor="middle" font-family="IBM Plex Mono,ui-monospace,monospace" font-size="12" font-weight="700" letter-spacing="1.6" fill="#e5e7eb">${safeKind}</text>
+  </g>
+  ${verifiedEl}
+  ${avatarEl}
+  ${nameLines.map((ln, i) => `<text x="64" y="${nameY + i * (nameSize + 6)}" font-family="Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="${nameSize}" font-weight="800" letter-spacing="-0.8" fill="#ffffff">${escXml(ln)}</text>`).join('')}
+  ${subText ? `<text x="64" y="${subY}" font-family="Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="24" font-weight="600" fill="#d5d9e0">${subText}</text>` : ''}
+  ${bodyLines.map((ln, i) => `<text x="64" y="${bodyY + i * 28}" font-family="Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="20" font-weight="500" fill="#a7aeb8">${escXml(ln)}</text>`).join('')}
+  <line x1="64" y1="518" x2="540" y2="518" stroke="rgba(255,255,255,.14)" stroke-width="1.5"/>
+  <text x="64" y="558" font-family="Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="22" font-weight="700" fill="#ffffff">${foot}</text>
+</svg>`;
+}
+
+function bytesToBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  return btoa(bin);
+}
+async function fetchSignedDataUri(objPath, maxBytes = 650000) {
+  if (!objPath || typeof objPath !== 'string' || objPath.includes('..') || !/^[A-Za-z0-9/_.-]{4,240}$/.test(objPath)) return null;
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 3500);
+  try {
+    const s = await fetch(SB + '/storage/v1/object/sign/post-photos/' + objPath, { method: 'POST', signal: ctl.signal, headers: { apikey: ANON, 'content-type': 'application/json' }, body: JSON.stringify({ expiresIn: 120 }) });
+    const j = await s.json().catch(() => null), p = j && (j.signedURL || j.signedUrl);
+    if (!s.ok || !p) return null;
+    const img = await fetch(SB + '/storage/v1' + p, { signal: ctl.signal });
+    const ct = (img.headers.get('content-type') || '').split(';')[0].trim();
+    if (!img.ok || !/^image\/(jpeg|png|webp)$/.test(ct)) return null;
+    const buf = await img.arrayBuffer();
+    if (!buf.byteLength || buf.byteLength > maxBytes) return null;
+    return 'data:' + ct + ';base64,' + bytesToBase64(buf);
+  } catch { return null; } finally { clearTimeout(t); }
+}
+
+async function sharedPassportFor(token) {
+  if (!token || token.length > 128) return null;
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), CREW_MS);
+  try {
+    const r = await fetch(SB + '/rest/v1/rpc/get_shared_passport', { method: 'POST', signal: ctl.signal, headers: { apikey: ANON, authorization: 'Bearer ' + ANON, 'content-type': 'application/json' }, body: JSON.stringify({ p_token: token }) });
+    if (!r.ok) return null;
+    const s = await r.json().catch(() => null);
+    return s && s.state === 'ok' && s.profile && typeof s.profile.displayName === 'string' ? s : null;
+  } catch { return null; } finally { clearTimeout(t); }
+}
+function shareCardVer(s) {
+  const p = s?.profile || {};
+  const firstPhoto = s?.work?.entries?.[0]?.photos?.[0] || '';
+  const entries = s?.work?.stats?.entries || 0;
+  const raw = ['v140', p.displayName || '', p.title || '', p.trade || '', p.city || '', p.region || '', p.avatarUrl || '', p.badge?.verified ? '1' : '0', firstPhoto, String(entries)].join('|');
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) { h ^= raw.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36);
+}
+async function sharePage(req, env, url, token) {
+  const base = await env.ASSETS.fetch(new URL('/index.html', url.origin));
+  try {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return base;
+    if (!base.ok || !/text\/html/i.test(base.headers.get('content-type') || '')) return base;
+    const s = await sharedPassportFor(token);
+    if (!s) {
+      const h = new Headers(base.headers);
+      h.set('cache-control', 'no-store');
+      h.set('referrer-policy', 'no-referrer');
+      return new Response(req.method === 'HEAD' ? null : base.body, { status: 200, headers: h });
+    }
+    const p = s.profile;
+    const name = oneLine(p.displayName, 80);
+    const title = name + ' · Work Passport on Kallus';
+    const sub = [oneLine(p.title, 48) || CREW_TRADES[p.trade] || oneLine(p.trade, 40), [oneLine(p.city, 40), oneLine(p.region, 24)].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+    const desc = (sub ? sub + ' — ' : '') + 'Read-only Work Passport on Kallus.';
+    const encTok = encodeURIComponent(token);
+    const img = url.origin + '/p/' + encTok + '/card.svg?v=' + shareCardVer(s);
+    const rw = new HTMLRewriter()
+      .on('title', { element(el) { el.setInnerContent(title); } })
+      .on('meta[name="description"]', { element(el) { el.setAttribute('content', desc); } })
+      .on('meta[property="og:title"]', { element(el) { el.setAttribute('content', title); } })
+      .on('meta[property="og:description"]', { element(el) { el.setAttribute('content', desc); } })
+      .on('meta[property="og:url"]', { element(el) { el.setAttribute('content', 'https://kallus.app/p/' + encTok); } })
+      .on('meta[name="twitter:title"]', { element(el) { el.setAttribute('content', title); } })
+      .on('meta[name="twitter:description"]', { element(el) { el.setAttribute('content', desc); } })
+      .on('link[rel="canonical"]', { element(el) { el.setAttribute('href', 'https://kallus.app/p/' + encTok); } })
+      .on('meta[property="og:image"]', { element(el) { el.setAttribute('content', img); } })
+      .on('meta[name="twitter:image"]', { element(el) { el.setAttribute('content', img); } })
+      .on('meta[property="og:image:type"]', { element(el) { el.setAttribute('content', 'image/svg+xml'); } })
+      .on('meta[property="og:image:width"]', { element(el) { el.setAttribute('content', '1200'); } })
+      .on('meta[property="og:image:height"]', { element(el) { el.setAttribute('content', '630'); } })
+      .on('meta[property="og:image:alt"]', { element(el) { el.setAttribute('content', title); } });
+    const out = rw.transform(base);
+    const h = new Headers(out.headers);
+    h.set('cache-control', 'no-store');
+    h.set('referrer-policy', 'no-referrer');
+    return new Response(req.method === 'HEAD' ? null : out.body, { status: 200, headers: h });
+  } catch { return base; }
+}
+async function shareCardSvg(req, env, token) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('GET only', { status: 405 });
+  const s = await sharedPassportFor(token);
+  if (!s) return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+  const p = s.profile;
+  const firstPhotoPath = s.work?.entries?.[0]?.photos?.[0] || null;
+  const [photoDataUri, avatarDataUri] = await Promise.all([
+    firstPhotoPath ? fetchSignedDataUri(firstPhotoPath) : Promise.resolve(null),
+    p.avatarUrl && !/^https?:/.test(p.avatarUrl) ? fetchSignedDataUri(p.avatarUrl, 250000) : Promise.resolve(null),
+  ]);
+  const sub = [oneLine(p.title, 48) || CREW_TRADES[p.trade] || oneLine(p.trade, 40), [oneLine(p.city, 40), oneLine(p.region, 24)].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+  const workCount = s.work?.stats?.entries || 0;
+  const credCount = Array.isArray(s.credentials) ? s.credentials.length : 0;
+  const summaryBits = [workCount ? workCount + (workCount === 1 ? ' work proof' : ' work proofs') : '', credCount ? credCount + (credCount === 1 ? ' credential on record' : ' credentials on record') : ''].filter(Boolean).join(' · ');
+  const svg = renderSplitCardSvg({
+    kindLabel: 'PASSPORT',
+    name: p.displayName,
+    subtitle: sub,
+    body: summaryBits || 'Read-only Work Passport',
+    footerUrl: 'kallus.app/p/' + token.slice(0, 14) + (token.length > 14 ? '…' : ''),
+    initials: initialsOf(p.displayName),
+    accent: '#9e7656',
+    avatarDataUri,
+    photoDataUri,
+    trade: p.trade,
+    verified: !!p.badge?.verified,
+  });
+  return new Response(req.method === 'HEAD' ? null : svg, {
+    status: 200,
+    headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff' },
+  });
+}
+async function companyCardSvg(req, env, rawKey) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('GET only', { status: 405 });
+  const key = crewKeyOf(rawKey);
+  const c = await companyPreviewFor(key);
+  if (!c) return new Response('Not found', { status: 404 });
+  const reqUrl = new URL(req.url);
+  const cacheCtl = reqUrl.searchParams.has('v') ? 'public, max-age=86400' : 'public, max-age=60, must-revalidate';
+  const avatarDataUri = coHasLogo(c) ? await fetchSignedDataUri(c.logo_url, 250000) : null;
+  const sub = [CREW_TRADES[c.trade] || oneLine(c.trade, 48), oneLine(c.city, 48)].filter(Boolean).join(' · ');
+  const svg = renderSplitCardSvg({
+    kindLabel: 'COMPANY',
+    name: c.name,
+    subtitle: sub,
+    body: c.bio || 'Work photos, team and project dispatch',
+    footerUrl: 'kallus.app/company/' + String(c.slug || key).toLowerCase(),
+    initials: initialsOf(c.name),
+    accent: '#4a5568',
+    avatarDataUri,
+    photoDataUri: null,
+    trade: c.trade,
+    verified: false,
+  });
+  return new Response(req.method === 'HEAD' ? null : svg, {
+    status: 200,
+    headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': cacheCtl, 'x-content-type-options': 'nosniff' },
+  });
+}
+async function crewCardSvg(req, env, rawKey) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('GET only', { status: 405 });
+  const key = crewKeyOf(rawKey);
+  const c = await crewPreviewFor(key);
+  if (!c) return new Response('Not found', { status: 404 });
+  const reqUrl = new URL(req.url);
+  const cacheCtl = reqUrl.searchParams.has('v') ? 'public, max-age=86400' : 'public, max-age=300, must-revalidate';
+  const photoDataUri = crewHasPhoto(c) ? await fetchSignedDataUri(c.avatar_url) : null;
+  const isSchool = !!(c.is_school_cohort || c.crew_type === 'school_cohort');
+  const sub = [oneLine(c.school_name, 40), !isSchool ? (CREW_TRADES[c.trade] || oneLine(c.trade, 40)) : '', oneLine(c.region, 40)].filter(Boolean).join(' · ');
+  const svg = renderSplitCardSvg({
+    kindLabel: isSchool ? 'SCHOOL COHORT' : (c.kind === 'passion' ? 'PASSION CREW' : 'CREW'),
+    name: c.name,
+    subtitle: sub,
+    body: c.description || (isSchool ? 'Join this cohort on Kallus' : 'Join this crew on Kallus'),
+    footerUrl: 'kallus.app/crews/' + String(c.slug || key).toLowerCase(),
+    initials: initialsOf(c.name),
+    accent: isSchool ? '#9e7656' : '#4a5568',
+    avatarDataUri: null,
+    photoDataUri,
+    trade: c.trade,
+    verified: false,
+  });
+  return new Response(req.method === 'HEAD' ? null : svg, {
+    status: 200,
+    headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': cacheCtl, 'x-content-type-options': 'nosniff' },
+  });
+}
+
 const SEC_CSP = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://vkqntqdywdkfgtxuqvez.supabase.co https://*.cloudflarestream.com; media-src 'self' blob: https://vkqntqdywdkfgtxuqvez.supabase.co https://*.cloudflarestream.com; connect-src 'self' https://vkqntqdywdkfgtxuqvez.supabase.co https://cloudflareinsights.com wss://vkqntqdywdkfgtxuqvez.supabase.co https://*.cloudflarestream.com https://upload.cloudflarestream.com; font-src 'self'; worker-src 'self'; manifest-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
-function withSecHeaders(res) {
+function withSecHeaders(res, pathname = '') {
   const h = new Headers(res.headers);
   h.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
   h.set('x-frame-options', 'DENY');
   h.set('x-content-type-options', 'nosniff');
-  h.set('referrer-policy', 'strict-origin-when-cross-origin');
+  h.set('referrer-policy', /^\/(p|c|auth)(\/|$)/.test(pathname) ? 'no-referrer' : 'strict-origin-when-cross-origin');
   h.set('permissions-policy', 'geolocation=(), payment=(), usb=(), serial=(), midi=(), browsing-topics=(), interest-cohort=()');
   h.set('content-security-policy', SEC_CSP);
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
@@ -622,9 +948,13 @@ async function route(req, env, ctx) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) {
       const card = url.pathname.match(CREW_CARD_RE); if (card) return crewCard(req, env, card[1]);
+      const cardSvg = url.pathname.match(CREW_CARD_SVG_RE); if (cardSvg) return crewCardSvg(req, env, cardSvg[1]);
       const page = url.pathname.match(CREW_PAGE_RE); if (page) return crewPage(req, env, url, page[1]);
       const coCard = url.pathname.match(CO_CARD_RE); if (coCard) return companyCard(req, env, coCard[1]);
+      const coCardSvg = url.pathname.match(CO_CARD_SVG_RE); if (coCardSvg) return companyCardSvg(req, env, coCardSvg[1]);
       const coPage = url.pathname.match(CO_PAGE_RE); if (coPage) return companyPage(req, env, url, coPage[1]);
+      const shCard = url.pathname.match(SHARE_CARD_SVG_RE); if (shCard) return shareCardSvg(req, env, shCard[1]);
+      const shPage = url.pathname.match(SHARE_PAGE_RE); if (shPage) return sharePage(req, env, url, shPage[1]);
       return env.ASSETS.fetch(req);
     }
     if (url.pathname.startsWith('/api/m/')) return media(req, url, ctx);
@@ -646,6 +976,7 @@ async function route(req, env, ctx) {
 
 export default {
   async fetch(req, env, ctx) {
-    return withSecHeaders(await route(req, env, ctx));
+    const pathname = new URL(req.url).pathname;
+    return withSecHeaders(await route(req, env, ctx), pathname);
   },
 };
