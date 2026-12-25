@@ -2891,3 +2891,16 @@ html.lp-on,html:has(body.lp-on){background:#0a0a0c}
 .kl-layered .co-ph-duo{align-items:center}
 .kl-layered .co-ph-duo a.duo-pill.sm{position:relative}
 .kl-layered .co-ph-duo a.duo-pill.sm::before{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:44px;transform:translate(-50%,-50%)}
+/* v139: signed-out public company links on desktop were squeezed into the hidden 240px side-nav column
+   (pre-existing). Give them the full 680px reading column, centered, like other public pages. */
+@media (min-width: 960px){
+  body.co-public .shell, body.co-public .shell.no-aside{grid-template-columns:minmax(0,680px);justify-content:center}
+}
+/* v139: signed-out public company links had no Kallus header on desktop (the top bar is hidden there for the side nav). */
+@media (min-width: 960px){
+  body.co-public .top{display:flex}
+  body.co-public .top .logo, body.co-public .top .sp{max-width:680px}
+  body.co-public .top{justify-content:center}
+  body.co-public .top .logo{width:680px;max-width:100%}
+  body.co-public .top .sp{display:none}
+}
