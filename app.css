@@ -1337,6 +1337,7 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .rs-note .i{width:12px;height:12px;vertical-align:-1px}
 .rs-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:8px}
 @media (min-width:900px){.rs-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:900px){.rs-grid.rs-grid-one{grid-template-columns:minmax(0,1fr)}}   /* v142: a lone roster card spans the column instead of sitting in the left half */
 .rs-card{display:flex;flex-direction:column;gap:10px;min-width:0}
 .rs-name{color:var(--ink);text-decoration:none;font-size:16px}
 .rs-name .vbadge{margin-left:4px}

@@ -3113,7 +3113,7 @@ function privacyCard() {
 function viewMe() {
   const me = S.me; if (!me) return skel(1);
   const worker = !isEmployer();
-  const avUrl = me.avatarUrl ? photoUrl(me.avatarUrl) : '';
+  const avUrl = me.avatarUrl ? (pubUrl(me.avatarUrl) || '') : '';   // v142: was photoUrl(), which doesn't exist, so Me crashed for anyone with a profile photo
   const meLoc = [me.city, me.region].filter(Boolean).join(', ');
   const meSub = [me.title || (me.trade ? tradeLabel(me.trade) : ''), meLoc].filter(Boolean).join(' · ') || ('@' + (me.handle || 'member'));
   return `<section class="kl-me-ti kl-tcard" aria-label="Your Work Passport">
@@ -3295,8 +3295,12 @@ function viewShare() {
   const p = s.profile || {}, wk = s.work;
   const view = S.ppView || 'grid';
   const workEntries = wk?.entries || [];
-  const firstPhoto = workEntries.find((e) => e.photos && e.photos.length)?.photos?.[0] || null;
-  const firstPhotoUrl = firstPhoto ? pubUrl(firstPhoto) : '';
+  // v142: work photos are objects ({ type: 'upload', src } or an illustrated demo scene), not URL strings.
+  // Passing the object to pubUrl() produced /api/m/p/[object Object] (404). Take the first real photo URL; scenes fall back to the trade texture.
+  const firstPhotoUrl = workEntries.flatMap((e) => (Array.isArray(e.photos) ? e.photos : [])).map((ph) => {
+    const u = typeof ph === 'string' ? ph : (ph && typeof ph === 'object' ? (ph.src || ph.url || '') : '');
+    return typeof u === 'string' && u ? (pubUrl(u) || '') : '';
+  }).find((u) => /^(https?:\/\/|\/|data:image\/|blob:)/.test(u)) || '';
   const tradeTex = klShareTradeLayer(p.trade);
   const loc = [p.city, p.region].filter(Boolean).join(', ');
   const roleLine = p.title || (p.trade && tradeLabel(p.trade)) || '';
@@ -4456,7 +4460,7 @@ const ACTIONS = {
   'feed-tab': (d) => { S.feedTab = d.tab; S.feed = null; S.feedShow = 6; S.feedLimit = 50; refresh({ base: false }); },
   'pp-nudge-x': () => { localStorage.setItem('kallus.ppNudge.' + meId(), '1'); render(); },
   'cp-crop': (d) => { S.compose.crop = d.v; const p = document.getElementById('cp-preview'); if (p) p.className = `cp2-prev crop-${d.v}`; document.querySelectorAll('[data-action="cp-crop"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === d.v))); },
-  'pp-share': () => { S.ppShareOpen = true; render(); setTimeout(() => document.getElementById('share-sec')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30); },
+  'pp-share': () => { S.ppShareOpen = true; if (S.route !== 'passport') { go('#/passport'); let tries = 0; const toShare = () => { const el = document.getElementById('share-sec'); if (el && S.route === 'passport') { el.open = true; el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); } else if (++tries < 40 && S.route === 'passport') setTimeout(toShare, 100); }; setTimeout(toShare, 60); return; } render(); setTimeout(() => document.getElementById('share-sec')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30); },   // v142: from Me, open Passport's Share section (was a silent no-op on Me)
   'cap-more': (d) => { S.capOpen = S.capOpen || new Set(); S.capOpen.add(d.id); render(); },
   'tag-search': (d) => { S.search = { ...(S.search || {}), q: d.v, tab: 'all' }; go('#/search'); setTimeout(() => runSearch?.(), 60); },
   'focus-comment': () => { const el = document.querySelector('#view #cm-in'); if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); } },
@@ -7919,7 +7923,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       + (!c.isMember && meId() ? '<button class="btn small gold" type="button" data-action="crew-join" data-id="' + esc(c.id) + '">' + icon('i-plus') + ' Join crew</button>' : '') + '</div>';
     const note = fromPosts ? '<p class="xs muted rs-note">' + icon('i-lock') + ' Crew members are private to the crew, so this shows the people who posted to ' + esc(c.name) + '.</p>' : '';
     if (!shown.length) return note + '<div class="empty rs-empty"><b>No one matches “' + esc(RS.q) + '”</b><span class="xs muted">Try a name, trade, town or tool.</span></div>';
-    return note + '<p class="xs muted rs-count" id="rs-count" role="status">' + (q ? shown.length + ' of ' + people.length : shown.length) + (people.length === 1 ? ' person' : ' people') + '</p><div class="rs-grid">' + shown.map((m) => rosterCard(m, c)).join('') + '</div>';
+    return note + '<p class="xs muted rs-count" id="rs-count" role="status">' + (q ? shown.length + ' of ' + people.length : shown.length) + (people.length === 1 ? ' person' : ' people') + '</p><div class="rs-grid' + (shown.length === 1 ? ' rs-grid-one' : '') + '">' + shown.map((m) => rosterCard(m, c)).join('') + '</div>';
   }
   function rosterRefresh() { const b = document.getElementById('rs-body'); if (b && S.crewPage) b.innerHTML = rosterList(S.crewPage); }
   function viewRoster(c) {
@@ -8172,7 +8176,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
     const school = isSchool(c);
     if (!people.length) return '<div class="empty rs-empty"><b>No ' + (school ? 'students' : 'members') + ' yet</b><span class="xs muted">Share the crew’s join link or QR poster to bring people in.</span></div>';
     if (!shown.length) return '<div class="empty rs-empty"><b>No one matches “' + esc(TS.q[c.id]) + '”</b><span class="xs muted">Try a name, trade, town, skill or tool.</span></div>';
-    return '<p class="xs muted rs-count" id="rs-count" role="status">' + (q ? shown.length + ' of ' + people.length : shown.length) + (school ? (people.length === 1 ? ' student' : ' students') : (people.length === 1 ? ' person' : ' people')) + '</p><div class="rs-grid">' + shown.map((m) => cohortCard(m, c, d)).join('') + '</div>';
+    return '<p class="xs muted rs-count" id="rs-count" role="status">' + (q ? shown.length + ' of ' + people.length : shown.length) + (school ? (people.length === 1 ? ' student' : ' students') : (people.length === 1 ? ' person' : ' people')) + '</p><div class="rs-grid' + (shown.length === 1 ? ' rs-grid-one' : '') + '">' + shown.map((m) => cohortCard(m, c, d)).join('') + '</div>';
   }
   function refreshRoster() { const b = document.getElementById('tsc-rs-body'); const c = S.crewPage; if (b && c && TS.roster[c.id]) b.innerHTML = cohortList(c, TS.roster[c.id]); }
   const useCohortView = (c) => { const d = c && TS.roster[c.id]; return !!d && !!d.full && (isSchool(c) || !!d.can_endorse); };
