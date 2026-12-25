@@ -2785,3 +2785,16 @@ html.lp-on,html:has(body.lp-on){background:#0a0a0c}
 .clip:has(> video[controls]) .clip-state{opacity:0!important;animation:none!important}
 @keyframes clipStatePulse{0%{opacity:.92;transform:scale(.82)}45%{opacity:.85;transform:scale(1.06)}100%{opacity:0;transform:scale(1.18)}}
 @media (prefers-reduced-motion:reduce){.clip-state{transition:none}.clip.is-resumed .clip-state{animation:none;opacity:0}}
+
+/* ---- v138: Me > My Companies, restored right below Edit profile ---- */
+#me-companies .co-me-head{gap:10px;align-items:center;flex-wrap:nowrap}
+#me-companies .co-me-head h3{margin:0;min-width:0}
+#me-companies .co-me-new{flex:none;min-height:44px;height:44px;padding:0 14px}
+#me-companies .co-me-empty{margin:8px 0 0;line-height:1.45}
+#me-companies .co-me-list{margin-top:8px}
+#me-companies .co-me-row{min-height:56px;color:inherit;text-decoration:none}
+#me-companies .co-me-name,#me-companies .co-me-sub{display:block;min-width:0}
+#me-companies .co-me-sub{margin-top:1px}
+#me-companies .co-me-link{display:inline-flex;align-items:center;gap:5px;min-height:44px;margin-top:2px;padding:0 2px;font-weight:700;color:var(--ink);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+#me-companies .co-me-link:focus-visible,#me-companies .co-me-row:focus-visible,#me-companies .co-me-new:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:8px}
+@media (max-width:340px){#me-companies .co-me-new{padding:0 10px}}

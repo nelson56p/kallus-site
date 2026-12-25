@@ -9937,25 +9937,48 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   { const lr = loadRoute; loadRoute = async function () {
       const out = await lr.apply(this, arguments);
       if (S.route === 'search') await loadCoSearch();
-      if (S.route === 'me' && meId()) S.coMine = await KallusAPI.coMyCompanies(meId()).catch(() => S.coMine || []);
+      if (S.route === 'me' && meId()) {
+        // v138: only store the result for the account that asked (no cross-account carry-over if the session changes mid-request).
+        const coId = meId();
+        try { const list = await KallusAPI.coMyCompanies(coId); if (meId() === coId) { S.coMine = Array.isArray(list) ? list : []; S.coMineErr = false; } }
+        catch (e) { console.warn(e); if (meId() === coId) { if (!Array.isArray(S.coMine)) S.coMine = []; S.coMineErr = !S.coMine.length; } }
+      }
       return out;
     }; }
 
-  // Me: My Companies
-  { const vm = VIEWS.me; VIEWS.me = function () {
-      let h = vm();
-      if (!S.me) return h;
-      const mine = S.coMine || [];
-      const card = '<section class="card section co-me" id="me-companies"><div class="row between"><h3 style="margin:0">My Companies</h3><button class="btn small gold" type="button" data-action="co-new">' + icon('i-plus') + ' Create company</button></div>'
-        + (mine.length ? '<div class="slist co-me-list">' + mine.map((c) => '<a class="prow-item sres co-row" href="' + coHref(c) + '">' + coLogo(c, 'sm') + '<span class="grow" style="min-width:0"><span class="sm name" style="display:block">' + esc(c.name) + '</span><span class="xs muted ell" style="display:block">' + esc([tradeLabel(c.trade), c.city, c.myRole === 'owner' ? 'Owner' : c.myRole === 'manager' ? 'Manager' : 'Team member'].filter(Boolean).join(' · ')) + '</span></span><span class="muted" aria-hidden="true">›</span></a>').join('') + '</div>'
-          : '<p class="xs muted" style="margin:6px 0 0">Company pages show your work photos, team and project dispatch listings.</p>')
-        + '<a class="xs co-me-link" href="#/search" data-action="co-go-dispatch">Browse project dispatch →</a></section>';
-      const anchor = '<section class="card section me-jobs me-crews"';
-      const i = h.indexOf(anchor);
-      if (i >= 0) return h.slice(0, i) + card + h.slice(i);
-      const j = h.indexOf('</section>');
-      return j < 0 ? h + card : h.slice(0, j + 10) + card + h.slice(j + 10);
-    }; }
+  // Me: My Companies, right below Edit profile (v138 restore).
+  // v105 wrapped VIEWS.me here, but the push-notifications and v129 AI-suggestions patches later ran
+  // `VIEWS.me = viewMe`, which silently dropped this card. It now wraps `viewMe`, so those resets keep it.
+  // FUTURE PATCHES: add Me sections by wrapping `viewMe`, never by wrapping VIEWS.me only.
+  { const vmCo = viewMe;
+    const coMeRole = (r) => (r === 'owner' ? 'Owner' : r === 'manager' ? 'Manager' : 'Team member');
+    viewMe = function () {
+      let h = vmCo.apply(this, arguments);
+      try {
+        if (!S.me || typeof h !== 'string' || h.includes('id="me-companies"')) return h;
+        const loading = !Array.isArray(S.coMine);
+        const mine = loading ? [] : S.coMine;
+        const body = loading
+          ? '<p class="xs muted co-me-empty" role="status">Loading your companies…</p>'
+          : mine.length
+            ? '<div class="slist co-me-list">' + mine.map((c) => '<a class="prow-item sres co-row co-me-row" href="' + coHref(c) + '">' + coLogo(c, 'sm') + '<span class="grow" style="min-width:0"><span class="sm name ell co-me-name">' + esc(c.name) + '</span><span class="xs muted ell co-me-sub">' + esc([tradeLabel(c.trade), c.city, coMeRole(c.myRole)].filter(Boolean).join(' · ')) + '</span></span><span class="muted" aria-hidden="true">›</span></a>').join('') + '</div>'
+            : S.coMineErr
+              ? '<p class="xs muted co-me-empty">Couldn’t load your companies. Open Me again to retry.</p>'
+              : '<p class="xs muted co-me-empty">No companies yet. Create a company page to show your work photos, team and project dispatch listings.</p>';
+        const card = '<section class="card section co-me" id="me-companies" aria-labelledby="me-companies-h"><div class="row between co-me-head"><h3 id="me-companies-h">My Companies</h3><button class="btn small gold co-me-new" type="button" data-action="co-new">' + icon('i-plus') + ' Create company</button></div>'
+          + body
+          + '<a class="xs co-me-link" href="#/search" data-action="co-go-dispatch">Browse project dispatch <span aria-hidden="true">→</span></a></section>';
+        // Right below the profile card that holds Edit profile (a suspension notice, if shown, stays above it).
+        const btn = h.indexOf('data-sheet="edit-profile"');
+        if (btn >= 0) {
+          const open = h.lastIndexOf('<section', btn);
+          const close = h.indexOf('</section>', btn);
+          if (open >= 0 && close >= 0 && !h.slice(open + 8, btn).includes('</section>')) return h.slice(0, close + 10) + '\n  ' + card + h.slice(close + 10);
+        }
+        return h + '\n  ' + card;
+      } catch (e) { console.warn('me companies', e); return h; }
+    };
+    VIEWS.me = viewMe; }
 
   // Sheets
   function coTradeField(id, sel) { return '<div class="field"><label for="' + id + '">Trade</label><select id="' + id + '" name="trade" class="input">' + tradeOptions(sel || '', 'Pick a trade') + '</select></div>' + tradeCustomField(id, sel || '', 'Not in the list? Type it here. It shows on your company page and listings.'); }
@@ -11387,7 +11410,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       }
     });
   }
-  if (typeof VIEWS === 'object' && VIEWS) VIEWS.me = viewMe;
+  if (typeof VIEWS === 'object' && VIEWS) VIEWS.me = viewMe; // v138: safe only because every Me section now wraps viewMe (see v138 My Companies)
   window.__kallusPush = { mode, isOn, state: P, load, native: N };
 }
 
@@ -11453,7 +11476,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     } catch {}
     return h;
   };
-  if (typeof VIEWS === 'object' && VIEWS) VIEWS.me = viewMe;
+  if (typeof VIEWS === 'object' && VIEWS) VIEWS.me = viewMe; // v138: safe only because every Me section now wraps viewMe (see v138 My Companies)
 }
 
 // v133 Edit post: live counter + Save state without re-rendering (keeps focus and caret).
