@@ -47,3 +47,6 @@
 
 /fonts/*
   Cache-Control: public, max-age=604800
+
+/layers/*
+  Content-Type: image/svg+xml
