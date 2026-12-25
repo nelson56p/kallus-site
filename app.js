@@ -9857,6 +9857,18 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       + '</form>';
   }
 
+  // v139: day-one company banners use a trade-matched brushed-graphite texture (original line art).
+  function coTradeTex(trade) {
+    const t = String(trade || '').toLowerCase();
+    if (['hvac', 'solar'].includes(t)) return 'hvac';
+    if (['welding', 'ironwork', 'millwright'].includes(t)) return 'welding';
+    if (['electrical', 'lineman', 'elevator'].includes(t)) return 'electrical';
+    if (['plumbing', 'pipefitting'].includes(t)) return 'plumbing';
+    return 'concrete';
+  }
+  // A hero photo that fails to load falls back to the trade texture underneath (no broken-image icon).
+  document.addEventListener('error', (e) => { const t = e.target; if (t && t.classList && t.classList.contains('kl-hero-img')) { const m = t.parentElement; t.remove(); if (m && m.parentElement) m.parentElement.classList.remove('has-photo'); } }, true);
+
   function viewCompanyPage() {
     const key = S.params?.[0];
     if (!key) return '';
@@ -9870,8 +9882,8 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     const share = '<div class="co-share row wrap">'
       + '<button class="btn small gold" type="button" data-action="co-share" data-slug="' + esc(c.slug) + '">' + icon('i-send') + ' Share…</button>'
       + '<button class="btn small" type="button" data-action="copy" data-text="' + esc(coLink(c)) + '">' + icon('i-link') + ' Copy link</button>'
-      + (!mgr && c.owner_id !== meId() && meId() ? '<button class="btn small" type="button" data-action="co-connect-co" data-id="' + esc(c.id) + '">' + icon('i-send') + ' Message company</button>' : '')
-      + '</div>';
+      + '</div>'
+      + (!mgr && c.owner_id !== meId() && meId() ? '<div class="co-msg"><button class="btn small" type="button" data-action="co-connect-co" data-id="' + esc(c.id) + '">' + icon('i-send') + ' Message company</button></div>' : '');
     const manageBar = mgr ? '<div class="co-owner card"><div class="xs muted" style="margin-bottom:8px">' + (P.isOwner ? 'You own this company page' : 'You manage this company page') + '</div><div class="row wrap" style="gap:8px">'
       + '<button class="btn small" type="button" data-action="co-edit" data-id="' + esc(c.id) + '">Edit page</button>'
       + '<button class="btn small" type="button" data-action="co-add-photo" data-id="' + esc(c.id) + '">' + icon('i-camera') + ' Add work photo</button>'
@@ -9890,12 +9902,23 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       + '<p class="xs muted co-note">Every person here owns their own Kallus Passport. Their verified work stays with them if they move on.</p>'
       + (me && !P.isOwner ? (onRoster ? '<button class="btn small ghost" type="button" data-action="co-leave" data-id="' + esc(c.id) + '">Leave this team</button>' : '<button class="btn small" type="button" data-action="co-join" data-id="' + esc(c.id) + '">Add me to this team</button>') : '')
       + '</section>';
-    return '<div class="co-page">'
-      + '<a class="xs co-back" href="#/search">‹ Search</a>'
-      + '<section class="card co-hero"><div class="row co-hero-top">' + coLogo(c, 'lg') + '<div class="grow" style="min-width:0"><div class="xs co-kicker">Company page</div><h2 class="co-name">' + esc(c.name) + (c.verified ? ' <span class="duo-v lg" title="Verified company" aria-label="Verified company">✓</span>' : '') + '</h2>' + (bits ? '<div class="sm co-bits">' + bits + '</div>' : '') + (c.service_area ? '<div class="xs muted">Serves ' + esc(c.service_area) + '</div>' : '') + '</div></div>'
+    // v139 Wave 1: Refined Elevated Depth. Layered hero banner (latest work photo with a feathered fade,
+    // or the brushed-graphite trade texture on day one) behind a floating logo and an elevated identity card.
+    const cover = photos.length ? coImg(coPhotoSrc(photos[0].photo_path)) : '';
+    const tex = coTradeTex(c.trade);
+    const hero = '<div class="kl-hero kl-tex-' + tex + (cover ? ' has-photo' : '') + '" aria-hidden="true"><div class="kl-hero-media">'
+      + (cover ? '<img class="kl-hero-img" src="' + cover + '" alt="" decoding="async">' : '')
+      + '</div><div class="kl-hero-fade"></div></div>';
+    return '<div class="co-page kl-layered" data-trade-tex="' + tex + '">'
+      + '<div class="kl-stage">' + hero
+      + '<a class="co-back kl-back" href="#/search"><span aria-hidden="true">‹</span> Search</a>'
+      + '<section class="card co-hero kl-id">' + coLogo(c, 'lg kl-logo') + '<div class="xs co-kicker">Company page</div>'
+      + '<h2 class="co-name">' + esc(c.name) + (c.verified ? ' <span class="duo-v lg" title="Verified company" aria-label="Verified company">✓</span>' : '') + '</h2>'
+      + (bits ? '<div class="sm co-bits">' + bits + '</div>' : '')
+      + (c.service_area ? '<div class="xs kl-serves">Serves ' + esc(c.service_area) + '</div>' : '')
       + (c.bio ? '<p class="sm co-bio">' + esc(c.bio) + '</p>' : '')
       + (web || c.phone ? '<div class="row wrap co-contact">' + (web ? '<a class="btn small ghost" href="' + esc(web) + '" target="_blank" rel="noopener noreferrer">' + icon('i-link') + ' ' + esc(web.replace(/^https?:\/\//, '').replace(/\/$/, '')) + '</a>' : '') + (c.phone ? '<a class="btn small ghost" href="tel:' + esc(String(c.phone).replace(/[^\d+]/g, '')) + '">' + esc(c.phone) + '</a>' : '') + '</div>' : '')
-      + share + '</section>'
+      + share + '</section></div>'
       + manageBar + dispatchSec + gallery + roster + '</div>';
   }
 

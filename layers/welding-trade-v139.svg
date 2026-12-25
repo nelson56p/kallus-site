@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="560" viewBox="0 0 390 560">
+<defs>
+  <linearGradient id="base" x1="0" y1="0" x2="0.85" y2="1">
+    <stop offset="0" stop-color="#2c3037"/>
+    <stop offset=".42" stop-color="#1c1f24"/>
+    <stop offset="1" stop-color="#121417"/>
+  </linearGradient>
+  <linearGradient id="sheen" x1="0" y1="1" x2="1" y2="0">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0"/>
+    <stop offset=".34" stop-color="#d7dee8" stop-opacity=".035"/>
+    <stop offset=".48" stop-color="#ffffff" stop-opacity=".085"/>
+    <stop offset=".58" stop-color="#c9d2de" stop-opacity=".03"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <filter id="brush" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.85 0.018" numOctaves="3" seed="7"/>
+    <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .055 0"/>
+  </filter>
+  <pattern id="micro" width="18" height="18" patternUnits="userSpaceOnUse">
+    <path d="M18 0H0V18" fill="none" stroke="#d5dde8" stroke-opacity="0.093" stroke-width=".6"/>
+  </pattern>
+  <radialGradient id="vig" cx=".55" cy=".32" r=".85">
+    <stop offset="0" stop-color="#000" stop-opacity="0"/>
+    <stop offset="1" stop-color="#000" stop-opacity=".42"/>
+  </radialGradient>
+</defs>
+<rect width="390" height="560" fill="url(#base)"/>
+<rect width="390" height="560" filter="url(#brush)"/>
+<rect width="390" height="560" fill="url(#sheen)"/>
+<rect width="390" height="560" fill="url(#micro)"/>
+
+<!-- welding blueprint linework: I-beam elevation with a gusset plate at the column joint -->
+<g fill="none" stroke="#d7e0ec" stroke-linecap="square" stroke-linejoin="miter">
+  <!-- column (vertical I-beam, side elevation) on the right -->
+  <path d="M262 -10 V372" stroke-opacity="0.34" stroke-width="1.15"/>
+  <path d="M318 -10 V372" stroke-opacity="0.34" stroke-width="1.15"/>
+  <path d="M272 -10 V372" stroke-opacity="0.17" stroke-width=".7"/>
+  <path d="M308 -10 V372" stroke-opacity="0.17" stroke-width=".7"/>
+
+  <!-- horizontal beam framing into the column -->
+  <path d="M-10 118 H262" stroke-opacity="0.34" stroke-width="1.15"/>
+  <path d="M-10 196 H262" stroke-opacity="0.34" stroke-width="1.15"/>
+  <path d="M-10 128 H262" stroke-opacity="0.19" stroke-width=".8"/>
+  <path d="M-10 186 H262" stroke-opacity="0.19" stroke-width=".8"/>
+  <!-- flange edges top and bottom -->
+  <path d="M-10 112 H268 M-10 202 H268" stroke-opacity="0.12" stroke-width=".6"/>
+
+  <!-- gusset plate: triangular plate under the beam at the joint -->
+  <path d="M176 196 L262 196 L262 282 Z" stroke-opacity="0.32" stroke-width="1.05"/>
+  <path d="M188 202 L256 202 L256 270 Z" stroke-opacity="0.13" stroke-width=".7" stroke-dasharray="3 4"/>
+  <!-- bolt holes in gusset -->
+  <g stroke-opacity="0.30" stroke-width=".8">
+    <circle cx="240" cy="214" r="3.2"/>
+    <circle cx="240" cy="240" r="3.2"/>
+    <circle cx="214" cy="214" r="3.2"/>
+  </g>
+
+  <!-- weld symbol leader at the joint (arrow + reference line), restrained -->
+  <path d="M214 96 L236 122" stroke-opacity="0.26" stroke-width=".8"/>
+  <path d="M214 96 H176" stroke-opacity="0.26" stroke-width=".8"/>
+  <path d="M232 118 L236 122 L230 123" stroke-opacity="0.26" stroke-width=".8"/>
+  <path d="M190 96 l5 -8 l5 8" stroke-opacity="0.26" stroke-width=".8"/>
+
+  <!-- dimension line under the beam -->
+  <path d="M24 330 H236" stroke-opacity="0.20" stroke-width=".7"/>
+  <path d="M24 324 V336 M236 324 V336" stroke-opacity="0.20" stroke-width=".7"/>
+  <path d="M24 262 V336 M236 286 V336" stroke-opacity="0.10" stroke-width=".6" stroke-dasharray="2 4"/>
+
+  <!-- beam cross-section (I profile) lower left -->
+  <path d="M40 404 H112 V416 H84 V470 H112 V482 H40 V470 H68 V416 H40 Z" stroke-opacity="0.30" stroke-width="1"/>
+  <path d="M76 396 V490" stroke-opacity="0.14" stroke-width=".6" stroke-dasharray="8 3 2 3"/>
+
+  <!-- weld bead ripple marks along the beam toe -->
+  <path d="M150 420 q6 -6 12 0 t12 0 t12 0 t12 0 t12 0 t12 0" stroke-opacity="0.20" stroke-width=".8"/>
+  <path d="M150 436 q6 -6 12 0 t12 0 t12 0 t12 0 t12 0 t12 0" stroke-opacity="0.14" stroke-width=".7"/>
+
+  <!-- centre lines -->
+  <path d="M290 384 V520" stroke-opacity="0.12" stroke-width=".6" stroke-dasharray="10 3 2 3"/>
+  <path d="M262 470 H318" stroke-opacity="0.16" stroke-width=".7"/>
+</g>
+
+<!-- registration corner ticks -->
+<g fill="none" stroke="#e4ebf4" stroke-opacity="0.420" stroke-width=".9">
+  <path d="M18 28 V16 H30"/>
+  <path d="M360 16 H372 V28"/>
+  <path d="M18 500 V512 H30"/>
+  <path d="M360 512 H372 V500"/>
+</g>
+<g fill="#e4ebf4" fill-opacity=".22">
+  <circle cx="24" cy="22" r="1.1"/>
+  <circle cx="366" cy="22" r="1.1"/>
+</g>
+
+<rect width="390" height="560" fill="url(#vig)"/>
+</svg>
