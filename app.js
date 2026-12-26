@@ -2907,19 +2907,44 @@ function viewUser() {
     <p class="sm muted" style="max-width:40ch;margin:8px auto 14px">You blocked this person. They can’t connect with you or comment on your posts, and you won’t see their posts.</p>
     <button class="btn small ghost" type="button" data-action="unblock-user" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Unblock</button></section>`;
   const cn = st?.count, posts = S.userPosts ? S.userPosts.filter((p) => !p.onlyMe) : S.userPosts, work = S.userWork, bd = u.badge || { criteria: [] };
-  const stat = (n, l, href) => (href ? `<a class="igp-st" href="${href}"><b>${n}</b><span>${l}</span></a>` : `<div class="igp-st"><b>${n}</b><span>${l}</span></div>`);
-  return `<section class="igp" aria-label="${esc(u.displayName)} profile">
-    <div class="igp-top"><div class="igp-av">${av(u, 'xl')}</div><div class="igp-stats">${stat(posts?.length ?? '–', 'posts')}${stat(cn ?? '–', cn === 1 ? 'connection' : 'connections', mine ? '#/connections' : meId() ? `#/u/${esc(u.id)}/connections` : '')}${stat(u.followers ?? 0, u.followers === 1 ? 'follower' : 'followers')}</div>
-      ${!mine && meId() ? `<button class="iconbtn umenu" type="button" data-action="user-menu" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}" aria-label="More options for ${esc(u.displayName)}">${icon('i-more')}</button>` : ''}</div>
-    <div class="igp-id"><h2>${esc(u.displayName)}${seal(bd.verified)}</h2>
-      <div class="igp-sub">${[u.handle ? `@${esc(u.handle)}` : '', esc(u.title || '')].filter(Boolean).join(' · ')}</div>
-      ${u.kind === 'worker' && (workLine(u) || u.hiring) ? `<div class="igp-sub igp-work">${esc(workLine(u))}${hiringTag(u)}</div>` : ''}
-      ${u.city ? `<div class="igp-sub">${icon('i-pin')} ${esc([u.city, u.region].filter(Boolean).join(', '))}</div>` : ''}
-      ${u.bio ? `<p class="igp-bio">${esc(u.bio)}</p>` : ''}
-      ${(u.crews || []).filter(Boolean).length ? `<div class="row wrap" style="gap:6px;margin-top:8px">${(u.crews || []).filter(Boolean).map((c0) => { const c = crewOf(c0); return `<a class="pill crewpill" style="color:${crewInk(c)};border-color:${crewColor(c)}55" href="${crewHref(c)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; }).join('')}</div>` : ''}
-      ${!mine && st ? `<div style="margin-top:8px">${mutualLine(st)}</div>` : ''}</div>
-    <div class="igp-btns">${mine ? `<button class="btn small" type="button" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button><a class="btn small" href="#/passport">Open my Passport</a>` : meId() ? `${connectBtn(u)}${messageBtn(u)}${followBtn('user', u.id)}` : ''}</div>
-    ${!mine && st?.status === 'incoming' ? `<p class="xs muted" style="margin:8px 0 0">${esc(u.displayName.split(' ')[0])} asked to connect. <button class="clink" type="button" data-action="conn-decline" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Decline</button></p>` : ''}
+  const firstPhotoUrl = klFirstWorkPhoto(work) || klFirstWorkPhoto(posts);
+  const tradeTex = klShareTradeLayer(u.trade);
+  const avUrl = u.avatarUrl ? (pubUrl(u.avatarUrl) || '') : '';
+  const ini = klInitials(u.displayName);
+  const loc = [u.city, u.region].filter(Boolean).join(', ');
+  const roleLine = u.title || (u.trade ? tradeLabel(u.trade) : '');
+  const connHref = mine ? '#/connections' : meId() ? `#/u/${esc(u.id)}/connections` : '';
+  const crewPills = (u.crews || []).filter(Boolean).length
+    ? `<div class="row wrap kl-tcrews">${(u.crews || []).filter(Boolean).map((c0) => { const c = crewOf(c0); return `<a class="pill crewpill kl-tcrew" href="${crewHref(c)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; }).join('')}</div>`
+    : '';
+  return `<section class="igp kl-pp-hero" aria-label="${esc(u.displayName)} profile">
+    <div class="kl-pp-blur" aria-hidden="true">${firstPhotoUrl ? `<img class="kl-pp-blur-img" src="${esc(firstPhotoUrl)}" alt="">` : `<img class="kl-pp-blur-tex" src="${tradeTex}" alt="">`}</div>
+    <article class="kl-tcard kl-pp-ti">
+      <div class="kl-tbrush" aria-hidden="true"></div>
+      <div class="kl-tsheen" aria-hidden="true"></div>
+      <span class="kl-reg tl" aria-hidden="true"></span><span class="kl-reg tr" aria-hidden="true"></span>
+      <span class="kl-reg bl" aria-hidden="true"></span><span class="kl-reg br" aria-hidden="true"></span>
+      <div class="kl-tbar"><span>${u.kind === 'worker' ? 'KALLUS · WORK PASSPORT' : 'KALLUS · MEMBER'}</span><div class="kl-tbar-r">${bd.verified ? '<span class="kl-tbadge ok">VERIFIED</span>' : ''}${!mine && meId() ? `<button class="iconbtn kl-umenu" type="button" data-action="user-menu" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}" aria-label="More options for ${esc(u.displayName)}">${icon('i-more')}</button>` : ''}</div></div>
+      <div class="kl-trow">
+        <div class="kl-med${avUrl ? ' has-img' : ''}">${avUrl ? `<img class="av-img" data-ini="${esc(ini)}" src="${esc(avUrl)}" alt="${esc(u.displayName)}">` : esc(ini)}</div>
+        <div class="kl-tid">
+          <h2 class="kl-tname">${esc(u.displayName)}${seal(bd.verified)}</h2>
+          ${(u.handle || roleLine) ? `<div class="kl-tsub">${[u.handle ? `@${esc(u.handle)}` : '', esc(roleLine)].filter(Boolean).join(' · ')}</div>` : ''}
+          ${loc ? `<div class="kl-tloc">${icon('i-pin')} <span>${esc(loc)}</span></div>` : ''}
+          ${u.kind === 'worker' && (workLine(u) || u.hiring) ? `<div class="kl-twork">${esc(workLine(u))}${hiringTag(u)}</div>` : ''}
+        </div>
+      </div>
+      ${u.bio ? `<p class="kl-tbio">${esc(u.bio)}</p>` : ''}
+      ${crewPills}
+      ${!mine && st && mutualLine(st) ? `<div class="kl-tmut">${mutualLine(st)}</div>` : ''}
+      <div class="kl-tstats">
+        <div><b>${posts?.length ?? '–'}</b><span>${posts?.length === 1 ? 'POST' : 'POSTS'}</span></div>
+        ${connHref ? `<a class="kl-tstat-a" href="${connHref}"><b>${cn ?? '–'}</b><span>${cn === 1 ? 'CONNECTION' : 'CONNECTIONS'}</span></a>` : `<div><b>${cn ?? '–'}</b><span>${cn === 1 ? 'CONNECTION' : 'CONNECTIONS'}</span></div>`}
+        <div><b>${u.followers ?? 0}</b><span>${u.followers === 1 ? 'FOLLOWER' : 'FOLLOWERS'}</span></div>
+      </div>
+    </article>
+    <div class="igp-btns kl-pp-acts">${mine ? `<button class="btn small" type="button" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button><a class="btn small" href="#/passport">Open my Passport</a>` : meId() ? `${connectBtn(u)}${messageBtn(u)}${followBtn('user', u.id)}` : ''}</div>
+    ${!mine && st?.status === 'incoming' ? `<p class="xs muted" style="margin:8px 2px 0;position:relative;z-index:1">${esc(u.displayName.split(' ')[0])} asked to connect. <button class="clink" type="button" data-action="conn-decline" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}">Decline</button></p>` : ''}
   </section>
   <div class="igp-tab" role="heading" aria-level="3"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17"/></svg><span>Posts</span></div>
   ${!posts ? skel(1) : posts.length ? `<div class="igp-grid">${posts.map((p) => `<a class="igp-cell" href="#/post/${esc(p.id)}" aria-label="Post: ${esc((p.body || 'photo').slice(0, 40))}">${p.photos?.[0] ? photoHtml(p.photos[0], false) : `<span class="igp-txt">${esc((p.body || '').slice(0, 90))}</span>`}${p.company ? '<span class="duo-tile-tag" title="Duo Proof with ' + esc(p.company.name) + '">DUO</span>' : ''}${p.video ? playBadge(p.video) : (p.photos || []).length > 1 ? '<span class="igp-multi" aria-hidden="true">❐</span>' : ''}</a>`).join('')}</div>`
@@ -3183,14 +3208,45 @@ function viewPassport() {   // passport trim (v30)
   const need = CONFIG.badge.minWorkEntries, have = Number(st.workEntriesWithPhotos || 0), left = Math.max(0, need - have);
   const pct = b.criteria.length ? Math.round((b.criteria.reduce((n, c) => n + c.progress, 0) / b.criteria.length) * 100) : 0;
   const next = b.verified ? 'Shown on your posts' : !b.criteria.find((c) => c.key === 'email')?.met ? 'Confirm your email' : left ? `Add ${left} more finished job${left === 1 ? '' : 's'}` : 'Almost there';
-  const meta = [`${pst.entries} job${pst.entries === 1 ? '' : 's'}`, pst.towns ? `${pst.towns} town${pst.towns === 1 ? '' : 's'}` : '', pst.vouched ? `${pst.vouched} vouched` : ''].filter(Boolean).join(' · ');
   const ring = `<span class="ppx-ring${b.verified ? ' done' : ''}" style="--p:${b.verified ? 100 : pct}" aria-hidden="true">${b.verified ? icon('i-check') : `<b>${pct}%</b>`}</span>`;
   const sumHtml = `<summary>${ring}<span class="ppx-vt"><${b.verified ? 'h2 id="h-badge"' : 'b'} class="ppx-vh">${b.verified ? 'Verified tradesperson' : 'Verified progress'}</${b.verified ? 'h2' : 'b'}><span class="xs ${b.verified ? 'muted' : 'ppx-next'}">${esc(next)}</span></span><span class="muted" aria-hidden="true">▾</span></summary>`;
-  return `<section class="ppx-hero" aria-labelledby="pp-n">
-    <div class="av-hero">${avBox(me.displayName, me.color, me.avatarUrl, 'lg', true)}<label class="av-edit" title="${me.avatarUrl ? 'Change photo' : 'Add a photo'}">${icon('i-camera')}<span class="sr-only">${me.avatarUrl ? 'Change profile photo' : 'Add a profile photo'}</span><input type="file" accept="image/*" class="sr-only" data-action="pick-avatar"></label></div>
-    <div class="grow" style="min-width:0"><h2 id="pp-n">${esc(me.displayName)}${seal(b.verified)}</h2><div class="ppx-sub">${esc([me.title, [me.city, me.region].filter(Boolean).join(', ')].filter(Boolean).join(' · '))}</div>${workLine(me) || me.hiring ? `<div class="ppx-sub ppx-work">${esc(workLine(me))}${hiringTag(me)}</div>` : `<button type="button" class="clink xs ppx-ws" data-action="open-sheet" data-sheet="edit-profile">+ Add your work status</button>`}
-      ${me.bio ? `<p class="ppx-bio">${esc(me.bio)}</p>` : `<button type="button" class="ai-chip ppx-ai" data-action="ai-headline-open">✨ Write my headline</button>`}
-      <div class="ppx-meta">${esc(meta)} · <a class="nw conn-chip" href="#/connections">${S.myConn ? S.myConn.count : '–'} connection${S.myConn?.count === 1 ? '' : 's'}</a></div>${coCount(pst.companyConfirmed)}</div>
+  const firstPhotoUrl = klFirstWorkPhoto(work);
+  const tradeTex = klShareTradeLayer(me.trade);
+  const avUrl = me.avatarUrl ? (pubUrl(me.avatarUrl) || '') : '';
+  const ini = klInitials(me.displayName);
+  const loc = [me.city, me.region].filter(Boolean).join(', ');
+  const roleLine = me.title || (me.trade ? tradeLabel(me.trade) : '');
+  const connN = S.myConn ? S.myConn.count : '–';
+  const col2Val = pst.towns ? pst.towns : (pst.vouched || 0);
+  const col2Lbl = pst.towns ? (pst.towns === 1 ? 'TOWN' : 'TOWNS') : 'VOUCHED';
+  return `<section class="ppx-hero kl-pp-hero" aria-labelledby="pp-n">
+    <div class="kl-pp-blur" aria-hidden="true">${firstPhotoUrl ? `<img class="kl-pp-blur-img" src="${esc(firstPhotoUrl)}" alt="">` : `<img class="kl-pp-blur-tex" src="${tradeTex}" alt="">`}</div>
+    <article class="kl-tcard kl-pp-ti">
+      <div class="kl-tbrush" aria-hidden="true"></div>
+      <div class="kl-tsheen" aria-hidden="true"></div>
+      <span class="kl-reg tl" aria-hidden="true"></span><span class="kl-reg tr" aria-hidden="true"></span>
+      <span class="kl-reg bl" aria-hidden="true"></span><span class="kl-reg br" aria-hidden="true"></span>
+      <div class="kl-tbar"><span>KALLUS · WORK PASSPORT</span>${b.verified ? '<span class="kl-tbadge ok">VERIFIED</span>' : `<span class="kl-tbadge">${pct}% VERIFIED</span>`}</div>
+      <div class="kl-trow">
+        <div class="av-hero kl-pp-av">
+          <div class="kl-med${avUrl ? ' has-img' : ''}">${avUrl ? `<img class="av-img" data-ini="${esc(ini)}" src="${esc(avUrl)}" alt="${esc(me.displayName)}">` : esc(ini)}</div>
+          <label class="av-edit" title="${me.avatarUrl ? 'Change photo' : 'Add a photo'}">${icon('i-camera')}<span class="sr-only">${me.avatarUrl ? 'Change profile photo' : 'Add a profile photo'}</span><input type="file" accept="image/*" class="sr-only" data-action="pick-avatar"></label>
+        </div>
+        <div class="kl-tid">
+          <h2 id="pp-n" class="kl-tname">${esc(me.displayName)}${seal(b.verified)}</h2>
+          ${(me.handle || roleLine) ? `<div class="kl-tsub">${[me.handle ? `@${esc(me.handle)}` : '', esc(roleLine)].filter(Boolean).join(' · ')}</div>` : ''}
+          ${loc ? `<div class="kl-tloc">${icon('i-pin')} <span>${esc(loc)}</span></div>` : ''}
+          ${workLine(me) || me.hiring ? `<div class="kl-twork">${esc(workLine(me))}${hiringTag(me)}</div>` : `<button type="button" class="kl-tlink" data-action="open-sheet" data-sheet="edit-profile">+ Add work status</button>`}
+        </div>
+      </div>
+      ${me.bio ? `<p class="kl-tbio">${esc(me.bio)}</p>` : `<div class="kl-tbio-act"><button type="button" class="kl-tai" data-action="ai-headline-open">✨ Write my headline</button></div>`}
+      ${coCount(pst.companyConfirmed) ? `<div class="kl-tco">${coCount(pst.companyConfirmed)}</div>` : ''}
+      <div class="kl-tstats">
+        <div><b>${pst.entries}</b><span>${pst.entries === 1 ? 'JOB' : 'JOBS'}</span></div>
+        <div><b>${col2Val}</b><span>${col2Lbl}</span></div>
+        <a class="kl-tstat-a" href="#/connections"><b>${connN}</b><span>${connN === 1 ? 'CONNECTION' : 'CONNECTIONS'}</span></a>
+      </div>
+    </article>
   </section>
   <details class="ppx-v">${sumHtml}${b.verified ? badgeCard(b).replace('id="h-badge"', 'id="h-badge-full"') : badgeCard(b)}</details>
   <div class="ppx-act"><button class="btn gold grow addwork-btn" type="button" data-action="open-sheet" data-sheet="add-work">${icon('i-camera')} Add finished work</button><button class="iconbtn ppx-share" type="button" data-action="pp-share" aria-label="Share your Passport">${icon('i-link')}</button></div>
@@ -3409,6 +3465,12 @@ function klInitials(name) {
   const parts = String(name || 'K').trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return 'K';
   return (parts.length === 1 ? parts[0].slice(0, 2) : parts[0][0] + parts[1][0]).toUpperCase();
+}
+function klFirstWorkPhoto(entries) {
+  return (entries || []).flatMap((e) => (Array.isArray(e?.photos) ? e.photos : [])).map((ph) => {
+    const u = typeof ph === 'string' ? ph : (ph && typeof ph === 'object' ? (ph.src || ph.url || '') : '');
+    return typeof u === 'string' && u ? (pubUrl(u) || '') : '';
+  }).find((u) => /^(https?:\/\/|\/|data:image\/|blob:)/.test(u)) || '';
 }
 function klShareCredRow(c, isSelf) {
   const st = Domain.credState(c);
@@ -4005,7 +4067,45 @@ function toast(msg, err = false) {
   const w = toastTarget(), t = document.createElement('div');
   t.className = `toast${err ? ' err' : ''}`; t.textContent = msg; w.appendChild(t); setTimeout(() => t.remove(), 3200);
 }
-const closeSheet = () => { if (S.sheet?.key === 'edit-post') { if (S.editPost?.saving) return; S.editPost = null; } if (S.sheet?.key === 'intro') { setState((s) => { s.sheet = (s.nearYou || []).length ? { key: 'near-you' } : null; }); return; } setState((s) => { s.sheet = null; }); };
+let _lwPacketPreview = null;
+function revokeLwPacketPreview() {
+  if (!_lwPacketPreview) return;
+  for (const u of _lwPacketPreview.blobUrls || []) { try { URL.revokeObjectURL(u); } catch {} }
+  _lwPacketPreview = null;
+}
+function lwPacketPreviewSheet() {
+  const pv = _lwPacketPreview;
+  if (!pv || !pv.pageUrls?.length) return `${sheetHead('Out-of-State Prep Packet')}<p class="sm muted">No packet preview ready. Tap Build Out-of-State Packet (PDF) to generate one.</p>`;
+  const pgLbl = pv.totalPages === 1 ? '1 page' : `${pv.totalPages} pages`;
+  return `${sheetHead('Out-of-State Prep Packet')}
+    <div class="lw-prev-meta"><span class="lw-prev-cnt">${esc(pgLbl)}</span><span class="lw-prev-disc">Private to you · Application prep packet, not a license.</span></div>
+    <div class="lw-prev-scroll" role="region" aria-label="Rendered prep packet pages">${pv.pageUrls.map((u, i) => `<figure class="lw-prev-pg"><img src="${esc(u)}" alt="Out-of-State Prep Packet page ${i + 1} of ${pv.totalPages}">${pv.totalPages > 1 ? `<figcaption class="lw-prev-cap">Page ${i + 1} of ${pv.totalPages}</figcaption>` : ''}</figure>`).join('')}</div>
+    <div class="lw-prev-foot"><button class="btn lw-prev-share block" type="button" data-action="lw-packet-share">${icon('i-print')} Share / Save PDF</button></div>`;
+}
+async function deliverLwPacketPreviewPdf(btn) {
+  const pv = _lwPacketPreview;
+  if (!pv || !pv.pdfBlob) { toast('Packet expired. Build it again.', true); return; }
+  if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+  try {
+    const file = new File([pv.pdfBlob], pv.fileName, { type: 'application/pdf' });
+    const standalone = !!(window.navigator?.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
+    const isTouch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const isCap = !!(window.Capacitor && ((typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) || window.Capacitor.isNative === true));
+    if ((standalone || isTouch || isCap) && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Out-of-State Application Prep Packet' }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    const u = URL.createObjectURL(pv.pdfBlob);
+    const a = document.createElement('a');
+    a.href = u; a.download = pv.fileName; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 20000);
+    toast('Prep packet PDF saved (' + pv.totalPages + (pv.totalPages === 1 ? ' page)' : ' pages)'));
+  } finally {
+    if (btn && btn.isConnected) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+  }
+}
+const closeSheet = () => { if (S.sheet?.key === 'edit-post') { if (S.editPost?.saving) return; S.editPost = null; } if (S.sheet?.key === 'lw-packet-preview') revokeLwPacketPreview(); if (S.sheet?.key === 'intro') { setState((s) => { s.sheet = (s.nearYou || []).length ? { key: 'near-you' } : null; }); return; } setState((s) => { s.sheet = null; }); };
 
 // 18. loaders --------------------------------------------------------------------------------
 async function loadBase({ force = false } = {}) {
@@ -4238,7 +4338,7 @@ function credSheet(c) {
   return `${sheetHead(c ? 'Edit credential' : 'Add credential')}<form data-form="add-cred" class="stack"${c ? ` data-id="${esc(c.id)}"` : ''}>
       <div class="field"><label for="ac-n">Name</label><input id="ac-n" name="name" class="input" required maxlength="100" placeholder="e.g. MT Journeyman Electrician License" value="${v('name')}"></div>
       <div class="g2"><div class="field"><label for="ac-i">Issuer</label><input id="ac-i" name="issuer" class="input" required maxlength="100" placeholder="MT DLI" value="${v('issuer')}"></div><div class="field"><label for="ac-no">Number (optional)</label><input id="ac-no" name="number" class="input" maxlength="40" value="${v('number')}"></div></div>
-      <div class="g2"><div class="field"><label for="ac-is">Issued</label><input id="ac-is" name="issuedOn" type="date" class="input" value="${v('issuedOn')}"></div><div class="field"><label for="ac-ex">Expires (blank = never)</label><input id="ac-ex" name="expiresOn" type="date" class="input" value="${v('expiresOn')}"></div></div>
+      <div class="g2 g2-dates"><div class="field"><label for="ac-is">Issued</label><input id="ac-is" name="issuedOn" type="date" class="input" value="${v('issuedOn')}"></div><div class="field"><label for="ac-ex">Expires (blank = never)</label><input id="ac-ex" name="expiresOn" type="date" class="input" value="${v('expiresOn')}"></div></div>
       ${lwSheetFields(c)}
       <div class="field"><label for="ac-r">Renewal reminder</label><select id="ac-r" name="reminderDays" class="input">${[[0, 'None'], [30, '30 days before'], [60, '60 days before'], [90, '90 days before']].map(([d, l]) => `<option value="${d}" ${rd === d ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="field"><label for="ac-f">${c?.fileName ? `Replace file <span class="xs muted">(now: ${esc(c.fileName)})</span>` : 'Photo or PDF of the card'}</label><input id="ac-f" name="file" type="file" accept="image/*,application/pdf" class="input" style="padding-top:9px"></div>
@@ -4640,7 +4740,14 @@ const ACTIONS = {
   'remove-past-link': async (d, el) => { if (el) el.disabled = true; const n = await run(() => KallusAPI.removePastShareLinks(d.id, meId())); if (n) toast('Past link removed'); else if (n === 0) toast('That link is already gone.'); await refresh(); },
   'clear-past-links': async (d, el) => { if (el) el.disabled = true; const n = await run(() => KallusAPI.removePastShareLinks(null, meId())); if (n) toast(n === 1 ? 'Past link cleared' : `${n} past links cleared`); await refresh(); },
   print: () => exportPassportPdf(),
-  'lw-packet': (d, el) => { if (el) el.disabled = true; Promise.resolve(exportOutOfStateLicensePacketPdf()).catch(() => toast('Couldn’t build the packet. Try again.', true)).finally(() => { if (el) el.disabled = false; }); },
+  'lw-packet': (d, el) => {
+    let orig = null;
+    if (el) { orig = el.innerHTML; el.disabled = true; el.setAttribute('aria-busy', 'true'); el.innerHTML = '<span class="lw-spin" aria-hidden="true"></span> Building packet…'; }
+    Promise.resolve(exportOutOfStateLicensePacketPdf()).catch(() => toast('Couldn’t build the packet. Try again.', true)).finally(() => {
+      if (el && el.isConnected) { el.disabled = false; el.removeAttribute('aria-busy'); if (orig != null) el.innerHTML = orig; }
+    });
+  },
+  'lw-packet-share': (d, el) => { deliverLwPacketPreviewPdf(el).catch(() => toast('Couldn’t share or save the packet. Try again.', true)); },
   'share-link-copy': () => copyText(location.href),
   'share-link-native': async () => {
     const nm = S.shared?.profile?.displayName;
@@ -7294,7 +7401,7 @@ Object.assign(ACTIONS, {
       + joined + '</div>';
   }
   const loadJoined = () => { if (!LIVE || !meId()) return; KallusAPI.adapter.sb.rpc('my_invite_stats').then(({ data }) => { STK.joined = Number(data?.sticker || 0); if (S.sheet?.key === 'stickers') rerenderSheet(); }).catch(() => {}); };
-  { const rs = renderSheet; renderSheet = (sh) => { const k = sh?.key; if (k === 'stickers') return sheetHtml();
+  { const rs = renderSheet; renderSheet = (sh) => { const k = sh?.key; if (k === 'lw-packet-preview') return lwPacketPreviewSheet(); if (k === 'stickers') return sheetHtml();
     if (k === 'invite') { const h = rs(sh); if (!LIVE) return h; const i = h.lastIndexOf('</div>'); return i < 0 ? h : h.slice(0, i) + '<button class="btn small ghost" type="button" data-action="open-stickers">' + icon('i-print') + ' Print QR stickers</button>' + h.slice(i); }
     return rs(sh); }; }
   // owner's Passport: a row under "Add finished work"
@@ -7416,7 +7523,7 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
       + '<div class="field"><label for="tr-c">Town or city</label><input id="tr-c" name="city" class="input" data-place="tr" value="' + val('city', t.city) + '" placeholder="Start typing, like Queenstown" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="done" maxlength="80" required></div>'
       + '<div class="g2"><div class="field"><label for="tr-r">State / region</label><input id="tr-r" name="region" class="input" value="' + val('region', t.region) + '" placeholder="Otago" maxlength="40"></div><div class="field"><label for="tr-k">Country</label><input id="tr-k" name="country" class="input" value="' + val('country', t.country) + '" placeholder="US" maxlength="56"></div></div>'
       + ''
-      + '<div class="g2"><div class="field"><label for="tr-a">Arriving</label><input id="tr-a" name="arrive" type="date" class="input" value="' + val('arrive', t.arrive) + '" min="' + today() + '" required></div><div class="field"><label for="tr-l">Available until</label><input id="tr-l" name="leave" type="date" class="input" value="' + val('leave', t.leave) + '" min="' + today() + '" required></div></div>'
+      + '<div class="g2 g2-dates"><div class="field"><label for="tr-a">Arriving</label><input id="tr-a" name="arrive" type="date" class="input" value="' + val('arrive', t.arrive) + '" min="' + today() + '" required></div><div class="field"><label for="tr-l">Available until</label><input id="tr-l" name="leave" type="date" class="input" value="' + val('leave', t.leave) + '" min="' + today() + '" required></div></div>'
       + '<label class="check-row"><input type="checkbox" name="available" id="tr-av" ' + ((F.available ?? t.available) ? 'checked' : '') + '> Available for work while I’m there</label>'
       + '<div class="field"><label for="tr-n">Note (optional)</label><input id="tr-n" name="note" class="input" value="' + val('note', t.note) + '" maxlength="140" placeholder="Looking for framing work, 3 months"></div>'
       + '<label class="check-row"><input type="checkbox" name="showDates" id="tr-sd" ' + ((F.showDates ?? (t.showDates !== false)) ? 'checked' : '') + '> Show my exact dates (off: people just see you’re visiting)</label>'
@@ -9810,26 +9917,21 @@ async function exportOutOfStateLicensePacketPdf() {
     pc.textAlign = 'left';
   });
 
-  const toJpg = (canvas) => new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('PDF render failed'))), 'image/jpeg', 0.90));
+  const toJpg = (canvas) => new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('PDF render failed'))), 'image/jpeg', 0.92));
   const jpegs = [];
-  for (const pg of pages) { const b = await toJpg(pg); jpegs.push({ bytes: new Uint8Array(await b.arrayBuffer()), w: pg.width, h: pg.height }); }
+  const pageUrls = [];
+  for (const pg of pages) {
+    const b = await toJpg(pg);
+    jpegs.push({ bytes: new Uint8Array(await b.arrayBuffer()), w: pg.width, h: pg.height });
+    pageUrls.push(URL.createObjectURL(b));
+  }
   const pdfBlob = buildMultiPagePdf(jpegs);
   const slug = String(p.handle || p.displayName || 'worker').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'worker';
   const fileName = 'kallus-out-of-state-prep-packet-' + slug + '.pdf';
-  const file = new File([pdfBlob], fileName, { type: 'application/pdf' });
-  const standalone = !!(window.navigator?.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
-  const isTouch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-  const isCap = !!(window.Capacitor && ((typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) || window.Capacitor.isNative === true));
-  if ((standalone || isTouch || isCap) && navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Out-of-State Application Prep Packet' }); return; }
-    catch (e) { if (e && e.name === 'AbortError') return; }
-  }
-  const u = URL.createObjectURL(pdfBlob);
-  const a = document.createElement('a');
-  a.href = u; a.download = fileName; a.rel = 'noopener';
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(u), 20000);
-  toast('Prep packet PDF saved (' + totalPages + (totalPages === 1 ? ' page)' : ' pages)'));
+  revokeLwPacketPreview();
+  _lwPacketPreview = { pdfBlob, fileName, totalPages, pageUrls, blobUrls: [...pageUrls] };
+  sheetKey = null;
+  setState((s) => { s.sheet = { key: 'lw-packet-preview' }; });
 }
 
 async function loadCardImageSafe(src) {
@@ -10680,7 +10782,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       + '<div class="field"><label for="dp-title">Title</label><input id="dp-title" name="title" class="input" maxlength="120" required value="' + esc(e.title || '') + '" placeholder="' + (kind === 'open_for_work' ? 'Open for framing · Jun 10 – Jun 28 · Bozeman' : 'Need framer for 3-week custom build · Billings') + '"></div>'
       + coTradeField('dp-trade', e.trade)
       + '<div class="field"><label for="dp-city">City</label><input id="dp-city" name="city" class="input" maxlength="80" value="' + esc(e.city || '') + '" placeholder="Bozeman"></div>'
-      + '<div class="co-2"><div class="field"><label for="dp-start">Start date</label><input id="dp-start" name="start_date" type="date" class="input" value="' + esc(e.start_date || '') + '"></div>'
+      + '<div class="co-2 g2-dates"><div class="field"><label for="dp-start">Start date</label><input id="dp-start" name="start_date" type="date" class="input" value="' + esc(e.start_date || '') + '"></div>'
       + '<div class="field"><label for="dp-end">End date</label><input id="dp-end" name="end_date" type="date" class="input" value="' + esc(e.end_date || '') + '"></div></div>'
       + '<div class="co-2"><div class="field"><label for="dp-crew">' + (kind === 'open_for_work' ? 'Crew size' : 'People needed') + '</label><input id="dp-crew" name="crew_size" type="number" inputmode="numeric" min="1" max="500" class="input" value="' + esc(e.crew_size ?? '') + '" placeholder="4"></div>'
       + '<div class="field"><label for="dp-pay">Pay / rate <span class="xs muted">(optional)</span></label><input id="dp-pay" name="pay_rate" class="input" maxlength="80" value="' + esc(e.pay_rate || '') + '" placeholder="$40–$48/hr"></div></div>'
@@ -11261,7 +11363,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       act.appendChild(qr);
       stk?.remove();
     }
-    const util = doc.createElement('div'); util.className = 'pt-util'; util.innerHTML = travelPill();
+    const util = doc.createElement('div'); util.className = 'pt-util'; util.innerHTML = travelPill() + '<button type="button" class="pt-pill" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button>';
     if (verified) verified.after(util); else hero.after(util);
     trip?.remove();
     if (act) (verified || hero).after(act);

@@ -3158,3 +3158,82 @@ body.bare:has(.kl-share){background:var(--kl-ground)}
 .lw-privacy .i{width:15px;height:15px;flex:none;margin-top:2px}
 [data-lw-origin][hidden]{display:none}
 .sec-h [data-sheet="add-cred"]{min-height:44px}
+
+/* ===== v145: Layered In-App Passport Hero, iOS Date-Input Fix, In-App PDF Preview ===== */
+
+/* 1. iOS WebKit Date-Input Containment & Mobile Stacking */
+.field{min-width:0}
+input[type="date"],.sheet input[type="date"],.co-form .field input[type="date"]{min-width:0;width:100%;max-width:100%;min-height:44px;box-sizing:border-box;display:block}
+.sheet .field .input,.sheet .field select,.sheet .field textarea{min-height:44px;min-width:0;max-width:100%;box-sizing:border-box}
+.sheet .g2{gap:12px}
+@media (max-width:520px){
+  .g2:has(input[type="date"]),
+  .co-2:has(input[type="date"]),
+  .g2.g2-dates,
+  .co-2.g2-dates{grid-template-columns:1fr;gap:12px}
+}
+
+/* 2. In-App Out-of-State Prep Packet PDF Preview Modal */
+.lw-spin{display:inline-block;width:15px;height:15px;border:2px solid rgba(10,10,12,.22);border-top-color:#0a0a0c;border-radius:50%;animation:lwspin .7s linear infinite;flex:none}
+@keyframes lwspin{to{transform:rotate(360deg)}}
+.lw-prev-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:-4px 0 12px}
+.lw-prev-cnt{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#0a0a0c;background:#eceff3;border:1px solid #d5dae2;border-radius:999px;padding:3px 9px;white-space:nowrap}
+.lw-prev-disc{font-size:12px;color:#525965;line-height:1.35}
+.lw-prev-scroll{background:#e9ecf0;border:1px solid #d8dde4;border-radius:14px;padding:12px;max-height:56vh;overflow-y:auto;-webkit-overflow-scrolling:touch;display:grid;gap:14px}
+.lw-prev-pg{margin:0;display:grid;gap:6px}
+.lw-prev-pg img{width:100%;height:auto;display:block;border-radius:8px;border:1px solid rgba(10,10,12,.10);box-shadow:0 6px 18px -8px rgba(10,10,12,.28);background:#fff}
+.lw-prev-cap{font-family:var(--mono);font-size:11px;color:#525965;text-align:center;letter-spacing:.04em}
+.lw-prev-foot{margin-top:14px;display:grid;gap:8px}
+.lw-prev-foot .btn.lw-prev-share:not(.gold):not(.danger):not(.ok):not(.bad):not(.del-solid){min-height:48px;height:48px;border-radius:14px;font-size:15px;font-weight:700;background:#0a0a0c;border-color:#0a0a0c;color:#fff;justify-content:center}
+.lw-prev-foot .btn.lw-prev-share:not(.gold):hover{background:#1e2024}
+
+/* 3. Layered In-App Passport Tab Hero (Own Passport + Other Worker's Passport) */
+.ppx-hero.kl-pp-hero,.igp.kl-pp-hero{display:block;position:relative;overflow:hidden;margin:-12px -12px 12px;padding:16px 12px 8px;border-radius:0}
+@media (min-width:720px){
+  .ppx-hero.kl-pp-hero,.igp.kl-pp-hero{margin:0 0 14px;padding:18px 16px 10px;border-radius:20px}
+}
+.kl-pp-blur{position:absolute;left:0;right:0;top:0;height:300px;z-index:0;overflow:hidden;pointer-events:none;
+  -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 54%,rgba(0,0,0,.52) 78%,transparent 100%);
+  mask-image:linear-gradient(to bottom,#000 0%,#000 54%,rgba(0,0,0,.52) 78%,transparent 100%)}
+.kl-pp-blur-img{width:124%;height:124%;object-fit:cover;object-position:50% 30%;filter:blur(16px) saturate(.88) brightness(.72);transform:translate(-9%,-7%) scale(1.08);display:block}
+.kl-pp-blur-tex{width:100%;height:100%;object-fit:cover;opacity:.92;display:block}
+.kl-pp-blur:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,11,14,.28) 0%,rgba(10,11,14,.16) 44%,rgba(242,243,245,.62) 82%,var(--bg,#f2f3f5) 100%)}
+.kl-pp-ti{position:relative;z-index:1}
+.kl-pp-ti .kl-tname{font-size:21px;margin:0;color:#fff;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.kl-pp-ti .kl-tsub{margin-top:4px;color:#d5d0c6;font-weight:600;font-size:13.5px;line-height:1.35;word-break:break-word}
+.kl-tloc{margin-top:4px;display:flex;align-items:center;gap:4px;font-size:12.5px;color:#c2c7d0;line-height:1.3}
+.kl-tloc svg{width:13px;height:13px;flex:none;color:#d4b06a}
+.kl-twork{margin-top:4px;font-size:12.5px;color:#cfd4dc;display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.kl-tlink{margin-top:5px;padding:4px 0;background:none;border:0;color:#e4c99a;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;text-align:left;min-height:28px}
+.kl-tbio{position:relative;margin:12px 6px 0;font-size:13.5px;line-height:1.45;color:#e2e5ea;white-space:pre-wrap;word-break:break-word}
+.kl-tbio-act{position:relative;margin:10px 6px 0}
+.kl-tai{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:0 12px;border-radius:999px;background:rgba(255,255,255,.09);border:1px solid rgba(226,214,190,.30);color:#f0dec0;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.kl-tai:hover{background:rgba(255,255,255,.16)}
+.kl-tco{position:relative;margin:10px 6px 0}
+.kl-tco .co-conf{background:rgba(255,255,255,.08);border-color:rgba(226,214,190,.28);color:#e6e8ec}
+.kl-pp-av{position:relative;flex:none}
+.kl-pp-av .av-edit{right:-4px;bottom:-4px;width:28px;height:28px;border:2px solid #16181c;background:#fff;color:#0a0a0c;box-shadow:0 3px 10px rgba(0,0,0,.45)}
+.kl-tstat-a{padding:0 10px;border-left:1px solid rgba(226,214,190,.14);min-width:0;text-decoration:none;color:inherit;display:block}
+.kl-tstat-a:hover b{color:#e4c99a}
+.kl-tbar-r{display:flex;align-items:center;gap:6px}
+.kl-umenu{width:40px;height:40px;min-width:40px;min-height:40px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#fff;margin:-8px -6px -8px 0}
+.kl-umenu:hover{background:rgba(255,255,255,.16)}
+.kl-tcrews{position:relative;gap:6px;margin:10px 6px 0}
+.kl-tcrew{background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.22);color:#f0f2f5}
+.kl-tmut{position:relative;margin:10px 6px 0;font-size:12.5px;color:#c9ced7}
+.kl-tmut a,.kl-tmut b{color:#f0dec0}
+.kl-pp-acts{position:relative;z-index:1;margin-top:12px}
+.kl-pp-acts>*{min-height:44px}
+.pt-util{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.pt-util .pt-pill{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+
+/* v145 visual-QA polish: razor-sharp contrast on dark titanium + 360px stat fit */
+.kl-tco>*{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:rgba(31,122,69,.20);border:1px solid rgba(159,211,178,.42);color:#c7f3da!important;font-size:12px;font-weight:600;margin:0}
+.kl-tco svg{color:#9fd3b2!important;width:14px;height:14px;flex:none}
+.kl-tmut,.kl-tmut *{color:#d8dce4!important}
+.kl-tmut b,.kl-tmut a{color:#f0dec0!important}
+@media (max-width:375px){
+  .kl-pp-ti .kl-tstats div,.kl-pp-ti .kl-tstat-a{padding:0 6px}
+  .kl-pp-ti .kl-tstats div:first-child{padding-left:0}
+  .kl-pp-ti .kl-tstats span{font-size:9.5px;letter-spacing:.04em}
+}
