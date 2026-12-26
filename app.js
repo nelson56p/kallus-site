@@ -9781,7 +9781,7 @@ async function exportOutOfStateLicensePacketPdf() {
     sectionHead('State licenses', stateLics.length + (stateLics.length === 1 ? ' license' : ' licenses'));
     if (!stateLics.length) {
       c.fillStyle = MUTED; c.font = '500 22px ' + SANS; c.textBaseline = 'top';
-      c.fillText('No state licenses recorded yet — add them in Passport → Certs', M, y); y += 50;
+      c.fillText('No state licenses recorded yet — add them in Passport → Licenses', M, y); y += 50;
     } else {
       for (const cr of stateLics) {
         const earned = cr.earnedBy === 'exam' ? 'State exam' : cr.earnedBy === 'reciprocity' ? 'Reciprocity / endorsement' + (lwState(cr.originRegion) ? ' (from ' + lwState(cr.originRegion) + ')' : '') : cr.earnedBy === 'grandfathering' ? 'Grandfathering' : cr.earnedBy === 'program' ? 'Training program' : cr.earnedBy === 'other' ? 'Other' : 'Not specified';
@@ -11135,10 +11135,12 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   const tabFor = (ctx) => { const t = (S.ppTab && S.ppTab[ctx.key]) || 'work'; return t; };
   function setTab(ctx, t) { S.ppTab = S.ppTab || {}; S.ppTab[ctx.key] = t; }
   function tabBar(ctx, counts) {
-    const tabs = [['work', 'Work', counts.work], ['collections', 'Collections', counts.collections], ['tools', 'Tools', counts.tools], ['certs', 'Certs', counts.certs]];
+    // v148: Licenses (internal key stays 'certs') moves to tab #2 right after Work, with a subtle shield icon
+    const licShield = '<svg class="i pt-lic-i" aria-hidden="true"><use href="#i-shield"/></svg>';
+    const tabs = [['work', 'Work', counts.work], ['certs', licShield + 'Licenses', counts.certs], ['tools', 'Tools', counts.tools], ['collections', 'Collections', counts.collections]];
     if (ctx.own && !ctx.share && S.route === 'passport') tabs.push(['private', '🔒 Private', counts.priv]);
     const cur = tabFor(ctx);
-    return '<div class="pt-tabs" role="tablist" aria-label="Passport sections">' + tabs.map(([k, l, n]) => '<button type="button" role="tab" class="pt-tab' + (cur === k ? ' on' : '') + '" data-action="pt-tab" data-k="' + ctx.key + '" data-t="' + k + '" aria-selected="' + (cur === k) + '">' + l + (n != null ? ' <span class="pt-n">' + n + '</span>' : '') + '</button>').join('') + '</div>';
+    return '<div class="pt-tabs" role="tablist" aria-label="Passport sections">' + tabs.map(([k, l, n]) => '<button type="button" role="tab" class="pt-tab' + (k === 'certs' ? ' ptab-lic' : '') + (cur === k ? ' on' : '') + '" data-action="pt-tab" data-k="' + ctx.key + '" data-t="' + k + '" aria-selected="' + (cur === k) + '">' + l + (n != null ? ' <span class="pt-n">' + n + '</span>' : '') + '</button>').join('') + '</div>';
   }
   ACTIONS['pt-tab'] = (d) => { S.ppTab = S.ppTab || {}; S.ppTab[d.k] = d.t; S.pcOpen = null; render(); const bar = document.querySelector('.pt-tabs'); if (bar) { const top = bar.getBoundingClientRect().top + window.scrollY - 60; if (window.scrollY > top) window.scrollTo(0, Math.max(0, top)); } };
 
@@ -11334,6 +11336,19 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     return '<button type="button" class="pt-pill on" data-action="trip-edit">✈️ ' + esc(t.city || 'Trip') + esc(dates) + '</button>';
   }
   ACTIONS['pt-trip'] = () => setState((s) => { s.sheet = { key: 'pt-trip' }; });
+  // v148: Licenses pill -> open the Licenses (certs) tab and bring the tab bar + Licenses section into view
+  ACTIONS['pt-licenses'] = () => {
+    const btn = document.querySelector('#view .pt-tabs .pt-tab[data-t="certs"]');
+    const key = btn?.dataset.k || 'me';
+    S.ppTab = S.ppTab || {}; S.ppTab[key] = 'certs'; S.pcOpen = null; render();
+    requestAnimationFrame(() => {
+      const bar = document.querySelector('#view .pt-tabs'); if (!bar) return;
+      const top = bar.getBoundingClientRect().top + window.scrollY - 60;
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (Math.abs(window.scrollY - top) > 4) window.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' });
+      const on = document.querySelector('#view .pt-tabs .pt-tab[data-t="certs"]'); if (on) on.focus({ preventScroll: true });
+    });
+  };
 
   // ---------- assemble own passport ----------
   function splitTop(root) {
@@ -11366,7 +11381,9 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       act.appendChild(qr);
       stk?.remove();
     }
-    const util = doc.createElement('div'); util.className = 'pt-util'; util.innerHTML = travelPill() + '<button type="button" class="pt-pill" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button>';
+    const util = doc.createElement('div'); util.className = 'pt-util'; // v148: Licenses pill sits right beside Travel Mode so the License Wallet, reciprocity checker and prep packet are easy to find
+    const licPill = '<button type="button" class="pt-pill pt-pill-lic" data-action="pt-licenses" aria-label="Licenses and certs">' + icon('i-shield', 'pt-lic-i') + '<span>Licenses</span></button>';
+    util.innerHTML = travelPill() + licPill + '<button type="button" class="pt-pill" data-action="open-sheet" data-sheet="edit-profile">Edit profile</button>';
     if (verified) verified.after(util); else hero.after(util);
     trip?.remove();
     if (act) (verified || hero).after(act);

@@ -3297,3 +3297,21 @@ input[type="date"],.sheet input[type="date"],.co-form .field input[type="date"]{
 .kl-disp-lic.warn:hover{background:#fff3dc;border-color:#e2bd78}
 .kl-disp-lic-txt{min-width:0;overflow-wrap:anywhere}
 .kl-disp-lic-priv{flex:none;font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.78;white-space:nowrap}
+
+/* v148: Licenses pill beside Travel Mode + Licenses tab #2 (subtle warm hairline, shield icon) */
+.pt-util .pt-pill-lic{font-weight:700;border-color:rgba(168,132,62,.55);background:linear-gradient(180deg,#fffdf8 0%,#faf4e6 100%);color:#2b2519;box-shadow:inset 0 0 0 1px rgba(201,164,99,.16),0 1px 2px rgba(28,26,22,.05)}
+.pt-util .pt-pill-lic .pt-lic-i{width:15px;height:15px;color:#9a7634;vertical-align:0}
+.pt-util .pt-pill-lic:active{background:#f6edd8}
+.pt-util .pt-pill-lic:focus-visible{outline:2px solid var(--gold-t,#c9a463);outline-offset:2px}
+.pt-tab.ptab-lic{font-weight:800;color:#3b3326}
+.pt-tab.ptab-lic .pt-lic-i{width:13px;height:13px;color:#9a7634;vertical-align:0;flex:none}
+.pt-tab.ptab-lic.on{color:#fff;background:var(--ink,#1c1a16)}
+.pt-tab.ptab-lic.on .pt-lic-i{color:#e6cf9c}
+@media (max-width:360px){.pt-tab.ptab-lic .pt-lic-i{width:12px;height:12px}}
+/* v148: keep all 5 own-Passport tabs (incl. Private) fully visible with the longer Licenses label + shield */
+@media (max-width: 430px){.pt-tabs{padding-left:4px;padding-right:4px}.pt-tabs .pt-tab{padding-left:4px;padding-right:4px;gap:3px}.pt-tabs .pt-tab.ptab-lic .pt-lic-i{width:12px;height:12px}}
+@media (max-width: 374px){.pt-tabs .pt-tab{padding-left:2px;padding-right:2px;gap:2px;font-size:12px}.pt-tabs .pt-n{font-size:10.5px}}
+/* v148: Licenses action buttons stay inside the panel on narrow 360px phones (grid min-content overflow) */
+.lw-acts{grid-template-columns:minmax(0,1fr)}
+.lw-acts .btn{min-width:0;max-width:100%}
+@media (max-width: 374px){.lw-acts .btn{font-size:14px;padding-left:8px;padding-right:8px}}
