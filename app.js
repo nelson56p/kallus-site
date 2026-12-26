@@ -544,8 +544,9 @@ function buildSeed() {
 
   const C = (workerId, name, kind, issuer, number, issuedOn, expiresOn, reminderDays = 60) => ({ id: uid('cr'), workerId, name, kind, issuer, number, region: 'MT', issuedOn, expiresOn, fileName: `${name.replace(/\W+/g, '-').toLowerCase()}.pdf`, reminderDays, createdAt: at(100) });
   const credentials = [
-    C('u_cody', 'Journeyman Electrician License', 'license', 'Montana DLI — State Electrical Board', 'EL-JRY-20931', day(700), ahead(300)),
-    C('u_cody', 'OSHA 10-Hour Construction', 'safety', 'OSHA Outreach Training Program', '10-889201', day(900), null),
+    { ...C('u_cody', 'Journeyman Electrician', 'license', 'Montana DLI — State Electrical Board', 'EL-JRY-20931', day(700), ahead(300)), region: 'MT', licenseLevel: 'journeyman', earnedBy: 'exam', originRegion: null, trade: 'electrical' },
+    { ...C('u_cody', 'Journeyman Electrician', 'license', 'Idaho Division of Occupational and Professional Licenses', 'ID-ELE-44812', day(200), ahead(330)), region: 'ID', licenseLevel: 'journeyman', earnedBy: 'reciprocity', originRegion: 'MT', trade: 'electrical' },
+    { ...C('u_cody', 'OSHA 10-Hour Construction', 'safety', 'OSHA Outreach Training Program', '10-889201', day(900), null), region: null, licenseLevel: 'certification', earnedBy: 'program', trade: null },
     C('u_cody', 'First Aid / CPR / AED', 'safety', 'American Red Cross', 'ARC-4KQ2', day(705), ahead(25)),
     C('u_cody', 'NFPA 70E Arc Flash', 'certification', 'Training provider', '70E-5512', day(1110), day(12)),
     C('u_jess', 'OSHA 30-Hour Construction', 'safety', 'OSHA Outreach Training Program', '30-11872', day(500), null),
@@ -692,7 +693,7 @@ function buildSeed() {
 class MockAdapter {
   constructor({ latency = 0, storageKey }) { this.latency = latency; this.key = storageKey; this.db = this._load() || buildSeed(); this._upgrade(); this._save(); }
   /** Demo data saved before work entries existed: add the seeded portfolio and the new share section. */
-  _upgrade() { this._upgradeSocial(); this._upgradeDM(); this._upgradeCG(); for (const p of this.db.profiles || []) if (p.avatarUrl === undefined) p.avatarUrl = demoAvatar(p.id); if (!Array.isArray(this.db.workEntries)) this.db.workEntries = buildSeed().workEntries; for (const v of Object.values(this.db.visibility || {})) if (v.work === undefined) v.work = true; }
+  _upgrade() { this._upgradeSocial(); this._upgradeDM(); this._upgradeCG(); for (const p of this.db.profiles || []) if (p.avatarUrl === undefined) p.avatarUrl = demoAvatar(p.id); if (!Array.isArray(this.db.workEntries)) this.db.workEntries = buildSeed().workEntries; this._upgradeLicenseWallet(); for (const v of Object.values(this.db.visibility || {})) if (v.work === undefined) v.work = true; }
   name() { return 'MockAdapter · demo data in this browser'; }
   // auth stubs: demo mode uses fixed invented accounts (see ACCOUNTS)
   async getSession() { return null; }
@@ -721,6 +722,19 @@ class MockAdapter {
   _save() { try { localStorage.setItem(this.key, JSON.stringify(this.db)); } catch { /* quota / private mode */ } }
   async _io(fn) { if (this.latency) await sleep(this.latency); const out = fn(); this._save(); return out === undefined ? undefined : clone(out); }
   reset() { this.db = buildSeed(); this._save(); }
+  // v143: saved demo data keeps seed version 3; give demo Cody's untouched seeded credentials the structured state-license fields once.
+  _upgradeLicenseWallet() {
+    const cs = this.db.credentials; if (!Array.isArray(cs) || this.db.lwV143) return;
+    this.db.lwV143 = true;
+    const mt = cs.find((c) => c.workerId === 'u_cody' && c.name === 'Journeyman Electrician License' && c.number === 'EL-JRY-20931' && c.licenseLevel === undefined);
+    if (mt) Object.assign(mt, { name: 'Journeyman Electrician', region: 'MT', licenseLevel: 'journeyman', earnedBy: 'exam', originRegion: null, trade: 'electrical' });
+    const osha = cs.find((c) => c.workerId === 'u_cody' && c.name === 'OSHA 10-Hour Construction' && c.licenseLevel === undefined);
+    if (osha) Object.assign(osha, { region: null, licenseLevel: 'certification', earnedBy: 'program', originRegion: null, trade: null });
+    if ((mt || osha) && !cs.some((c) => c.workerId === 'u_cody' && c.region === 'ID' && c.kind === 'license')) {
+      const seedId = buildSeed().credentials.find((c) => c.workerId === 'u_cody' && c.region === 'ID');
+      if (seedId) cs.splice(cs.indexOf(mt || osha) + 1, 0, seedId);
+    }
+  }
   _p(id) { return this.db.profiles.find((p) => p.id === id); }
 
   // ---- stats & badge (Supabase: passport_badge() / v_passport_stats) ----
@@ -1274,8 +1288,8 @@ class MockAdapter {
     });
   }
   listCredentials(workerId) { return this._io(() => this.db.credentials.filter((c) => c.workerId === workerId)); }
-  addCredential(workerId, c) { return this._io(() => { if (!c.name?.trim() || !c.issuer?.trim()) throw new Error('Name and issuer are required'); if (c.expiresOn && c.issuedOn && c.expiresOn <= c.issuedOn) throw new Error('Expiry must be after the issue date'); const x = { id: uid('cr'), workerId, name: c.name.trim(), kind: c.kind || 'certification', issuer: c.issuer.trim(), number: c.number?.trim() || null, region: 'MT', issuedOn: c.issuedOn || null, expiresOn: c.expiresOn || null, fileName: c.fileName || null, reminderDays: Number(c.reminderDays) || 0, createdAt: new Date().toISOString() }; this.db.credentials.push(x); return x; }); }
-  updateCredential(workerId, id, c) { return this._io(() => { const x = this.db.credentials.find((k) => k.id === id && k.workerId === workerId); if (!x) throw new Error('That credential is gone'); if (!c.name?.trim() || !c.issuer?.trim()) throw new Error('Name and issuer are required'); if (c.expiresOn && c.issuedOn && c.expiresOn <= c.issuedOn) throw new Error('Expiry must be after the issue date'); Object.assign(x, { name: c.name.trim(), kind: c.kind || x.kind, issuer: c.issuer.trim(), number: c.number?.trim() || null, issuedOn: c.issuedOn || null, expiresOn: c.expiresOn || null, reminderDays: Number(c.reminderDays) || 0, ...(c.fileName ? { fileName: c.fileName } : {}) }); return x; }); }
+  addCredential(workerId, c) { return this._io(() => { if (!c.name?.trim() || !c.issuer?.trim()) throw new Error('Name and issuer are required'); if (c.expiresOn && c.issuedOn && c.expiresOn <= c.issuedOn) throw new Error('Expiry must be after the issue date'); const x = { id: uid('cr'), workerId, name: c.name.trim(), kind: c.kind || 'certification', issuer: c.issuer.trim(), number: c.number?.trim() || null, issuedOn: c.issuedOn || null, expiresOn: c.expiresOn || null, fileName: c.fileName || null, reminderDays: Number(c.reminderDays) || 0, createdAt: new Date().toISOString(), ...credLicenseFields(c, null) }; this.db.credentials.push(x); return x; }); }
+  updateCredential(workerId, id, c) { return this._io(() => { const x = this.db.credentials.find((k) => k.id === id && k.workerId === workerId); if (!x) throw new Error('That credential is gone'); if (!c.name?.trim() || !c.issuer?.trim()) throw new Error('Name and issuer are required'); if (c.expiresOn && c.issuedOn && c.expiresOn <= c.issuedOn) throw new Error('Expiry must be after the issue date'); Object.assign(x, { name: c.name.trim(), kind: c.kind || x.kind, issuer: c.issuer.trim(), number: c.number?.trim() || null, issuedOn: c.issuedOn || null, expiresOn: c.expiresOn || null, reminderDays: Number(c.reminderDays) || 0, ...(c.fileName ? { fileName: c.fileName } : {}), ...credLicenseFields(c, x) }); return x; }); }
   removeCredential(id, workerId) { return this._io(() => { this.db.credentials = this.db.credentials.filter((c) => !(c.id === id && c.workerId === workerId)); }); }
   /** Another member's licenses & certs: public fields only (never the number, document or dates). Server twin: rpc('profile_credentials'). */
   profileCredentials(viewerId, userId) { return this._io(() => { const own = viewerId === userId, p = this._p(userId);
@@ -1410,7 +1424,7 @@ const Row = {
   comment: (r) => ({ id: r.id, postId: r.post_id, workEntryId: r.work_entry_id || null, parentId: r.parent_id || null, authorId: r.author_id, body: r.body, createdAt: r.created_at, author: Row.lite(r.author) }),
   entry: (r) => ({ id: r.id, workerId: r.worker_id, engagementId: r.engagement_id, workDate: r.work_date, hours: Number(r.hours), description: r.description, jobsite: r.jobsite, foremanName: r.foreman_name, foremanContact: r.foreman_contact, photos: (r.photo_paths || []).map((p) => ({ type: 'upload', src: p })), status: r.status, token: r.confirm_token, tokenExpiresAt: r.token_expires_at, confirmedByName: r.confirmed_by_name, confirmedAt: r.confirmed_at, foremanNote: r.foreman_note, createdAt: r.created_at }),
   engagement: (r) => ({ id: r.id, workerId: r.worker_id, employerName: r.employer_name, employerId: r.employer_id, role: r.role, city: r.city, region: r.region, startedOn: r.started_on, endedOn: r.ended_on, priorReportedHours: Number(r.prior_reported_hours) }),
-  credential: (r) => ({ id: r.id, workerId: r.worker_id, name: r.name, kind: r.kind, issuer: r.issuer, number: r.number, region: r.region, issuedOn: r.issued_on, expiresOn: r.expires_on, fileName: r.document_path?.split('/').pop() || null, documentPath: r.document_path || null, reminderDays: r.reminder_days, createdAt: r.created_at }),
+  credential: (r) => ({ id: r.id, workerId: r.worker_id, name: r.name, kind: r.kind, issuer: r.issuer, number: r.number, region: r.region, issuedOn: r.issued_on, expiresOn: r.expires_on, fileName: r.document_path?.split('/').pop() || null, documentPath: r.document_path || null, reminderDays: r.reminder_days, createdAt: r.created_at, licenseLevel: r.license_level || null, earnedBy: r.earned_by || null, originRegion: r.origin_region || null, trade: r.trade || null }),
   work: (r) => ({ id: r.id, workerId: r.worker_id, description: r.description, trade: r.trade, town: r.town, region: r.region, workDate: r.work_date, tags: r.tags || [], photos: (r.photo_paths || []).map(pubPhoto), crewId: r.crew_id, crew: r.crew || null, postId: r.post_id, vouched: !!r.vouched_by, vouchedById: r.vouched_by, vouchedName: r.vouched_name, vouchNote: r.vouch_note, vouchedAt: r.vouched_at, createdAt: r.created_at, onlyMe: !!r.only_me, video: r.stream_uid ? { provider: 'stream', uid: r.stream_uid, status: r.stream_status || 'ready', url: '', duration: Number(r.video_duration) || 0 } : r.video_path ? { ...pubClip(r.video_path), duration: Number(r.video_duration) || 0 } : null,
     company: r.company_name ? { id: r.company_id || null, name: r.company?.name || r.company_name, ownerId: r.company_id ? r.company?.created_by || null : null, status: r.company_id ? r.company_status || null : null, confirmedAt: r.company_confirmed_at || null } : null }),
   grant: (r) => ({ id: r.id, workerId: r.worker_id, token: r.token, label: r.label, fields: r.fields, expiresAt: r.expires_at, revokedAt: r.revoked_at, viewCount: r.view_count, lastViewedAt: r.last_viewed_at, createdAt: r.created_at, purpose: r.purpose }),
@@ -1798,11 +1812,11 @@ class SupabaseAdapter {
   }
   async respondToConfirm(tok, { decision, name, note }) { return this._q(this.sb.rpc('respond_to_confirm', { p_token: tok, p_decision: decision, p_name: name, p_note: note ?? null })); } // anon
   async listCredentials(workerId) { return (await this._q(this.sb.from('credentials').select('*').eq('worker_id', workerId))).map(Row.credential); }
-  async addCredential(workerId, c) { let documentPath = null; if (c.file && c.file.size) { if (c.file.size > 10 * 1024 * 1024) throw new Error('File must be under 10 MB'); documentPath = `${workerId}/creds/${crypto.randomUUID()}/${c.file.name.replace(/[^\w.\-]+/g, '_').slice(-80)}`; await this._q(this.sb.storage.from('passport-docs').upload(documentPath, c.file, { contentType: c.file.type || 'application/octet-stream' })); } return Row.credential(await this._q(this.sb.from('credentials').insert({ worker_id: workerId, name: c.name, kind: c.kind, issuer: c.issuer, number: c.number || null, issued_on: c.issuedOn || null, expires_on: c.expiresOn || null, reminder_days: Number(c.reminderDays) || 0, document_path: documentPath }).select().single())); }
+  async addCredential(workerId, c) { let documentPath = null; if (c.file && c.file.size) { if (c.file.size > 10 * 1024 * 1024) throw new Error('File must be under 10 MB'); documentPath = `${workerId}/creds/${crypto.randomUUID()}/${c.file.name.replace(/[^\w.\-]+/g, '_').slice(-80)}`; await this._q(this.sb.storage.from('passport-docs').upload(documentPath, c.file, { contentType: c.file.type || 'application/octet-stream' })); } return Row.credential(await this._q(this.sb.from('credentials').insert({ worker_id: workerId, name: c.name, kind: c.kind, issuer: c.issuer, number: c.number || null, issued_on: c.issuedOn || null, expires_on: c.expiresOn || null, reminder_days: Number(c.reminderDays) || 0, document_path: documentPath, ...credLicenseRow(c, null) }).select().single())); }
   async updateCredential(workerId, id, c) {
     if (!c.name?.trim() || !c.issuer?.trim()) throw new Error('Name and issuer are required');
     if (c.expiresOn && c.issuedOn && c.expiresOn <= c.issuedOn) throw new Error('Expiry must be after the issue date');
-    const row = { name: c.name.trim(), issuer: c.issuer.trim(), number: c.number?.trim() || null, issued_on: c.issuedOn || null, expires_on: c.expiresOn || null, reminder_days: Number(c.reminderDays) || 0 };
+    const row = { name: c.name.trim(), issuer: c.issuer.trim(), number: c.number?.trim() || null, issued_on: c.issuedOn || null, expires_on: c.expiresOn || null, reminder_days: Number(c.reminderDays) || 0, ...credLicenseRow(c, undefined) };
     let old = null;
     if (c.file && c.file.size) {
       if (c.file.size > 10 * 1024 * 1024) throw new Error('File must be under 10 MB');
@@ -3037,6 +3051,129 @@ function addWorkSheet() {
     <p class="xs muted" style="margin:0">Work photos show on your Passport, your profile and any share link you make. Skip faces, house numbers and anything a client wouldn’t want online.</p></form>`;
 }
 
+// v143: Phase 1 Multi-State License Wallet (Passport → Certs) + Out-of-State Application Prep Packet (PDF).
+const US_STATES = [['AL','Alabama'],['AK','Alaska'],['AZ','Arizona'],['AR','Arkansas'],['CA','California'],['CO','Colorado'],['CT','Connecticut'],['DE','Delaware'],['DC','District of Columbia'],['FL','Florida'],['GA','Georgia'],['HI','Hawaii'],['ID','Idaho'],['IL','Illinois'],['IN','Indiana'],['IA','Iowa'],['KS','Kansas'],['KY','Kentucky'],['LA','Louisiana'],['ME','Maine'],['MD','Maryland'],['MA','Massachusetts'],['MI','Michigan'],['MN','Minnesota'],['MS','Mississippi'],['MO','Missouri'],['MT','Montana'],['NE','Nebraska'],['NV','Nevada'],['NH','New Hampshire'],['NJ','New Jersey'],['NM','New Mexico'],['NY','New York'],['NC','North Carolina'],['ND','North Dakota'],['OH','Ohio'],['OK','Oklahoma'],['OR','Oregon'],['PA','Pennsylvania'],['RI','Rhode Island'],['SC','South Carolina'],['SD','South Dakota'],['TN','Tennessee'],['TX','Texas'],['UT','Utah'],['VT','Vermont'],['VA','Virginia'],['WA','Washington'],['WV','West Virginia'],['WI','Wisconsin'],['WY','Wyoming']];
+const US_STATE_NAME = Object.fromEntries(US_STATES);
+const LICENSE_LEVELS = [['apprentice', 'Apprentice'], ['journeyman', 'Journeyman'], ['master', 'Master'], ['residential', 'Residential'], ['contractor', 'Contractor'], ['certification', 'Certification'], ['other', 'Other']];
+const EARNED_BY = [['exam', 'State exam'], ['reciprocity', 'Reciprocity / endorsement'], ['grandfathering', 'Grandfathering'], ['program', 'Training program'], ['other', 'Other']];
+const lwState = (v) => { const t = String(v ?? '').trim().toUpperCase(); return Object.prototype.hasOwnProperty.call(US_STATE_NAME, t) ? t : null; };
+const lwPick = (v, list) => { const t = String(v ?? '').trim().toLowerCase(); return list.some(([k]) => k === t) ? t : null; };
+/** Normalize the optional state-licensing fields. `prev` null = new credential, object = existing (missing keys keep stored values), undefined = update without a stored copy. */
+function credLicenseFields(c, prev) {
+  const has = (k) => Object.prototype.hasOwnProperty.call(c || {}, k);
+  const out = {};
+  if (has('region')) out.region = lwState(c.region);
+  else if (prev === null) out.region = 'MT';
+  else if (prev) out.region = prev.region ?? null;
+  if (has('licenseLevel')) out.licenseLevel = lwPick(c.licenseLevel, LICENSE_LEVELS);
+  else if (prev) out.licenseLevel = prev.licenseLevel ?? null;
+  else if (prev === null) out.licenseLevel = null;
+  if (has('earnedBy')) out.earnedBy = lwPick(c.earnedBy, EARNED_BY);
+  else if (prev) out.earnedBy = prev.earnedBy ?? null;
+  else if (prev === null) out.earnedBy = null;
+  if (has('trade')) { const t = String(c.trade ?? '').trim().slice(0, 48); out.trade = t || null; }
+  else if (prev) out.trade = prev.trade ?? null;
+  else if (prev === null) out.trade = null;
+  const earned = out.earnedBy !== undefined ? out.earnedBy : (prev ? prev.earnedBy ?? null : null);
+  if (has('originRegion')) out.originRegion = lwState(c.originRegion);
+  else if (prev) out.originRegion = prev.originRegion ?? null;
+  else if (prev === null) out.originRegion = null;
+  if (out.originRegion !== undefined && earned !== 'reciprocity') out.originRegion = null;
+  return out;
+}
+function credLicenseRow(c, prev) {
+  const f = credLicenseFields(c, prev), row = {};
+  if ('region' in f) row.region = f.region;
+  if ('licenseLevel' in f) row.license_level = f.licenseLevel;
+  if ('earnedBy' in f) row.earned_by = f.earnedBy;
+  if ('originRegion' in f) row.origin_region = f.originRegion;
+  if ('trade' in f) row.trade = f.trade;
+  return row;
+}
+const lwLevelLabel = (k) => (LICENSE_LEVELS.find(([x]) => x === k) || [])[1] || '';
+function lwIsStateLicense(c) {
+  if (!c || !lwState(c.region)) return false;
+  if (c.licenseLevel === 'certification') return false;
+  return c.kind === 'license' || ['apprentice', 'journeyman', 'master', 'residential', 'contractor'].includes(c.licenseLevel);
+}
+function lwActiveStateLicenses(list) {
+  return (list || []).filter((c) => lwIsStateLicense(c) && !(c.expiresOn && daysUntil(c.expiresOn) < 0));
+}
+function lwTitle(c) {
+  const st = lwState(c.region);
+  const name = String(c.name || '').trim();
+  if (!st || !lwIsStateLicense(c)) return name;
+  const full = US_STATE_NAME[st];
+  if (new RegExp('\\b(' + st + '|' + full.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')\\b', 'i').test(name)) return name;
+  return name + ' · ' + full;
+}
+function lwIssuerRecord(c) { return c.kind === 'license' || !!c.documentPath; }
+function lwPill(c) {
+  if (!c.expiresOn) return { label: 'No expiry', cls: 'none' };
+  const d = daysUntil(c.expiresOn);
+  if (d < 0) return { label: 'Expired', cls: 'bad' };
+  if (d <= (Number(c.reminderDays) || 60)) return { label: 'Expiring soon', cls: 'warn' };
+  return { label: 'On record', cls: 'ok' };
+}
+function lwEarnedText(c) {
+  const valid = c.expiresOn ? (daysUntil(c.expiresOn) < 0 ? 'Expired ' + fmtDate(c.expiresOn, { month: 'short', year: 'numeric' }) : 'Valid to ' + fmtDate(c.expiresOn, { month: 'short', year: 'numeric' })) : '';
+  let basis = '';
+  if (c.earnedBy === 'exam') basis = 'Earned by exam';
+  else if (c.earnedBy === 'reciprocity') basis = 'By reciprocity' + (lwState(c.originRegion) ? ' (from ' + lwState(c.originRegion) + ')' : '');
+  else if (c.earnedBy === 'grandfathering') basis = 'By grandfathering';
+  else if (c.earnedBy === 'program') basis = 'Training program';
+  else if (c.earnedBy === 'other') basis = 'Other basis';
+  if (basis) return [basis, valid].filter(Boolean).join(' · ');
+  return [c.issuer, valid].filter(Boolean).join(' · ');
+}
+function lwCard(c) {
+  const pill = lwPill(c), issuerRec = lwIssuerRecord(c);
+  const trade = c.trade ? tradeLabel(c.trade) || c.trade : '';
+  const level = lwLevelLabel(c.licenseLevel);
+  const meta = [level && !String(c.name || '').toLowerCase().includes(level.toLowerCase()) ? level : '', trade].filter(Boolean).join(' · ');
+  return `<article class="lw-card" data-cred="${esc(c.id)}">
+    <div class="lw-card-top"><div class="lw-card-h"><h4 class="lw-name">${esc(lwTitle(c))}</h4>${meta ? `<div class="lw-meta">${esc(meta)}</div>` : ''}<span class="lw-tier ${issuerRec ? 'ir' : 'sd'}">${issuerRec ? 'Issuer record' : 'Self-declared'}</span></div>
+      <div class="lw-card-acts">${c.documentPath ? `<button class="iconbtn cred-doc" type="button" data-action="open-doc" data-path="${esc(c.documentPath)}" aria-label="View file for ${esc(c.name)}">${icon('i-link')}</button>` : ''}<button class="iconbtn cred-more" type="button" data-action="cred-menu" data-id="${esc(c.id)}" aria-label="Options for ${esc(c.name)}">${icon('i-more')}</button></div></div>
+    <div class="lw-card-bot"><div class="lw-bot-l">${c.number ? `<div class="lw-num">#${esc(c.number)}</div>` : `<div class="lw-num lw-num-none">${esc(c.issuer || 'No license number')}</div>`}<div class="lw-sub">${esc(lwEarnedText(c))}${c.fileName || c.documentPath ? '' : ' · <span class="lw-nofile">no file</span>'}</div></div><span class="lw-pill ${pill.cls}">${esc(pill.label)}</span></div>
+  </article>`;
+}
+function lwStrip(list) {
+  const active = lwActiveStateLicenses(list);
+  if (!active.length) return '';
+  const states = [...new Set(active.map((c) => lwState(c.region)))];
+  const levels = [...new Set(active.map((c) => lwLevelLabel(c.licenseLevel)).filter(Boolean))];
+  const trades = [...new Set(active.map((c) => (c.trade ? tradeLabel(c.trade) || c.trade : '')).filter(Boolean))];
+  const detail = [active.length + ' state license' + (active.length === 1 ? '' : 's'), levels.length === 1 && trades.length === 1 ? levels[0] + ' ' + trades[0] : levels.length === 1 ? levels[0] : trades.length === 1 ? trades[0] : ''].filter(Boolean).join(' · ');
+  return `<section class="lw-strip kl-tcard" aria-label="Active state licenses, private to you">
+    <div class="lw-strip-k">${icon('i-shield')} Active state licenses</div>
+    <div class="lw-strip-row"><div class="lw-strip-t">Licensed in: ${esc(states.join(' · '))}</div><div class="lw-chips" aria-hidden="true">${states.map((s) => `<span class="lw-chip">${esc(s)}</span>`).join('')}</div></div>
+    <div class="lw-strip-foot"><span>${esc(detail)}</span><span class="lw-priv">${icon('i-lock')} Private to you</span></div>
+  </section>`;
+}
+const LW_PRIVACY = 'License numbers stay private. Other members see the license name, state and expiry only. Share links include numbers only if you turn on Licenses &amp; certifications.';
+function licenseWalletHtml(list) {
+  const creds = list || [];
+  return `${lwStrip(creds)}
+  ${creds.length ? `<div class="lw-cards">${creds.map(lwCard).join('')}</div>` : `<button class="credrow credrow-empty" type="button" data-action="open-sheet" data-sheet="add-cred">${icon('i-plus')}<span class="sm">Add a license or cert</span></button>`}
+  <div class="lw-acts"><button class="btn lw-add block" type="button" data-action="open-sheet" data-sheet="add-cred">${icon('i-plus')} Add state license or cert</button>${creds.length ? `<button class="btn lw-packet block" type="button" data-action="lw-packet">${icon('i-print')} Build Out-of-State Packet (PDF)</button><p class="lw-packet-note xs">Private to you · Application prep packet, not a license.</p>` : ''}</div>
+  <p class="lw-privacy xs">${icon('i-lock')}<span>${LW_PRIVACY}</span></p>`;
+}
+function lwStateOptions(sel, blank) {
+  const cur = lwState(sel) || '';
+  return `<option value="" ${cur ? '' : 'selected'}>${esc(blank)}</option>` + US_STATES.map(([k, n]) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${esc(n)} (${k})</option>`).join('');
+}
+function lwSheetFields(c) {
+  // New credential: default the state to the worker's profile state when it is a US state.
+  const region = c ? (c.region || '') : (lwState(S.me?.region) || '');
+  const lvl = c?.licenseLevel || '', eb = c?.earnedBy || '', trade = c?.trade || '';
+  const tradeKnown = !trade || Object.prototype.hasOwnProperty.call(TRADES, trade);
+  return `<div class="g2"><div class="field"><label for="ac-st">State <span class="xs muted">(optional)</span></label><select id="ac-st" name="region" class="input">${lwStateOptions(region, 'No state (national or not state-specific)')}</select></div>
+      <div class="field"><label for="ac-tr">Trade <span class="xs muted">(optional)</span></label><select id="ac-tr" name="trade" class="input"><option value="" ${trade ? '' : 'selected'}>Not specified</option>${Object.entries(TRADES).map(([k, v]) => `<option value="${k}" ${trade === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}${tradeKnown ? '' : `<option value="${esc(trade)}" selected>${esc(trade)}</option>`}</select></div></div>
+    <div class="g2"><div class="field"><label for="ac-lv">License level <span class="xs muted">(optional)</span></label><select id="ac-lv" name="licenseLevel" class="input"><option value="" ${lvl ? '' : 'selected'}>Not specified</option>${LICENSE_LEVELS.map(([k, l]) => `<option value="${k}" ${lvl === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>
+    <div class="field"><label for="ac-eb">Earned by <span class="xs muted">(optional)</span></label><select id="ac-eb" name="earnedBy" class="input" data-lw-earned><option value="" ${eb ? '' : 'selected'}>Not specified</option>${EARNED_BY.map(([k, l]) => `<option value="${k}" ${eb === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+    <div class="field" data-lw-origin ${eb === 'reciprocity' ? '' : 'hidden'}><label for="ac-or">Original exam state</label><select id="ac-or" name="originRegion" class="input">${lwStateOptions(c?.originRegion || '', 'Not specified')}</select><span class="xs muted">The state where you passed the exam this license was granted from.</span></div>`;
+}
+
 function viewPassport() {   // passport trim (v30)
   const pp = S.pp, me = S.me; if (!pp || !me) return skel(2);
   const st = me.stats, b = me.badge, work = pp.work || [];
@@ -3063,7 +3200,7 @@ function viewPassport() {   // passport trim (v30)
   ${onlyMeTextSection()}
 
   <div class="sec-h"><h3>Licenses & certs</h3><button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="add-cred">${icon('i-plus')} Add</button></div>
-  ${pp.credentials.length ? `<div class="credrows">${pp.credentials.map((c) => { const s = Domain.credState(c); return `<div class="credrow"><div class="grow" style="min-width:0"><div class="sm name">${esc(c.name)}</div><div class="xs muted">${esc([c.issuer, c.number ? `#${c.number}` : ''].filter(Boolean).join(' · '))}${c.fileName ? '' : ' · <span style="color:var(--warn)">no file</span>'}</div></div><span class="pill ${s.cls}">${esc(s.label)}</span>${c.documentPath ? `<button class="iconbtn cred-doc" type="button" data-action="open-doc" data-path="${esc(c.documentPath)}" aria-label="View file for ${esc(c.name)}">${icon('i-link')}</button>` : ''}<button class="iconbtn cred-more" type="button" data-action="cred-menu" data-id="${esc(c.id)}" aria-label="Options for ${esc(c.name)}">${icon('i-more')}</button></div>`; }).join('')}</div>` : `<button class="credrow credrow-empty" type="button" data-action="open-sheet" data-sheet="add-cred">${icon('i-plus')}<span class="sm">Add a license or cert</span></button>`}
+  ${licenseWalletHtml(pp.credentials)}
 
   <details class="card section ppx-shd" id="share-sec" ${S.ppShareOpen || S.lastLink?.kind === 'share' ? 'open' : ''}><summary><span class="ppx-vt"><b class="ppx-vh">Share your Passport</b><span class="xs muted">${live.length} active link${live.length === 1 ? '' : 's'}</span></span><span class="muted" aria-hidden="true">▾</span></summary>
     <div style="margin-top:12px">
@@ -4090,12 +4227,19 @@ let notifUnsub = null, notifTimer = null, notifUser = null;
 const workCmLoading = new Set();
 function rerenderSheet() { sheetKey = null; render(); }
 // credential edit/delete (v25)
+document.addEventListener('change', (e) => {
+  const sel = e.target;
+  if (!(sel instanceof HTMLSelectElement) || !sel.matches('[data-lw-earned]')) return;
+  const box = sel.form?.querySelector('[data-lw-origin]');
+  if (box) box.hidden = sel.value !== 'reciprocity';
+});
 function credSheet(c) {
   const v = (k) => esc(c?.[k] ?? ''), rd = c ? Number(c.reminderDays) || 0 : 60;
   return `${sheetHead(c ? 'Edit credential' : 'Add credential')}<form data-form="add-cred" class="stack"${c ? ` data-id="${esc(c.id)}"` : ''}>
       <div class="field"><label for="ac-n">Name</label><input id="ac-n" name="name" class="input" required maxlength="100" placeholder="e.g. MT Journeyman Electrician License" value="${v('name')}"></div>
       <div class="g2"><div class="field"><label for="ac-i">Issuer</label><input id="ac-i" name="issuer" class="input" required maxlength="100" placeholder="MT DLI" value="${v('issuer')}"></div><div class="field"><label for="ac-no">Number (optional)</label><input id="ac-no" name="number" class="input" maxlength="40" value="${v('number')}"></div></div>
       <div class="g2"><div class="field"><label for="ac-is">Issued</label><input id="ac-is" name="issuedOn" type="date" class="input" value="${v('issuedOn')}"></div><div class="field"><label for="ac-ex">Expires (blank = never)</label><input id="ac-ex" name="expiresOn" type="date" class="input" value="${v('expiresOn')}"></div></div>
+      ${lwSheetFields(c)}
       <div class="field"><label for="ac-r">Renewal reminder</label><select id="ac-r" name="reminderDays" class="input">${[[0, 'None'], [30, '30 days before'], [60, '60 days before'], [90, '90 days before']].map(([d, l]) => `<option value="${d}" ${rd === d ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="field"><label for="ac-f">${c?.fileName ? `Replace file <span class="xs muted">(now: ${esc(c.fileName)})</span>` : 'Photo or PDF of the card'}</label><input id="ac-f" name="file" type="file" accept="image/*,application/pdf" class="input" style="padding-top:9px"></div>
       <button class="btn gold block" type="submit">${c ? 'Save changes' : 'Save credential'}</button>
@@ -4496,6 +4640,7 @@ const ACTIONS = {
   'remove-past-link': async (d, el) => { if (el) el.disabled = true; const n = await run(() => KallusAPI.removePastShareLinks(d.id, meId())); if (n) toast('Past link removed'); else if (n === 0) toast('That link is already gone.'); await refresh(); },
   'clear-past-links': async (d, el) => { if (el) el.disabled = true; const n = await run(() => KallusAPI.removePastShareLinks(null, meId())); if (n) toast(n === 1 ? 'Past link cleared' : `${n} past links cleared`); await refresh(); },
   print: () => exportPassportPdf(),
+  'lw-packet': (d, el) => { if (el) el.disabled = true; Promise.resolve(exportOutOfStateLicensePacketPdf()).catch(() => toast('Couldn’t build the packet. Try again.', true)).finally(() => { if (el) el.disabled = false; }); },
   'share-link-copy': () => copyText(location.href),
   'share-link-native': async () => {
     const nm = S.shared?.profile?.displayName;
@@ -9427,6 +9572,248 @@ async function exportPassportPdf() {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 20000);
   toast('Passport PDF saved (' + totalPages + (totalPages === 1 ? ' page)' : ' pages)'));
+}
+
+// v143: private Out-of-State Application Prep Packet (PDF). Owner-only, drawn on canvas and assembled with the same
+// buildMultiPagePdf() engine as exportPassportPdf(). Never calls window.print() (silent no-op in the iOS standalone PWA).
+const LW_PACKET_DISCLAIMER = 'Application prep packet · Reference only · Not a license. Confirm requirements directly with the destination state licensing board.';
+const LW_CHECKLIST = [
+  'Verify your active home license is in good standing.',
+  'Request an official Letter of Good Standing / License Verification from your home state board.',
+  'Check the destination state .gov licensing board for reciprocity vs. exam rules and lead times.',
+  'Attach proof of work hours / apprenticeship records as requested by the board.',
+];
+async function exportOutOfStateLicensePacketPdf() {
+  if (S.route === 'share' || !meId() || !S.me || !S.pp || isEmployer()) { toast('Open your own Passport to build this packet', true); return; }
+  const p = S.me, pp = S.pp;
+  const creds = pp.credentials || [];
+  const stateLics = creds.filter(lwIsStateLicense);
+  const otherCreds = creds.filter((c) => !lwIsStateLicense(c));
+  const work = (pp.work || []).slice();
+  const engagements = pp.engagements || [];
+
+  const W = 1700, H = 2200, M = 96, CW = W - M * 2, FOOTER_Y = H - 108, SAFE_BOT = H - 170;
+  const SANS = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+  const MONO = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
+  const DARK = '#11100d', INK = '#181612', MUTED = '#5e584d', GOLD = '#b58d3d', GOLD_LT = '#d4b064', LINE = '#e5dfd2', CARD = '#faf8f3';
+  const pages = [];
+  let cv, c, y = 0;
+  const rrect = (ctx, x, ry, w, h, r) => { ctx.beginPath(); ctx.moveTo(x + r, ry); ctx.arcTo(x + w, ry, x + w, ry + h, r); ctx.arcTo(x + w, ry + h, x, ry + h, r); ctx.arcTo(x, ry + h, x, ry, r); ctx.arcTo(x, ry, x + w, ry, r); ctx.closePath(); };
+  const wrap = (ctx, text, maxW, maxLines = 6) => {
+    const words = String(text || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    const lines = []; let cur = '';
+    for (const w of words) { const t = cur ? cur + ' ' + w : w; if (ctx.measureText(t).width <= maxW) cur = t; else { if (cur) lines.push(cur); cur = w; if (lines.length >= maxLines) break; } }
+    if (cur && lines.length < maxLines) lines.push(cur);
+    return lines;
+  };
+  const fit = (ctx, text, maxW) => { let t = String(text || ''); if (ctx.measureText(t).width <= maxW) return t; while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1); return t + '…'; };
+  const todayStr = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const newPage = (first) => {
+    cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    c = cv.getContext('2d');
+    c.fillStyle = '#ffffff'; c.fillRect(0, 0, W, H);
+    pages.push(cv);
+    if (first) {
+      c.fillStyle = DARK; c.fillRect(0, 0, W, 150);
+      c.fillStyle = GOLD_LT; c.fillRect(0, 150, W, 6);
+      c.strokeStyle = GOLD_LT; c.lineWidth = 3.5; c.beginPath(); c.moveTo(M + 30, 47); c.lineTo(M + 58, 75); c.lineTo(M + 30, 103); c.lineTo(M + 2, 75); c.closePath(); c.stroke();
+      c.fillStyle = GOLD_LT; c.font = '800 34px ' + SANS; c.textBaseline = 'middle'; c.textAlign = 'left';
+      c.fillText('K A L L U S', M + 78, 66);
+      c.fillStyle = '#a8a092'; c.font = '600 18px ' + SANS;
+      c.fillText('Work Passport · Private to you', M + 78, 98);
+      c.textAlign = 'right'; c.fillStyle = GOLD_LT; c.font = '700 20px ' + SANS;
+      c.fillText('OUT-OF-STATE APPLICATION PREP PACKET', W - M, 66);
+      c.fillStyle = '#a8a092'; c.font = '500 18px ' + SANS;
+      c.fillText('Prepared ' + todayStr, W - M, 98);
+      c.textAlign = 'left';
+      y = 206;
+    } else {
+      c.fillStyle = DARK; c.fillRect(0, 0, W, 64);
+      c.fillStyle = GOLD_LT; c.fillRect(0, 64, W, 4);
+      c.fillStyle = GOLD_LT; c.font = '800 22px ' + SANS; c.textBaseline = 'middle'; c.textAlign = 'left';
+      c.fillText('KALLUS · Out-of-State Application Prep Packet', M, 32);
+      y = 112;
+    }
+  };
+  const ensureSpace = (needed) => { if (y + needed > SAFE_BOT) newPage(false); };
+  const sectionHead = (title, right) => {
+    ensureSpace(150);
+    c.textBaseline = 'top'; c.textAlign = 'left';
+    c.fillStyle = INK; c.font = '800 30px ' + SANS;
+    c.fillText(title, M, y);
+    if (right) { c.fillStyle = MUTED; c.font = '600 20px ' + SANS; c.textAlign = 'right'; c.fillText(right, W - M, y + 8); c.textAlign = 'left'; }
+    y += 44;
+    c.strokeStyle = LINE; c.lineWidth = 2; c.beginPath(); c.moveTo(M, y); c.lineTo(W - M, y); c.stroke();
+    y += 22;
+  };
+  const mon = (d) => (d ? fmtDate(d, { month: 'short', year: 'numeric' }) : '');
+
+  try {
+    newPage(true);
+    // Worker identity
+    c.textBaseline = 'top'; c.textAlign = 'left';
+    c.fillStyle = INK; c.font = '800 52px ' + SANS;
+    c.fillText(fit(c, p.displayName || 'Worker', CW), M, y); y += 68;
+    const role = [p.title || (p.trade && tradeLabel(p.trade)), [p.city, p.region].filter(Boolean).join(', ')].filter(Boolean).join('  ·  ');
+    c.fillStyle = MUTED; c.font = '600 26px ' + SANS;
+    if (role) { c.fillText(fit(c, role, CW), M, y); y += 40; }
+    const states = [...new Set(lwActiveStateLicenses(creds).map((x) => lwState(x.region)))];
+    if (states.length) { c.fillStyle = INK; c.font = '600 24px ' + MONO; c.fillText('State licenses on this Passport: ' + states.join(' · '), M, y); y += 40; }
+    y += 8;
+    // Header disclaimer
+    c.font = '600 21px ' + SANS;
+    const dl = wrap(c, LW_PACKET_DISCLAIMER, CW - 56, 3);
+    const dh = dl.length * 30 + 28;
+    rrect(c, M, y, CW, dh, 14); c.fillStyle = CARD; c.fill(); c.strokeStyle = GOLD_LT; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#6b5320';
+    dl.forEach((ln, i) => c.fillText(ln, M + 28, y + 14 + i * 30));
+    y += dh + 40;
+
+    // Active state licenses table
+    sectionHead('State licenses', stateLics.length + (stateLics.length === 1 ? ' license' : ' licenses'));
+    if (!stateLics.length) {
+      c.fillStyle = MUTED; c.font = '500 22px ' + SANS; c.textBaseline = 'top';
+      c.fillText('No state licenses added yet. Add the state on each license in Passport → Certs.', M, y); y += 50;
+    } else {
+      for (const cr of stateLics) {
+        ensureSpace(118);
+        const earned = cr.earnedBy === 'exam' ? 'State exam' : cr.earnedBy === 'reciprocity' ? 'Reciprocity / endorsement' + (lwState(cr.originRegion) ? ' (from ' + lwState(cr.originRegion) + ')' : '') : cr.earnedBy === 'grandfathering' ? 'Grandfathering' : cr.earnedBy === 'program' ? 'Training program' : cr.earnedBy === 'other' ? 'Other' : 'Not specified';
+        const exp = !cr.expiresOn ? 'No expiry' : (daysUntil(cr.expiresOn) < 0 ? 'Expired ' : 'Valid to ') + fmtDate(cr.expiresOn, { month: 'short', year: 'numeric' });
+        rrect(c, M, y, CW, 106, 14); c.fillStyle = '#ffffff'; c.fill(); c.strokeStyle = LINE; c.lineWidth = 1.5; c.stroke();
+        // state chip
+        rrect(c, M + 20, y + 22, 84, 62, 12); c.fillStyle = DARK; c.fill();
+        c.fillStyle = GOLD_LT; c.font = '700 28px ' + MONO; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText(lwState(cr.region) || '—', M + 62, y + 54); c.textAlign = 'left';
+        c.textBaseline = 'top';
+        c.fillStyle = INK; c.font = '700 25px ' + SANS;
+        c.fillText(fit(c, cr.name || '', CW - 520), M + 128, y + 18);
+        c.fillStyle = '#3b352b'; c.font = '500 20px ' + SANS;
+        c.fillText(fit(c, [lwLevelLabel(cr.licenseLevel), earned, cr.issuer].filter(Boolean).join('   ·   '), CW - 520), M + 128, y + 58);
+        c.textAlign = 'right';
+        c.fillStyle = INK; c.font = '600 23px ' + MONO;
+        c.fillText(fit(c, cr.number ? '#' + cr.number : 'No number', 380), W - M - 24, y + 20);
+        c.fillStyle = MUTED; c.font = '600 19px ' + SANS;
+        c.fillText(exp, W - M - 24, y + 60);
+        c.textAlign = 'left';
+        y += 118;
+      }
+      y += 14;
+    }
+
+    // Documented work history
+    sectionHead('Documented work history', work.length + (work.length === 1 ? ' finished job' : ' finished jobs'));
+    const dates = work.map((w) => w.workDate).filter(Boolean).sort();
+    const trades = [...new Set(work.map((w) => tradeLabel(w.trade) || w.trade).filter(Boolean))];
+    const cities = [...new Set(work.map((w) => [w.town, w.region].filter(Boolean).join(', ')).filter(Boolean))];
+    const vouched = work.filter((w) => w.vouched).length;
+    const coConf = work.filter((w) => w.company?.status === 'confirmed').length;
+    const stats = [
+      ['FINISHED JOBS', String(work.length)],
+      ['DATE RANGE', dates.length ? (dates[0] === dates[dates.length - 1] ? mon(dates[0]) : mon(dates[0]) + ' – ' + mon(dates[dates.length - 1])) : '—'],
+      ['VOUCHED / COMPANY CONFIRMED', vouched + ' / ' + coConf],
+    ];
+    ensureSpace(130);
+    const bw = (CW - 32) / 3;
+    stats.forEach(([k, v], i) => {
+      const x = M + i * (bw + 16);
+      rrect(c, x, y, bw, 110, 14); c.fillStyle = CARD; c.fill(); c.strokeStyle = LINE; c.lineWidth = 1.5; c.stroke();
+      c.fillStyle = MUTED; c.font = '700 16px ' + MONO; c.textBaseline = 'top'; c.fillText(k, x + 22, y + 18);
+      c.fillStyle = INK; c.font = '800 30px ' + SANS; c.fillText(fit(c, v, bw - 44), x + 22, y + 52);
+    });
+    y += 134;
+    c.textBaseline = 'top';
+    const lines2 = [['Trades', trades.join(', ')], ['Cities', cities.join(' · ')]];
+    for (const [k, v] of lines2) {
+      if (!v) continue;
+      c.font = '500 22px ' + SANS;
+      const ls = wrap(c, k + ': ' + v, CW, 3);
+      ls.forEach((ln) => { ensureSpace(32); c.fillStyle = '#3b352b'; c.fillText(ln, M, y); y += 32; });
+    }
+    if (engagements.length) {
+      y += 8;
+      for (const g of engagements) {
+        const h = Domain.engagementHours(g, pp.entries || []);
+        const span = [mon(g.startedOn), g.endedOn ? mon(g.endedOn) : 'Present'].filter(Boolean).join(' – ');
+        const txt = [g.employerName, g.role, g.city, span, h.confirmed ? h.confirmed + ' confirmed hrs' : ''].filter(Boolean).join(' · ');
+        ensureSpace(34); c.fillStyle = '#3b352b'; c.font = '500 22px ' + SANS; c.fillText(fit(c, txt, CW - 20), M + 8, y); y += 34;
+      }
+    }
+    y += 26;
+
+    // Certifications / apprenticeship records
+    sectionHead('Certifications & apprenticeship records', otherCreds.length + (otherCreds.length === 1 ? ' record' : ' records'));
+    if (!otherCreds.length) { c.fillStyle = MUTED; c.font = '500 22px ' + SANS; c.textBaseline = 'top'; c.fillText('None added.', M, y); y += 46; }
+    for (const cr of otherCreds) {
+      ensureSpace(76);
+      rrect(c, M, y, CW, 66, 12); c.fillStyle = '#ffffff'; c.fill(); c.strokeStyle = LINE; c.lineWidth = 1.5; c.stroke();
+      c.fillStyle = INK; c.font = '700 22px ' + SANS; c.textBaseline = 'top';
+      c.fillText(fit(c, cr.name || '', CW - 320), M + 22, y + 10);
+      c.fillStyle = MUTED; c.font = '500 18px ' + SANS;
+      const sub = [cr.issuer, cr.number ? '#' + cr.number : '', lwState(cr.region) || '', cr.earnedBy === 'program' ? 'Training program' : ''].filter(Boolean).join('  ·  ');
+      c.fillText(fit(c, sub, CW - 320), M + 22, y + 38);
+      const pl = lwPill(cr).label;
+      c.font = '700 17px ' + SANS; const pw = c.measureText(pl).width + 26;
+      rrect(c, W - M - 20 - pw, y + 17, pw, 32, 16); c.fillStyle = CARD; c.fill();
+      c.fillStyle = MUTED; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(pl, W - M - 20 - pw / 2, y + 33); c.textAlign = 'left';
+      y += 78;
+    }
+    y += 20;
+
+    // Checklist
+    sectionHead('Out-of-State Application Prep Checklist', '');
+    LW_CHECKLIST.forEach((t, i) => {
+      c.font = '500 24px ' + SANS;
+      const ls = wrap(c, t, CW - 110, 3);
+      const rh = Math.max(64, ls.length * 34 + 26);
+      ensureSpace(rh + 10);
+      c.beginPath(); c.arc(M + 28, y + 30, 24, 0, Math.PI * 2); c.fillStyle = DARK; c.fill();
+      c.fillStyle = GOLD_LT; c.font = '800 22px ' + SANS; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), M + 28, y + 31); c.textAlign = 'left';
+      c.fillStyle = INK; c.font = '500 24px ' + SANS; c.textBaseline = 'top';
+      ls.forEach((ln, j) => c.fillText(ln, M + 76, y + 16 + j * 34));
+      y += rh + 10;
+    });
+    y += 10;
+    c.fillStyle = MUTED; c.font = '500 19px ' + SANS; c.textBaseline = 'top';
+    wrap(c, 'Kallus does not decide eligibility, file applications, or contact boards. Details here are entered by the worker. Boards may ask for original documents.', CW, 3).forEach((ln) => { ensureSpace(28); c.fillText(ln, M, y); y += 28; });
+  } catch (e) {
+    console.error(e);
+    toast('Couldn’t build the packet. Try again.', true);
+    return;
+  }
+
+  // Footers on every page
+  const totalPages = pages.length;
+  pages.forEach((pg, idx) => {
+    const pc = pg.getContext('2d');
+    pc.strokeStyle = LINE; pc.lineWidth = 2;
+    pc.beginPath(); pc.moveTo(M, FOOTER_Y - 14); pc.lineTo(W - M, FOOTER_Y - 14); pc.stroke();
+    pc.fillStyle = MUTED; pc.font = '500 16px ' + SANS; pc.textBaseline = 'top'; pc.textAlign = 'left';
+    pc.fillText(LW_PACKET_DISCLAIMER, M, FOOTER_Y);
+    pc.textAlign = 'right'; pc.fillStyle = GOLD; pc.font = '700 17px ' + SANS;
+    pc.fillText('kallus.app   ·   Page ' + (idx + 1) + ' of ' + totalPages, W - M, FOOTER_Y);
+    pc.textAlign = 'left';
+  });
+
+  const toJpg = (canvas) => new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('PDF render failed'))), 'image/jpeg', 0.90));
+  const jpegs = [];
+  for (const pg of pages) { const b = await toJpg(pg); jpegs.push({ bytes: new Uint8Array(await b.arrayBuffer()), w: pg.width, h: pg.height }); }
+  const pdfBlob = buildMultiPagePdf(jpegs);
+  const slug = String(p.handle || p.displayName || 'worker').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'worker';
+  const fileName = 'kallus-out-of-state-prep-packet-' + slug + '.pdf';
+  const file = new File([pdfBlob], fileName, { type: 'application/pdf' });
+  const standalone = !!(window.navigator?.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
+  const isTouch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  const isCap = !!(window.Capacitor && ((typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) || window.Capacitor.isNative === true));
+  if ((standalone || isTouch || isCap) && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Out-of-State Application Prep Packet' }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const u = URL.createObjectURL(pdfBlob);
+  const a = document.createElement('a');
+  a.href = u; a.download = fileName; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 20000);
+  toast('Prep packet PDF saved (' + totalPages + (totalPages === 1 ? ' page)' : ' pages)'));
 }
 
 async function loadCardImageSafe(src) {

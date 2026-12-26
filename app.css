@@ -3113,3 +3113,47 @@ body.bare:has(.kl-share){background:var(--kl-ground)}
 .kl-disp-closed a{color:#0a0a0c;text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center;min-height:var(--kl-tap)}
 .kl-disp-closed a:hover{text-decoration:underline}
 .kl-disp-note{margin-top:10px;font-size:11.5px;line-height:1.4;color:#525965}
+
+/* v143: Phase 1 Multi-State License Wallet (Passport → Certs) */
+.lw-strip{margin:2px 0 12px;border-radius:20px;padding:16px 18px}
+.lw-strip-k{position:relative;z-index:1;display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#d4b064}
+.lw-strip-k .i,.lw-priv .i{width:14px;height:14px;flex:none}
+.lw-strip-row{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}
+.lw-strip-t{font-size:19px;font-weight:800;letter-spacing:-.01em;color:#fff;min-width:0;overflow-wrap:anywhere}
+.lw-chips{display:flex;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end;max-width:46%}
+.lw-chip{font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.06em;color:#f4f5f7;border:1px solid rgba(232,226,214,.34);background:rgba(255,255,255,.08);border-radius:8px;padding:4px 8px;line-height:1.2}
+.lw-strip-foot{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:12px;color:#b9bdc6}
+.lw-priv{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:#d6d9df}
+.lw-cards{display:grid;gap:10px}
+.lw-card{background:#fff;border:1px solid #e3e6ea;border-radius:16px;padding:14px 8px 14px 16px;box-shadow:0 1px 2px rgba(10,10,12,.04),0 8px 20px -16px rgba(10,10,12,.25)}
+.lw-card-top{display:flex;align-items:flex-start;gap:6px}
+.lw-card-h{flex:1;min-width:0;padding-top:2px}
+.lw-name{margin:0;font-size:16px;line-height:1.3;font-weight:800;color:#0a0a0c;overflow-wrap:anywhere}
+.lw-meta{margin-top:2px;font-size:12px;color:#525965}
+.lw-tier{display:inline-block;margin-top:8px;font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;border-radius:6px;padding:3px 7px;line-height:1.3}
+.lw-tier.ir{color:#1d6b43;background:#e8f5ee;border:1px solid #bfe3cd}
+.lw-tier.sd{color:#525965;background:#f1f2f4;border:1px solid #dde0e5}
+.lw-card-acts{display:flex;flex:none;margin-top:-6px}
+.lw-card-acts .iconbtn{width:44px;height:44px;border:0;background:transparent;flex:none}
+.lw-card-bot{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-top:12px;padding-right:8px}
+.lw-bot-l{min-width:0}
+.lw-num{font-family:var(--mono);font-size:13.5px;font-weight:600;color:#0a0a0c;letter-spacing:.02em;overflow-wrap:anywhere}
+.lw-num-none{font-family:var(--sans);font-weight:500;color:#525965;font-size:13px}
+.lw-sub{margin-top:3px;font-size:12.5px;line-height:1.4;color:#525965}
+.lw-nofile{color:var(--warn)}
+.lw-pill{flex:none;font-size:11.5px;font-weight:700;border-radius:999px;padding:4px 10px;border:1px solid #dde0e5;white-space:nowrap}
+.lw-pill.ok{color:#1d6b43;background:#e8f5ee;border-color:#bfe3cd}
+.lw-pill.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-b)}
+.lw-pill.bad{color:var(--bad);background:var(--bad-bg);border-color:var(--bad-b)}
+.lw-pill.none{color:#525965;background:#f1f2f4;border-color:#dde0e5}
+.lw-acts{display:grid;gap:10px;margin-top:14px}
+.lw-acts .btn{min-height:48px;height:48px;border-radius:14px;font-size:15px}
+.lw-acts .btn.lw-add:not(.gold):not(.danger):not(.ok):not(.bad):not(.del-solid),.lw-acts .btn.lw-add:not(.gold):hover{background:#0a0a0c;border-color:#0a0a0c;color:#fff}
+.lw-acts .btn.lw-add:hover{background:#1e2024}
+.lw-acts .lw-packet{background:#fff;border-color:#c9cfd8;color:#0a0a0c}
+.lw-acts .lw-packet[disabled]{opacity:.6}
+.lw-packet-note{margin:-4px 0 0;text-align:center;color:#525965}
+.lw-privacy{display:flex;gap:8px;align-items:flex-start;margin:14px 2px 4px;color:#525965;line-height:1.45}
+.lw-privacy .i{width:15px;height:15px;flex:none;margin-top:2px}
+[data-lw-origin][hidden]{display:none}
+.sec-h [data-sheet="add-cred"]{min-height:44px}
