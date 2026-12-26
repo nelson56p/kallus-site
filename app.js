@@ -3154,8 +3154,8 @@ const LW_PRIVACY = 'License numbers stay private. Other members see the license 
 function licenseWalletHtml(list) {
   const creds = list || [];
   return `${lwStrip(creds)}
-  ${creds.length ? `<div class="lw-cards">${creds.map(lwCard).join('')}</div>` : `<button class="credrow credrow-empty" type="button" data-action="open-sheet" data-sheet="add-cred">${icon('i-plus')}<span class="sm">Add a license or cert</span></button>`}
-  <div class="lw-acts"><button class="btn lw-add block" type="button" data-action="open-sheet" data-sheet="add-cred">${icon('i-plus')} Add state license or cert</button>${creds.length ? `<button class="btn lw-packet block" type="button" data-action="lw-packet">${icon('i-print')} Build Out-of-State Packet (PDF)</button><p class="lw-packet-note xs">Private to you · Application prep packet, not a license.</p>` : ''}</div>
+  ${creds.length ? `<div class="lw-cards">${creds.map(lwCard).join('')}</div>` : `<p class="lw-empty">No licenses or certs yet. Add your state licenses and trade certs to keep them on your Passport.</p>`}
+  <div class="lw-acts"><button class="btn lw-add block" type="button" data-action="open-sheet" data-sheet="add-cred">${icon('i-plus')} Add state license or cert</button><button class="btn lw-packet block" type="button" data-action="lw-packet">${icon('i-print')} Build Out-of-State Packet (PDF)</button><p class="lw-packet-note xs">Private to you · Application prep packet, not a license.</p></div>
   <p class="lw-privacy xs">${icon('i-lock')}<span>${LW_PRIVACY}</span></p>`;
 }
 function lwStateOptions(sel, blank) {
@@ -3199,7 +3199,7 @@ function viewPassport() {   // passport trim (v30)
   ${view === 'timeline' ? workTimeline(work, 'pp') : workReel(work, 'pp', true)}
   ${onlyMeTextSection()}
 
-  <div class="sec-h"><h3>Licenses & certs</h3><button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="add-cred">${icon('i-plus')} Add</button></div>
+  <div class="sec-h"><h3>Licenses & certs</h3>${(pp.credentials || []).length ? `<button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="add-cred">${icon('i-plus')} Add</button>` : ''}</div>
   ${licenseWalletHtml(pp.credentials)}
 
   <details class="card section ppx-shd" id="share-sec" ${S.ppShareOpen || S.lastLink?.kind === 'share' ? 'open' : ''}><summary><span class="ppx-vt"><b class="ppx-vh">Share your Passport</b><span class="xs muted">${live.length} active link${live.length === 1 ? '' : 's'}</span></span><span class="muted" aria-hidden="true">▾</span></summary>
@@ -9673,29 +9673,45 @@ async function exportOutOfStateLicensePacketPdf() {
     sectionHead('State licenses', stateLics.length + (stateLics.length === 1 ? ' license' : ' licenses'));
     if (!stateLics.length) {
       c.fillStyle = MUTED; c.font = '500 22px ' + SANS; c.textBaseline = 'top';
-      c.fillText('No state licenses added yet. Add the state on each license in Passport → Certs.', M, y); y += 50;
+      c.fillText('No state licenses recorded yet — add them in Passport → Certs', M, y); y += 50;
     } else {
       for (const cr of stateLics) {
-        ensureSpace(118);
         const earned = cr.earnedBy === 'exam' ? 'State exam' : cr.earnedBy === 'reciprocity' ? 'Reciprocity / endorsement' + (lwState(cr.originRegion) ? ' (from ' + lwState(cr.originRegion) + ')' : '') : cr.earnedBy === 'grandfathering' ? 'Grandfathering' : cr.earnedBy === 'program' ? 'Training program' : cr.earnedBy === 'other' ? 'Other' : 'Not specified';
         const exp = !cr.expiresOn ? 'No expiry' : (daysUntil(cr.expiresOn) < 0 ? 'Expired ' : 'Valid to ') + fmtDate(cr.expiresOn, { month: 'short', year: 'numeric' });
-        rrect(c, M, y, CW, 106, 14); c.fillStyle = '#ffffff'; c.fill(); c.strokeStyle = LINE; c.lineWidth = 1.5; c.stroke();
-        // state chip
-        rrect(c, M + 20, y + 22, 84, 62, 12); c.fillStyle = DARK; c.fill();
+        // Right column holds the license number + expiry; left column gets whatever is left.
+        c.font = '600 23px ' + MONO;
+        const numTxt = fit(c, cr.number ? '#' + cr.number : 'No number', 380);
+        c.font = '600 19px ' + SANS;
+        const rightW = Math.max(c.measureText(numTxt).width, c.measureText(exp).width, 150);
+        const leftW = CW - 128 - rightW - 48;
+        c.font = '700 25px ' + SANS;
+        const nameLines = wrap(c, cr.name || '', leftW, 2);
+        c.font = '500 20px ' + SANS;
+        const metaLines = wrap(c, [lwLevelLabel(cr.licenseLevel), earned, cr.issuer].filter(Boolean).join('   ·   '), leftW, 3);
+        const textH = 18 + nameLines.length * 32 + 6 + metaLines.length * 26 + 16;
+        const rowH = Math.max(106, textH);
+        ensureSpace(rowH + 12);
+        rrect(c, M, y, CW, rowH, 14); c.fillStyle = '#ffffff'; c.fill(); c.strokeStyle = LINE; c.lineWidth = 1.5; c.stroke();
+        // state chip (vertically centered)
+        const chipY = y + Math.round((rowH - 62) / 2);
+        rrect(c, M + 20, chipY, 84, 62, 12); c.fillStyle = DARK; c.fill();
         c.fillStyle = GOLD_LT; c.font = '700 28px ' + MONO; c.textAlign = 'center'; c.textBaseline = 'middle';
-        c.fillText(lwState(cr.region) || '—', M + 62, y + 54); c.textAlign = 'left';
+        c.fillText(lwState(cr.region) || '—', M + 62, chipY + 32); c.textAlign = 'left';
         c.textBaseline = 'top';
+        const topPad = Math.max(18, Math.round((rowH - (textH - 34)) / 2));
         c.fillStyle = INK; c.font = '700 25px ' + SANS;
-        c.fillText(fit(c, cr.name || '', CW - 520), M + 128, y + 18);
+        nameLines.forEach((ln, i) => c.fillText(ln, M + 128, y + topPad + i * 32));
+        let my = y + topPad + nameLines.length * 32 + 6;
         c.fillStyle = '#3b352b'; c.font = '500 20px ' + SANS;
-        c.fillText(fit(c, [lwLevelLabel(cr.licenseLevel), earned, cr.issuer].filter(Boolean).join('   ·   '), CW - 520), M + 128, y + 58);
+        metaLines.forEach((ln, i) => c.fillText(ln, M + 128, my + i * 26));
         c.textAlign = 'right';
+        const rTop = y + Math.round((rowH - 62) / 2);
         c.fillStyle = INK; c.font = '600 23px ' + MONO;
-        c.fillText(fit(c, cr.number ? '#' + cr.number : 'No number', 380), W - M - 24, y + 20);
+        c.fillText(numTxt, W - M - 24, rTop);
         c.fillStyle = MUTED; c.font = '600 19px ' + SANS;
-        c.fillText(exp, W - M - 24, y + 60);
+        c.fillText(exp, W - M - 24, rTop + 40);
         c.textAlign = 'left';
-        y += 118;
+        y += rowH + 12;
       }
       y += 14;
     }
@@ -11501,7 +11517,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     'passport-qr': { title: 'Passport QR code', body: 'Put your Passport on your truck, quote, or resume with a scannable QR code.', cta: 'View QR' },
     'passport-travel': { title: 'Travel Mode', body: 'Heading out of town for work? Turn on Travel Mode so crews and GCs there can find you.', cta: 'Turn on Travel Mode' },
     'passport-tools': { title: 'Tools', body: 'List the smart tools and gear you run so crews and employers know what you bring to the site.', cta: 'Add tool' },
-    'passport-certs': { title: 'Licenses and certs', body: 'Store your licenses, OSHA cards, and trade certs in one place.', cta: 'Add cert' },
+    'passport-certs': { title: 'Licenses and certs', body: 'Store your licenses, OSHA cards, and trade certs in one place.' },
     'passport-private': { title: 'Private Passport', body: 'Save private job logs, videos, and receipts visible only to you.', cta: 'New private post' },
     'crews-join': { title: 'Crews', body: 'Join a local trade crew or start one for your shop, union, or class.', cta: 'Start a crew' },
     // v118: Proof, Search, Me

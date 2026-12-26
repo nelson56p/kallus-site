@@ -3146,6 +3146,7 @@ body.bare:has(.kl-share){background:var(--kl-ground)}
 .lw-pill.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-b)}
 .lw-pill.bad{color:var(--bad);background:var(--bad-bg);border-color:var(--bad-b)}
 .lw-pill.none{color:#525965;background:#f1f2f4;border-color:#dde0e5}
+.lw-empty{margin:2px 2px 0;padding:16px 16px;border:1px solid var(--line);border-radius:14px;background:#fff;color:#525965;font-size:14px;line-height:1.45;text-align:center}
 .lw-acts{display:grid;gap:10px;margin-top:14px}
 .lw-acts .btn{min-height:48px;height:48px;border-radius:14px;font-size:15px}
 .lw-acts .btn.lw-add:not(.gold):not(.danger):not(.ok):not(.bad):not(.del-solid),.lw-acts .btn.lw-add:not(.gold):hover{background:#0a0a0c;border-color:#0a0a0c;color:#fff}
