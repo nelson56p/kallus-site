@@ -11606,7 +11606,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   let tipOffFlag = true;
   const tipGone = (id) => { const s = tipRead(meId()); return (tipOffFlag && s._off === true) || !!s[id]; };
   // v119: Passport Work queue pacing. After a Work-tab tip is dismissed or used, the next one waits 24 hours (never back-to-back).
-  const WORK_TIPS = ['passport-collections', 'passport-qr', 'passport-travel'];
+  const WORK_TIPS = ['passport-licenses', 'passport-collections', 'passport-qr', 'passport-travel']; // v147: licenses discovery leads the Work queue
   const TIP_WAIT_MS = 24 * 60 * 60 * 1000;
   const tipWrite = (s) => { try { const uid = meId(); if (uid) localStorage.setItem(TIP_PREFIX + uid, JSON.stringify(s)); } catch {} };
   const tipPace = (id) => { if (!WORK_TIPS.includes(id)) return; const s = tipRead(meId()); s.passportWaitUntil = Date.now() + TIP_WAIT_MS; s.passportPacedFor = id; tipWrite(s); };
@@ -11620,9 +11620,12 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     'compose-walkthrough': { title: 'Videos and private saves', body: 'Film a jobsite video up to 3 minutes, or choose 🔒 Only me · private Passport to keep a post just for you.', cta: 'Use Only me' },
     'passport-collections': { title: 'Collections', body: 'Group jobs into Collections so GCs and clients can browse by project.', cta: 'New collection' },
     'passport-qr': { title: 'Passport QR code', body: 'Put your Passport on your truck, quote, or resume with a scannable QR code.', cta: 'View QR' },
-    'passport-travel': { title: 'Travel Mode', body: 'Heading out of town for work? Turn on Travel Mode so crews and GCs there can find you.', cta: 'Turn on Travel Mode' },
+    'passport-travel': { title: 'Travel Mode', body: 'Heading out of town for work? Turn on Travel Mode so local crews and GCs can find you — and check 50-state licensing reciprocity and board lead times before you roll out.', cta: 'Turn on Travel Mode' },
     'passport-tools': { title: 'Tools', body: 'List the smart tools and gear you run so crews and employers know what you bring to the site.', cta: 'Add tool' },
-    'passport-certs': { title: 'Licenses and certs', body: 'Store your licenses, OSHA cards, and trade certs in one place.' },
+    'passport-certs': { title: 'Licenses and certs', body: 'Store state licenses, OSHA cards, and trade certs — then check 50-state reciprocity or build an Out-of-State Prep Packet (PDF).', cta: 'Check reciprocity' },
+    // v147: discovery tips for the Certs tab (4 tabs over on Passport) and Dispatch licensing cues
+    'passport-licenses': { title: 'State licenses & reciprocity', body: 'Keep state trade licenses on your Passport, check 50-state reciprocity before traveling, and build an Out-of-State Prep Packet (PDF).', cta: 'Open Licenses & Certs' },
+    'dispatch-cues': { title: 'Dispatch & licensing cues', body: 'Browse open trade calls or post a dispatch for your crew. Out-of-state Electrical and Plumbing tickets also show your private licensing status.', cta: 'Check 50-state reciprocity' },
     'passport-private': { title: 'Private Passport', body: 'Save private job logs, videos, and receipts visible only to you.', cta: 'New private post' },
     'crews-join': { title: 'Crews', body: 'Join a local trade crew or start one for your shop, union, or class.', cta: 'Start a crew' },
     // v118: Proof, Search, Me
@@ -11687,6 +11690,8 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     const items = work.length + posts.filter((p) => !work.some((w) => w.postId === p.id)).length;
     if (!PC || PC.cols.me === undefined) return null; // collections still loading: wait rather than flash a lower tip
     const cols = (PC.cols.me || []).length;
+    // v147: workers with no saved licenses/certs yet discover the Certs tab from Work (paced like the other Work tips)
+    if (Array.isArray(S.pp.credentials) && S.pp.credentials.length === 0 && !tipGone('passport-licenses')) return 'passport-licenses';
     if (items >= 2 && cols === 0 && !tipGone('passport-collections')) return 'passport-collections';
     if (items >= 1 && !tipGone('passport-qr')) return 'passport-qr';
     if (!S.trip && S.tripFor === meId() && !tipGone('passport-travel')) return 'passport-travel';
@@ -11724,6 +11729,13 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     }
     // v118: Search. Hide as soon as a query is typed or a filter is set.
     if (S.route === 'search') {
+      // v147: Dispatch tab gets its own tip (private out-of-state licensing cues); other tabs keep the Search tip.
+      if (S.search?.tab === 'dispatch') {
+        if (tipGone('dispatch-cues')) return null;
+        const row = v.querySelector('.srch-row'); if (!row || !v.querySelector('#sq')) return null;
+        const tabs = v.querySelector('.stabs'); if (!tabs) return null;
+        return { id: 'dispatch-cues', place: (tip) => { const chips = v.querySelector('.srch-active'); (chips || tabs).after(tip); } };
+      }
       if (tipGone('search-discover')) return null;
       const row = v.querySelector('.srch-row'); if (!row || !v.querySelector('#sq')) return null;
       if ((S.search?.q || '').trim() || (v.querySelector('#sq').value || '').trim()) return null;
@@ -11807,7 +11819,13 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     else if (id === 'passport-qr') ACTIONS['open-stickers']({});
     else if (id === 'passport-travel') ACTIONS['trip-edit']({});
     else if (id === 'passport-tools') ACTIONS['tl-add']({});
-    else if (id === 'passport-certs') setState((s) => { s.sheet = { key: 'add-cred' }; });
+    else if (id === 'passport-certs' || id === 'dispatch-cues') { if (typeof openReciprocityChecker === 'function') openReciprocityChecker({}); }
+    else if (id === 'passport-licenses') {
+      const btn = document.querySelector('#view .pt-tabs .pt-tab[data-t="certs"]');
+      if (btn && typeof ACTIONS['pt-tab'] === 'function') ACTIONS['pt-tab']({ k: btn.dataset.k || 'me', t: 'certs' });
+      else { S.ppTab = S.ppTab || {}; S.ppTab.me = 'certs'; render(); }
+      const on = document.querySelector('#view .pt-tabs .pt-tab[data-t="certs"]'); if (on) on.focus({ preventScroll: true });
+    }
     else if (id === 'passport-private') { S.compose.onlyMe = true; S.compose.crewId = null; go('#/compose'); }
     else if (id === 'crews-join') go('#/crews/new');
     else if (id === 'proof-browse-city') setState((s) => { s.sheet = { key: 'loc-pick' }; });
