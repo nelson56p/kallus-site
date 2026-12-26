@@ -3237,3 +3237,63 @@ input[type="date"],.sheet input[type="date"],.co-form .field input[type="date"]{
   .kl-pp-ti .kl-tstats div:first-child{padding-left:0}
   .kl-pp-ti .kl-tstats span{font-size:9.5px;letter-spacing:.04em}
 }
+
+
+/* ===== v146: Phase 2 — All 50 US States + DC Licensing & Reciprocity Engine ===== */
+.lw-acts .lw-recip{background:#f7f8fa;border:1px solid #d5dae2;color:#0a0a0c;font-weight:700}
+.lw-acts .lw-recip:hover{background:#eef0f4;border-color:#bfc6d1}
+.rc-sheet{gap:12px}
+.rc-controls{display:grid;gap:10px}
+.rc-controls .field{margin:0;min-width:0}
+.rc-controls select.input{min-height:44px;width:100%;max-width:100%;box-sizing:border-box}
+.rc-seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px;border-radius:12px;background:#f1f3f6;border:1px solid #e1e5eb}
+.rc-seg-b{min-height:44px;border:0;border-radius:9px;background:transparent;color:#4b5260;font-weight:700;font-size:14px;cursor:pointer;transition:background .15s,color .15s}
+.rc-seg-b.on{background:#0a0a0c;color:#fff;box-shadow:0 1px 3px rgba(10,10,12,.16)}
+.rc-card{background:#fff;border:1px solid #dde1e7;border-radius:16px;padding:16px;box-shadow:0 1px 2px rgba(10,10,12,.04),0 10px 24px -18px rgba(10,10,12,.22);display:grid;gap:10px;min-width:0}
+.rc-card.ok{border-color:#bfe3cd;background:linear-gradient(180deg,#f6fcf8 0%,#fff 46%)}
+.rc-card.warn{border-color:#f0d4a4;background:linear-gradient(180deg,#fffbf2 0%,#fff 46%)}
+.rc-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.rc-pill{display:inline-flex;align-items:center;font-size:11.5px;font-weight:700;border-radius:999px;padding:4px 10px;border:1px solid #dde0e5;line-height:1.2;white-space:nowrap}
+.rc-pill.ok{color:#1d6b43;background:#e8f5ee;border-color:#bfe3cd}
+.rc-pill.warn{color:#9a5800;background:#fff3dd;border-color:#f0d4a4}
+.rc-pill.neutral{color:#4b5260;background:#f1f3f6;border-color:#d8dde6}
+.rc-kicker{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.12em;color:#525965}
+.rc-headline{margin:0;font-size:17px;line-height:1.3;font-weight:800;color:#0a0a0c;overflow-wrap:anywhere}
+.rc-summary{margin:0;font-size:13.5px;line-height:1.5;color:#3d4450}
+.rc-lead-warn{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:12px;background:#fff3dd;border:1px solid #ecc684;color:#7a4500;font-size:12.5px;line-height:1.45;font-weight:600}
+.rc-lead-warn .i{width:16px;height:16px;flex:none;margin-top:1px}
+.rc-lead-warn.compact{padding:8px 10px;font-size:12px}
+.rc-meta{display:grid;gap:8px;padding-top:8px;border-top:1px solid #eceff3}
+.rc-meta-k,.rc-states-k{display:block;font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.12em;color:#666f7d;text-transform:uppercase;margin-bottom:3px}
+.rc-meta-v{display:block;font-size:13px;font-weight:600;color:#0a0a0c;line-height:1.35}
+.rc-states{display:grid;gap:10px;padding-top:8px;border-top:1px solid #eceff3}
+.rc-chips{display:flex;flex-wrap:wrap;gap:5px}
+.rc-chip{font-family:var(--mono);font-size:11.5px;font-weight:700;padding:3px 7px;border-radius:6px;background:#f3f4f7;border:1px solid #dfe3ea;color:#272c36}
+.rc-chip.hit{background:#e8f5ee;border-color:#98d3b0;color:#145a36}
+.rc-check-wrap{padding-top:8px;border-top:1px solid #eceff3}
+.rc-checklist{margin:4px 0 0;padding-left:18px;display:grid;gap:5px;font-size:13px;line-height:1.45;color:#2f3540}
+.rc-acts{display:grid;gap:8px}
+.rc-acts .btn{min-height:46px;height:auto;padding:11px 14px;border-radius:12px;font-size:14px;text-align:center;line-height:1.3;white-space:normal}
+.rc-acts .rc-btn-sec{background:#fff;border:1px solid #cdd3dc;color:#0a0a0c;font-weight:700}
+.rc-acts .rc-btn-sec:hover{background:#f5f6f8}
+.rc-disc{margin:0;font-size:11.5px;line-height:1.45;color:#606875;text-align:center}
+
+/* Inline Travel Mode reciprocity card */
+.rc-inline{margin-top:2px;padding:12px 14px;border-radius:14px;background:#f8f9fb;border:1px solid #dde2ea;display:grid;gap:8px;min-width:0}
+.rc-inline.ok{background:#f4fbf7;border-color:#bfe3cd}
+.rc-inline.warn{background:#fffaf0;border-color:#f0d4a4}
+.rc-inline-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.rc-mini-seg{display:inline-flex;gap:3px;padding:2px;border-radius:8px;background:rgba(10,10,12,.06)}
+.rc-mini-b{min-height:30px;padding:0 9px;border:0;border-radius:6px;background:transparent;color:#4b5260;font-size:11.5px;font-weight:700;cursor:pointer}
+.rc-mini-b.on{background:#0a0a0c;color:#fff}
+.rc-inline-t{font-size:14px;font-weight:800;color:#0a0a0c;line-height:1.3}
+.rc-inline-s{margin:0;font-size:12.5px;line-height:1.45;color:#454c59}
+.rc-inline-link{justify-self:start;display:inline-flex;align-items:center;min-height:44px;padding:0 4px;border:0;background:transparent;color:#0a0a0c;font-size:13px;font-weight:800;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+
+/* Private Out-of-State Licensing Cue on Dispatch Tickets */
+.kl-disp-lic{margin-top:10px;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:700;line-height:1.3;box-sizing:border-box;text-align:left}
+.kl-disp-lic.ok{background:#edf8f1;border:1px solid #bfe3cd;color:#175f39}
+.kl-disp-lic.warn{background:#fffaf0;border:1px solid #edd29f;color:#7a4500;cursor:pointer}
+.kl-disp-lic.warn:hover{background:#fff3dc;border-color:#e2bd78}
+.kl-disp-lic-txt{min-width:0;overflow-wrap:anywhere}
+.kl-disp-lic-priv{flex:none;font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.78;white-space:nowrap}

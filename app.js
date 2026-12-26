@@ -3180,7 +3180,7 @@ function licenseWalletHtml(list) {
   const creds = list || [];
   return `${lwStrip(creds)}
   ${creds.length ? `<div class="lw-cards">${creds.map(lwCard).join('')}</div>` : `<p class="lw-empty">No licenses or certs yet. Add your state licenses and trade certs to keep them on your Passport.</p>`}
-  <div class="lw-acts"><button class="btn lw-add block" type="button" data-action="open-sheet" data-sheet="add-cred">${icon('i-plus')} Add state license or cert</button><button class="btn lw-packet block" type="button" data-action="lw-packet">${icon('i-print')} Build Out-of-State Packet (PDF)</button><p class="lw-packet-note xs">Private to you · Application prep packet, not a license.</p></div>
+  <div class="lw-acts"><button class="btn lw-add block" type="button" data-action="open-sheet" data-sheet="add-cred">${icon('i-plus')} Add state license or cert</button><button class="btn lw-packet block" type="button" data-action="lw-packet">${icon('i-print')} Build Out-of-State Packet (PDF)</button><button class="btn lw-recip block" type="button" data-action="lw-recip-open">${icon('i-shield')} Check Out-of-State Reciprocity (50 States)</button><p class="lw-packet-note xs">Private to you · Reference &amp; prep tools, not a license.</p></div>
   <p class="lw-privacy xs">${icon('i-lock')}<span>${LW_PRIVACY}</span></p>`;
 }
 function lwStateOptions(sel, blank) {
@@ -7521,9 +7521,10 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
     return sheetHead(S.trip ? 'Edit your trip' : 'Plan a trip') + '<form data-form="trip-save" class="stack" novalidate>'
       + '<p class="sm muted" style="margin:0">Where are you headed for work? Anywhere works, like Queenstown, NZ.</p>'
       + '<div class="field"><label for="tr-c">Town or city</label><input id="tr-c" name="city" class="input" data-place="tr" value="' + val('city', t.city) + '" placeholder="Start typing, like Queenstown" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="done" maxlength="80" required></div>'
-      + '<div class="g2"><div class="field"><label for="tr-r">State / region</label><input id="tr-r" name="region" class="input" value="' + val('region', t.region) + '" placeholder="Otago" maxlength="40"></div><div class="field"><label for="tr-k">Country</label><input id="tr-k" name="country" class="input" value="' + val('country', t.country) + '" placeholder="US" maxlength="56"></div></div>'
-      + ''
+      + '<div class="g2"><div class="field"><label for="tr-r">State / region</label><input id="tr-r" name="region" class="input" list="tr-us-states" value="' + val('region', t.region) + '" placeholder="WY, ID, Otago…" maxlength="40"></div><div class="field"><label for="tr-k">Country</label><input id="tr-k" name="country" class="input" value="' + val('country', t.country) + '" placeholder="US" maxlength="56"></div></div>'
+      + '<datalist id="tr-us-states">' + US_STATES.map(([k, n]) => '<option value="' + k + '">' + esc(n) + '</option>').join('') + '</datalist>'
       + '<div class="g2 g2-dates"><div class="field"><label for="tr-a">Arriving</label><input id="tr-a" name="arrive" type="date" class="input" value="' + val('arrive', t.arrive) + '" min="' + today() + '" required></div><div class="field"><label for="tr-l">Available until</label><input id="tr-l" name="leave" type="date" class="input" value="' + val('leave', t.leave) + '" min="' + today() + '" required></div></div>'
+      + '<div id="tr-recip-slot">' + lwTravelRecipHtml(F.region ?? t.region ?? '', F.country ?? t.country ?? '', F.arrive ?? t.arrive ?? '') + '</div>'
       + '<label class="check-row"><input type="checkbox" name="available" id="tr-av" ' + ((F.available ?? t.available) ? 'checked' : '') + '> Available for work while I’m there</label>'
       + '<div class="field"><label for="tr-n">Note (optional)</label><input id="tr-n" name="note" class="input" value="' + val('note', t.note) + '" maxlength="140" placeholder="Looking for framing work, 3 months"></div>'
       + '<label class="check-row"><input type="checkbox" name="showDates" id="tr-sd" ' + ((F.showDates ?? (t.showDates !== false)) ? 'checked' : '') + '> Show my exact dates (off: people just see you’re visiting)</label>'
@@ -10240,14 +10241,15 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       { id: 'dp_1', company_id: 'co_jj', posted_by: 'u_jess', kind: 'open_for_work', title: 'Open for framing · Jun 10 – Jun 28 · Bozeman', trade: 'carpentry', city: 'Bozeman', start_date: '2027-06-10', end_date: '2027-06-28', crew_size: 4, pay_rate: null, details: '4-person framing crew available for custom homes, additions and garages. Walls, floors, roof framing. Photos of our work are on our company page.', status: 'open', created_at: ago(5), updated_at: ago(5) },
       { id: 'dp_2', company_id: 'co_gt', posted_by: 'u_marcus', kind: 'need_trade', title: 'Need HVAC install tech for 3-week commercial retrofit · Billings', trade: 'hvac', city: 'Billings', start_date: '2027-01-11', end_date: '2027-01-29', crew_size: 2, pay_rate: '$38–$45/hr', details: 'Rooftop unit swap and duct modifications on a two-story office. EPA 608 preferred. Monday–Friday, 7am start.', status: 'open', created_at: ago(9), updated_at: ago(9) },
       { id: 'dp_3', company_id: 'co_bb', posted_by: 'u_tess', kind: 'need_trade', title: 'Need framer for 3-week custom build · Bozeman', trade: 'carpentry', city: 'Bozeman', start_date: '2027-06-07', end_date: '2027-06-25', crew_size: 3, pay_rate: '$40–$48/hr', details: 'Second story and roof framing on a custom home off Sourdough Rd. Looking for a framing crew or experienced framers.', status: 'open', created_at: ago(14), updated_at: ago(14) },
-      { id: 'dp_4', company_id: 'co_hc', posted_by: 'u_hannah', kind: 'open_for_work', title: 'Open for plumbing rough-in · Feb 1 – Feb 19 · Bozeman', trade: 'plumbing', city: 'Bozeman', start_date: '2027-02-01', end_date: '2027-02-19', crew_size: 2, pay_rate: null, details: 'Two-person crew open for residential rough-in and top-out.', status: 'open', created_at: ago(26), updated_at: ago(26) },
+      { id: 'dp_4', company_id: 'co_hc', posted_by: 'u_hannah', kind: 'open_for_work', title: 'Open for plumbing rough-in · Feb 1 – Feb 19 · Bozeman, MT', trade: 'plumbing', city: 'Bozeman, MT', start_date: '2027-02-01', end_date: '2027-02-19', crew_size: 2, pay_rate: null, details: 'Two-person crew open for residential rough-in and top-out.', status: 'open', created_at: ago(26), updated_at: ago(26) },
+      { id: 'dp_6', company_id: 'co_bb', posted_by: 'u_tess', kind: 'need_trade', title: 'Need journeyman electrician for 4-week commercial build-out · Jackson, WY', trade: 'electrical', city: 'Jackson, WY', start_date: '2027-02-08', end_date: '2027-03-05', crew_size: 2, pay_rate: '$52–$58/hr', details: 'Commercial tenant improvement, 400A service gear and EMT conduit rough-in. Per diem available.', status: 'open', created_at: ago(3), updated_at: ago(3) },
       { id: 'dp_5', company_id: 'co_gt', posted_by: 'u_marcus', kind: 'need_trade', title: 'Need sheet metal fabricator · Billings', trade: 'hvac', city: 'Billings', start_date: '2026-12-01', end_date: '2026-12-12', crew_size: 1, pay_rate: '$36/hr', details: 'Duct fabrication for a restaurant build-out.', status: 'filled', created_at: ago(300), updated_at: ago(280) },
     ];
-    return { v: 2, companies, members, photos, dispatch };
+    return { v: 3, companies, members, photos, dispatch };
   }
   function coDemoDb() {
     let db = null; try { db = JSON.parse(localStorage.getItem(CO_DEMO_KEY) || 'null'); } catch {}
-    if (!db || db.v !== 2) { db = coDemoSeed(); coDemoSave(db); }
+    if (!db || db.v !== 3) { db = coDemoSeed(); coDemoSave(db); }
     return db;
   }
   function coDemoSave(db) { try { localStorage.setItem(CO_DEMO_KEY, JSON.stringify(db)); } catch {} }
@@ -10513,6 +10515,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       + (d.details ? '<p class="sm co-disp-d">' + esc(d.details) + '</p>' : '')
       + (connect ? '<div class="co-disp-a">' + connect + '</div>' : '')
       + closedBar + acts
+      + lwDispatchLicCue(d, co, manage)
       + '<div class="kl-disp-note">Posted by company · Confirm pay &amp; terms directly.</div>'
       + '</article>';
   }
@@ -12269,3 +12272,207 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
 document.addEventListener('input', (e) => { const f = e.target?.closest?.('form[data-form="edit-post"]'); if (!f || !S.editPost) return; editPostSync(S.editPost); if (S.editPost.error && !S.editPost.errorFromValidation && e.target.id !== 'epe-c') { /* keep save error until next save */ } editPostPaint(); });
 document.addEventListener('change', (e) => { const f = e.target?.closest?.('form[data-form="edit-post"]'); if (!f || !S.editPost) return; editPostSync(S.editPost); editPostPaint(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target?.id === 'epe-c' && S.sheet?.key === 'edit-post') { e.preventDefault(); ACTIONS['ep-loc-apply']?.(); } });
+
+
+// ===== v146: Phase 2 — All 50 US States + DC Licensing & Reciprocity Engine (Global-ready) =====
+function lwDefaultTrade(explicit) {
+  const KL = window.KallusLicensing;
+  if (!KL) return 'electrical';
+  if (explicit) { const t = KL.normalizeTrade(explicit); if (t) return t; }
+  const meT = KL.normalizeTrade(S.me?.trade);
+  if (meT) return meT;
+  const creds = S.pp?.credentials || [];
+  for (const c of creds) { const ct = KL.normalizeTrade(c.trade) || KL.normalizeTrade(c.name); if (ct) return ct; }
+  return 'electrical';
+}
+
+function lwDefaultDestRegion(explicit) {
+  const KL = window.KallusLicensing;
+  if (!KL) return 'WY';
+  if (explicit) { const j = KL.getJurisdiction(explicit, 'US'); if (j) return j.code; }
+  if (S.trip?.region) { const j = KL.getJurisdiction(S.trip.region, S.trip.country || 'US'); if (j) return j.code; }
+  const homeCode = KL.parseRegionFromLocation(S.me?.city, S.me?.region) || (S.pp?.credentials || []).map((c) => KL.getJurisdiction(c.region, 'US')?.code).find(Boolean) || 'MT';
+  return homeCode === 'WY' ? 'MT' : 'WY';
+}
+
+function openReciprocityChecker({ region, trade, arrivalDate } = {}) {
+  const destRegion = lwDefaultDestRegion(region);
+  const tradeKey = lwDefaultTrade(trade);
+  S.recip = { region: destRegion, trade: tradeKey, arrivalDate: arrivalDate || null };
+  sheetKey = null;
+  setState((s) => { s.sheet = { key: 'lw-recip' }; });
+  // Ensure worker's own credentials are loaded when opening from Search -> Dispatch before visiting Passport
+  if (meId() && !S.pp && typeof KallusAPI?.getPassport === 'function') {
+    KallusAPI.getPassport(meId()).then((pp) => {
+      if (pp && !S.pp) { S.pp = pp; if (S.sheet?.key === 'lw-recip') { sheetKey = null; render(); } }
+    }).catch(() => {});
+  }
+}
+
+function lwRecipSheet() {
+  const KL = window.KallusLicensing;
+  if (!KL) return sheetHead('State Licensing & Reciprocity') + '<p class="sm muted">Licensing rules are still loading. Refresh and try again.</p>';
+  const rc = S.recip || { region: lwDefaultDestRegion(), trade: lwDefaultTrade(), arrivalDate: null };
+  const ev = KL.evaluate({
+    destRegion: rc.region,
+    destCountry: 'US',
+    trade: rc.trade,
+    credentials: S.pp?.credentials || [],
+    arrivalDate: rc.arrivalDate,
+  });
+  if (!ev) return sheetHead('State Licensing & Reciprocity') + '<p class="sm muted">Pick a US state to view licensing rules.</p>';
+
+  const stateOpts = US_STATES.map(([k, n]) => '<option value="' + k + '"' + (k === ev.dest.code ? ' selected' : '') + '>' + esc(n) + ' (' + k + ')</option>').join('');
+  const jmChips = ev.reciprocalStates.journeyman.length
+    ? '<div class="rc-states-grp"><span class="rc-states-k">JOURNEYMAN RECIPROCITY (' + ev.reciprocalStates.journeyman.length + ')</span><div class="rc-chips">'
+      + ev.reciprocalStates.journeyman.map((st) => '<span class="rc-chip' + (ev.homeJurisdiction?.code === st ? ' hit' : '') + '">' + esc(st) + '</span>').join('') + '</div></div>'
+    : '';
+  const msChips = ev.reciprocalStates.master.length
+    ? '<div class="rc-states-grp"><span class="rc-states-k">MASTER RECIPROCITY (' + ev.reciprocalStates.master.length + ')</span><div class="rc-chips">'
+      + ev.reciprocalStates.master.map((st) => '<span class="rc-chip' + (ev.homeJurisdiction?.code === st ? ' hit' : '') + '">' + esc(st) + '</span>').join('') + '</div></div>'
+    : '';
+  const leadWarn = ev.leadTimeWarning
+    ? '<div class="rc-lead-warn" role="status">' + icon('i-clock') + '<span>' + esc(ev.leadTimeWarning) + '</span></div>'
+    : '';
+  const boardMeta = ev.rule.scope === 'statewide'
+    ? '<div class="rc-meta"><div><span class="rc-meta-k">OFFICIAL BOARD</span><span class="rc-meta-v">' + esc(ev.rule.boardName) + '</span></div>'
+      + (ev.rule.leadTimeWeeks ? '<div><span class="rc-meta-k">TYPICAL PROCESSING</span><span class="rc-meta-v">' + esc(ev.rule.leadTimeWeeks) + '</span></div>' : '') + '</div>'
+    : '<div class="rc-meta"><div><span class="rc-meta-k">AUTHORITY</span><span class="rc-meta-v">' + esc(ev.rule.boardName) + '</span></div></div>';
+  const checklistHtml = ev.checklist?.length
+    ? '<div class="rc-check-wrap"><span class="rc-states-k">WHAT TO PREPARE</span><ul class="rc-checklist">'
+      + ev.checklist.map((item) => '<li>' + esc(item) + '</li>').join('') + '</ul></div>'
+    : '';
+
+  const boardBtn = ev.rule.boardUrl
+    ? '<a class="btn gold block rc-btn" href="' + esc(ev.rule.boardUrl) + '" target="_blank" rel="noopener noreferrer">Open ' + esc(ev.dest.name) + ' Licensing Board (.gov) ↗</a>'
+    : '';
+  const lgsBtn = ev.homeJurisdiction && ev.homeRule?.verificationUrl && ev.status !== 'already_licensed'
+    ? '<a class="btn block rc-btn-sec" href="' + esc(ev.homeRule.verificationUrl) + '" target="_blank" rel="noopener noreferrer">Request Letter of Good Standing (' + esc(ev.homeJurisdiction.name) + ') ↗</a>'
+    : '';
+  const pdfBtn = meId()
+    ? '<button class="btn block rc-btn-sec" type="button" data-action="lw-packet">' + icon('i-print') + ' Build Out-of-State Packet (PDF)</button>'
+    : '';
+
+  return sheetHead('State Licensing & Reciprocity')
+    + '<div class="stack rc-sheet">'
+    + '<div class="rc-controls">'
+    + '<div class="field"><label for="rc-region">Destination state (All 50 + DC)</label><select id="rc-region" class="input" data-rc="region">' + stateOpts + '</select></div>'
+    + '<div class="rc-seg" role="tablist" aria-label="Trade">'
+    + '<button type="button" class="rc-seg-b' + (ev.tradeKey === 'electrical' ? ' on' : '') + '" role="tab" aria-selected="' + (ev.tradeKey === 'electrical' ? 'true' : 'false') + '" data-action="lw-recip-trade" data-trade="electrical">Electrical</button>'
+    + '<button type="button" class="rc-seg-b' + (ev.tradeKey === 'plumbing' ? ' on' : '') + '" role="tab" aria-selected="' + (ev.tradeKey === 'plumbing' ? 'true' : 'false') + '" data-action="lw-recip-trade" data-trade="plumbing">Plumbing</button>'
+    + '</div></div>'
+    + '<section class="rc-card ' + esc(ev.tone) + '" aria-live="polite">'
+    + '<div class="rc-card-top"><span class="rc-pill ' + esc(ev.tone) + '">' + esc(ev.badge) + '</span><span class="rc-kicker">' + esc(ev.dest.code) + ' · ' + esc(ev.tradeName.toUpperCase()) + '</span></div>'
+    + '<h3 class="rc-headline">' + esc(ev.headline) + '</h3>'
+    + '<p class="rc-summary">' + esc(ev.summary) + '</p>'
+    + leadWarn
+    + boardMeta
+    + (jmChips || msChips ? '<div class="rc-states">' + jmChips + msChips + '</div>' : '')
+    + checklistHtml
+    + '</section>'
+    + '<div class="rc-acts">' + boardBtn + lgsBtn + pdfBtn + '</div>'
+    + '<p class="rc-disc">Reference only · Not legal advice or a license. Confirm current requirements directly with the destination state board. Verified Dec 2026.</p>'
+    + '</div>';
+}
+
+function lwTravelRecipHtml(region, country, arrive) {
+  const KL = window.KallusLicensing;
+  if (!KL) return '';
+  const c = String(country || 'US').trim().toUpperCase();
+  if (c && c !== 'US' && c !== 'USA' && c !== 'UNITED STATES') return '';
+  const dest = KL.getJurisdiction(region, 'US');
+  if (!dest) return '';
+  const trade = S.travelRecipTrade || lwDefaultTrade();
+  const ev = KL.evaluate({
+    destRegion: dest.code,
+    destCountry: 'US',
+    trade,
+    credentials: S.pp?.credentials || [],
+    arrivalDate: arrive || null,
+  });
+  if (!ev) return '';
+  const leadWarn = ev.leadTimeWarning
+    ? '<div class="rc-lead-warn compact" role="status">' + icon('i-clock') + '<span>' + esc(ev.leadTimeWarning) + '</span></div>'
+    : '';
+  return '<div class="rc-inline ' + esc(ev.tone) + '">'
+    + '<div class="rc-inline-top">'
+    + '<span class="rc-pill ' + esc(ev.tone) + '">' + esc(ev.badge) + '</span>'
+    + '<div class="rc-mini-seg" role="group" aria-label="Licensing trade">'
+    + '<button type="button" class="rc-mini-b' + (trade === 'electrical' ? ' on' : '') + '" data-action="tr-recip-trade" data-trade="electrical">Electrical</button>'
+    + '<button type="button" class="rc-mini-b' + (trade === 'plumbing' ? ' on' : '') + '" data-action="tr-recip-trade" data-trade="plumbing">Plumbing</button>'
+    + '</div></div>'
+    + '<div class="rc-inline-t">' + esc(ev.headline) + '</div>'
+    + '<p class="rc-inline-s">' + esc(ev.rule.notes) + '</p>'
+    + leadWarn
+    + '<button type="button" class="rc-inline-link" data-action="lw-recip-open" data-region="' + esc(ev.dest.code) + '" data-trade="' + esc(ev.tradeKey) + '" data-arrive="' + esc(arrive || '') + '">View full ' + esc(ev.dest.code) + ' board checklist →</button>'
+    + '</div>';
+}
+
+function lwSyncTravelRecip() {
+  const slot = document.getElementById('tr-recip-slot');
+  if (!slot) return;
+  const r = document.getElementById('tr-r')?.value || '';
+  const k = document.getElementById('tr-k')?.value || '';
+  const a = document.getElementById('tr-a')?.value || '';
+  slot.innerHTML = lwTravelRecipHtml(r, k, a);
+}
+
+function lwDispatchLicCue(d, co, manage) {
+  if (!meId() || manage || !window.KallusLicensing) return '';
+  const KL = window.KallusLicensing;
+  const reg = KL.parseRegionFromLocation(d.city || co.city, d.region || co.region);
+  if (!reg) return '';
+  const trade = KL.normalizeTrade(d.trade) || KL.normalizeTrade(S.me?.trade);
+  if (!trade) return '';
+  const ev = KL.evaluate({ destRegion: reg, destCountry: 'US', trade, credentials: S.pp?.credentials || [] });
+  if (!ev) return '';
+  if (ev.status === 'already_licensed') {
+    return '<div class="kl-disp-lic ok" aria-label="Private to you: licensed in ' + esc(reg) + '"><span class="kl-disp-lic-txt">✓ Licensed in ' + esc(reg) + '</span><span class="kl-disp-lic-priv">Only visible to you</span></div>';
+  }
+  return '<button type="button" class="kl-disp-lic warn" data-action="lw-recip-open" data-region="' + esc(reg) + '" data-trade="' + esc(trade) + '"><span class="kl-disp-lic-txt">Out-of-state · Check ' + esc(reg) + ' licensing →</span><span class="kl-disp-lic-priv">Private</span></button>';
+}
+
+{
+  const rs146 = renderSheet;
+  renderSheet = (sh) => {
+    if (sh?.key === 'lw-recip') return lwRecipSheet();
+    return rs146(sh);
+  };
+  Object.assign(ACTIONS, {
+    'lw-recip-open': (d) => {
+      openReciprocityChecker({
+        region: d?.region || undefined,
+        trade: d?.trade || undefined,
+        arrivalDate: d?.arrive || undefined,
+      });
+    },
+    'lw-recip-trade': (d) => {
+      if (!d?.trade) return;
+      S.recip = { ...(S.recip || { region: lwDefaultDestRegion(), arrivalDate: null }), trade: d.trade };
+      sheetKey = null;
+      render();
+    },
+    'tr-recip-trade': (d) => {
+      if (!d?.trade) return;
+      S.travelRecipTrade = d.trade;
+      lwSyncTravelRecip();
+    },
+  });
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t?.dataset?.rc === 'region') {
+      S.recip = { ...(S.recip || { trade: lwDefaultTrade(), arrivalDate: null }), region: t.value };
+      sheetKey = null;
+      render();
+      return;
+    }
+    if (t && (t.id === 'tr-r' || t.id === 'tr-k' || t.id === 'tr-a' || t.id === 'tr-c')) lwSyncTravelRecip();
+  });
+  document.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t && (t.id === 'tr-r' || t.id === 'tr-k' || t.id === 'tr-a')) lwSyncTravelRecip();
+  });
+  document.addEventListener('click', (e) => {
+    if (e.target?.closest?.('[data-place-pick="tr-c"]')) setTimeout(lwSyncTravelRecip, 20);
+  });
+}
