@@ -2070,7 +2070,7 @@ function scheduleIdlePrefetch() {
   if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 2000 });
   else setTimeout(run, 1200);
 }
-// Company sign-up switch: false = the Company (hiring only) option on Create account and onboarding shows greyed out
+// Company sign-up switch: false = the Company (hiring only) option on onboarding shows greyed out (v154: Create account has no role picker)
 // as "Coming soon", and new members are Tradespeople. Existing Company accounts (kind 'employer') are unaffected.
 // To reopen Company sign-up: set this to true AND set private.app_settings 'company_signup_enabled' to 'true' (migration 025).
 const COMPANY_SIGNUP_ENABLED = false;
@@ -3643,11 +3643,7 @@ function viewAuth() {
       <button class="btn ghost block" type="button" data-action="magic-link">Email me a sign-in link instead</button>
       <button class="clink xs au-forgot" type="button" data-action="forgot-pw" style="align-self:center">Forgot password?</button></form>`
     : `<form data-form="sign-up" class="stack section">
-      <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">I’m joining as</legend><div class="g2">
-        <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="worker" checked class="sr-only"><b style="color:var(--ink)">🛠 Tradesperson</b><div class="xs muted">Anyone who does the work: show it on Proof, build your Passport, get found</div></label>
-        ${companySoon() ? `<div class="card role-card soon" aria-disabled="true"><input type="radio" name="kind" value="employer" disabled class="sr-only" tabindex="-1"><b>🏢 Company</b> <span class="pill tiny soon-tag">Coming soon</span><div class="xs muted">Hiring only. No Passport, just jobs and crew search</div></div>`
-        : `<label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="employer" class="sr-only"><b style="color:var(--ink)">🏢 Company</b><div class="xs muted">Hiring only. No Passport, just jobs and crew search</div></label>`}</div></fieldset>
-      <p class="xs muted" style="margin:-4px 0 0">${companySoon() ? 'Employee, owner-operator or self-employed? Everyone joins as a Tradesperson. If you hire, turn on Hiring later to post jobs.' : 'Employee, owner-operator or self-employed? Pick Tradesperson. You can turn on Hiring later and still post jobs.'}</p>
+      <p class="xs muted su-co-hint" style="margin:0">Running a crew or shop? Add your Company page anytime inside your Passport.</p>
       <div class="field"><label for="su-name">Full name (real names only)</label><input id="su-name" name="displayName" class="input" autocomplete="name" required minlength="2" maxlength="80"></div>
       <div class="field"><label for="su-email">Email</label><input id="su-email" name="email" type="email" class="input" autocomplete="email" required></div>
       <div class="field"><label for="su-pw">Password (8+ characters, with a letter and a number)</label><input id="su-pw" name="password" type="password" class="input" autocomplete="new-password" required minlength="8"></div>
@@ -4952,7 +4948,7 @@ const FORMS = {
   'sign-in': async (fd) => { try { await KallusAPI.signIn({ email: fd.get('email').trim(), password: fd.get('password') }); S.authMsg = null; } catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); } },
   'sign-up': async (fd, form) => {
     if (!agreeCheck(form)) return;   // consent gate: no account without the box ticked
-    try { const r = await KallusAPI.signUp({ agreed: true, email: fd.get('email').trim(), password: fd.get('password'), displayName: fd.get('displayName').trim(), kind: COMPANY_SIGNUP_ENABLED && fd.get('kind') === 'employer' ? 'employer' : 'worker' });
+    try { const r = await KallusAPI.signUp({ agreed: true, email: fd.get('email').trim(), password: fd.get('password'), displayName: fd.get('displayName').trim(), kind: 'worker' });
       if (!r.needsConfirm) recordTos('signup');   // v115: instant session -> log acceptance now (email-confirm sign-ups are logged at account creation and re-checked on first sign-in)
       setState((s) => { s.authTab = 'signin'; s.authMsg = { text: r.needsConfirm ? `Almost there! We sent a confirmation link to ${fd.get('email').trim()}. Open it on this device to finish.` : 'Account created.' }; }); }
     catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); }
