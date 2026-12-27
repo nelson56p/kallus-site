@@ -2802,12 +2802,7 @@ function syncCrewForm(form) {
   form.querySelectorAll('.cf-count').forEach((el) => { const k = el.dataset.for; el.textContent = `${String(d[k] || '').length}/${k === 'name' ? 40 : 90}`; });
 }
 function klCrewTradeTex(trade) {
-  const t = String(trade || '').toLowerCase();
-  if (['hvac', 'solar'].includes(t)) return 'hvac';
-  if (['welding', 'ironwork', 'millwright'].includes(t)) return 'welding';
-  if (['electrical', 'lineman', 'elevator'].includes(t)) return 'electrical';
-  if (['plumbing', 'pipefitting'].includes(t)) return 'plumbing';
-  return 'concrete';
+  return klTradePhotoKey(trade);
 }
 function klCrewHeroBanner(c, posts) {
   const tex = klCrewTradeTex(c?.trade);
@@ -3454,13 +3449,21 @@ function viewConfirm() {
       <p class="xs muted" style="margin:0;text-align:center">No account needed. Each link works once and expires in ${CONFIG.confirmLinkDays} days. Confirming is a statement that you supervised this work.</p>
     </form>${demoBack}`;
 }
+function klTradePhotoKey(trade) {
+  const t = String(trade || '').toLowerCase().trim();
+  if (t === 'hvac' || /\bhvac\b/.test(t)) return 'hvac';
+  if (['welding', 'ironwork', 'millwright'].includes(t) || /weld|ironwork|millwright/.test(t)) return 'welding';
+  if (['electrical', 'lineman', 'elevator', 'solar'].includes(t) || /electric|lineman|solar/.test(t)) return 'electrical';
+  if (['plumbing', 'pipefitting'].includes(t) || /plumb|pipefit/.test(t)) return 'plumbing';
+  if (['concrete', 'masonry'].includes(t) || /concrete|mason/.test(t)) return 'concrete';
+  return 'timber';
+}
+function klTradePhotoSrc(key) {
+  const k = ['timber', 'electrical', 'welding', 'plumbing', 'hvac', 'concrete'].includes(key) ? key : 'timber';
+  return '/layers/cover-' + k + '-v151.webp';
+}
 function klShareTradeLayer(trade) {
-  const t = String(trade || '').toLowerCase();
-  if (t === 'hvac') return '/layers/hvac-trade-v139.svg?v=139';
-  if (t === 'welding' || t === 'ironwork' || t === 'millwright') return '/layers/welding-trade-v139.svg?v=139';
-  if (t === 'electrical' || t === 'lineman' || t === 'solar') return '/layers/electrical-trade-v139.svg?v=139';
-  if (t === 'plumbing' || t === 'pipefitting') return '/layers/plumbing-trade-v139.svg?v=139';
-  return '/layers/concrete-trade-v139.svg?v=139';
+  return klTradePhotoSrc(klTradePhotoKey(trade));
 }
 function klInitials(name) {
   const parts = String(name || 'K').trim().split(/\s+/).filter(Boolean);
@@ -10608,12 +10611,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
 
   // v139: day-one company banners use a trade-matched brushed-graphite texture (original line art).
   function coTradeTex(trade) {
-    const t = String(trade || '').toLowerCase();
-    if (['hvac', 'solar'].includes(t)) return 'hvac';
-    if (['welding', 'ironwork', 'millwright'].includes(t)) return 'welding';
-    if (['electrical', 'lineman', 'elevator'].includes(t)) return 'electrical';
-    if (['plumbing', 'pipefitting'].includes(t)) return 'plumbing';
-    return 'concrete';
+    return klTradePhotoKey(trade);
   }
   // A hero photo that fails to load falls back to the trade texture underneath (no broken-image icon).
   document.addEventListener('error', (e) => { const t = e.target; if (t && t.classList && t.classList.contains('kl-hero-img')) { const m = t.parentElement; t.remove(); if (m && m.parentElement) m.parentElement.classList.remove('has-photo'); } }, true);
@@ -12519,18 +12517,13 @@ function lwDispatchLicCue(d, co, manage) {
 // cover_url: null/empty = Auto (latest work photo, else trade texture) · 'preset:<trade>' = built-in backdrop
 // · storage path (or demo /demo/…, data:image in Demo Mode) = chosen photo. Everything is allowlisted on read.
 (function klCoverModule() {
-  const CV_PRESETS = [['concrete', 'Timber / Concrete'], ['electrical', 'Electrical'], ['welding', 'Welding'], ['plumbing', 'Plumbing'], ['hvac', 'HVAC']];
+  const CV_PRESETS = [['timber', 'Timber'], ['electrical', 'Electrical'], ['welding', 'Welding'], ['plumbing', 'Plumbing'], ['hvac', 'HVAC'], ['concrete', 'Concrete']];
   const CV_PRESET_KEYS = CV_PRESETS.map((p) => p[0]);
   const CV_PATH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[A-Za-z0-9][A-Za-z0-9._\/-]{0,180}\.(?:jpg|jpeg|png|webp)$/i;
   const CV_DEMO = /^\/demo\/(?:showcase|work|tools)\/[a-z0-9-]+\.webp$/;
   const CV_DATA = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/;
-  const CV_LAYER = (k) => '/layers/' + k + '-trade-v139.svg?v=139';
-  const cvTexOf = (trade) => { const t = String(trade || '').toLowerCase();
-    if (t === 'hvac') return 'hvac';
-    if (['welding', 'ironwork', 'millwright'].includes(t)) return 'welding';
-    if (['electrical', 'lineman', 'solar', 'elevator'].includes(t)) return 'electrical';
-    if (['plumbing', 'pipefitting'].includes(t)) return 'plumbing';
-    return 'concrete'; };
+  const CV_LAYER = (k) => klTradePhotoSrc(CV_PRESET_KEYS.includes(k) ? k : klTradePhotoKey(k));
+  const cvTexOf = (trade) => klTradePhotoKey(trade);
 
   /** Allowlisted cover value → { kind:'auto' } | { kind:'preset', key } | { kind:'photo', value, src } */
   function klCoverParse(v) {
@@ -12558,17 +12551,12 @@ function lwDispatchLicCue(d, co, manage) {
   /** Company hero: returns { tex, cover } where cover is an escaped <img src> or ''. */
   window.klCoverCompany = function (cover, autoCover, trade) {
     const c = klCoverParse(cover);
-    if (c.kind === 'preset') return { tex: c.key, cover: '' };
+    if (c.kind === 'preset') return { tex: c.key, cover: klTradePhotoSrc(c.key) };
     if (c.kind === 'photo') { const s = coImgSafe(c.src); return s ? { tex: coTexSafe(trade), cover: s } : { tex: coTexSafe(trade), cover: autoCover }; }
     return { tex: coTexSafe(trade), cover: autoCover };
   };
   function coImgSafe(src) { const s = String(src || ''); if (CV_DEMO.test(s) || (!LIVE && CV_DATA.test(s))) return esc(s); return safeImg(s); }
-  function coTexSafe(trade) { const t = String(trade || '').toLowerCase();
-    if (['hvac', 'solar'].includes(t)) return 'hvac';
-    if (['welding', 'ironwork', 'millwright'].includes(t)) return 'welding';
-    if (['electrical', 'lineman', 'elevator'].includes(t)) return 'electrical';
-    if (['plumbing', 'pipefitting'].includes(t)) return 'plumbing';
-    return 'concrete'; }
+  function coTexSafe(trade) { return klTradePhotoKey(trade); }
 
   // ---- stored value of a displayed photo src (reverse of pubUrl / mUrl) ----
   function cvValueFromSrc(src) {
@@ -12683,9 +12671,9 @@ function lwDispatchLicCue(d, co, manage) {
     if (upload) { bg = '<img class="cv-pv-img" src="' + esc(upload) + '" alt="">'; label = 'New photo'; }
     else {
       const c = klCoverParse(sel);
-      if (c.kind === 'preset') { bg = '<img class="cv-pv-tex" src="' + CV_LAYER(c.key) + '" alt="">'; label = CV_PRESETS.find((p) => p[0] === c.key)[1] + ' backdrop'; }
+      if (c.kind === 'preset') { bg = '<img class="cv-pv-tex" src="' + CV_LAYER(c.key) + '" alt="">'; label = CV_PRESETS.find((p) => p[0] === c.key)[1] + ' photo'; }
       else if (c.kind === 'photo') { bg = '<img class="cv-pv-tex" src="' + CV_LAYER(cvTexOf(ctx.trade)) + '" alt=""><img class="cv-pv-img" src="' + esc(c.src) + '" alt="">'; label = ctx.photos.some((p) => p.value === c.value) ? 'From your work photos' : 'Your uploaded photo'; }
-      else { bg = '<img class="cv-pv-tex" src="' + CV_LAYER(cvTexOf(ctx.trade)) + '" alt="">' + (ctx.auto ? '<img class="cv-pv-img" src="' + esc(ctx.auto.src) + '" alt="">' : ''); label = ctx.auto ? 'Auto · latest work photo' : 'Auto · trade backdrop'; }
+      else { bg = '<img class="cv-pv-tex" src="' + CV_LAYER(cvTexOf(ctx.trade)) + '" alt="">' + (ctx.auto ? '<img class="cv-pv-img" src="' + esc(ctx.auto.src) + '" alt="">' : ''); label = ctx.auto ? 'Auto · latest work photo' : 'Auto · trade photo'; }
     }
     const ini = klInitials(ctx.name);
     return '<div class="cv-prev" aria-live="polite"><div class="cv-pv-media" aria-hidden="true">' + bg + '<div class="cv-pv-fade"></div></div>'
@@ -12701,8 +12689,11 @@ function lwDispatchLicCue(d, co, manage) {
     const tile = (val, label, inner, on, sub) => '<button type="button" class="cv-tile' + (on ? ' on' : '') + '" data-action="cover-pick" data-v="' + esc(val) + '" aria-pressed="' + (on ? 'true' : 'false') + '">'
       + '<span class="cv-th">' + inner + (on ? '<span class="cv-ck" aria-hidden="true">' + icon('i-check') + '</span>' : '') + '</span><span class="cv-lb">' + esc(label) + '</span>' + (sub ? '<span class="cv-sub">' + esc(sub) + '</span>' : '') + '</button>';
     const autoInner = ctx.auto ? '<img src="' + esc(ctx.auto.src) + '" alt="" loading="lazy"><img class="cv-th-tex under" src="' + CV_LAYER(cvTexOf(ctx.trade)) + '" alt="">' : '<img class="cv-th-tex" src="' + CV_LAYER(cvTexOf(ctx.trade)) + '" alt="">';
-    const tiles = [tile('auto', 'Auto', autoInner, sel === null, ctx.auto ? 'Latest work photo' : 'Trade backdrop')]
-      .concat(CV_PRESETS.map(([k, l]) => tile('preset:' + k, l, '<img class="cv-th-tex" src="' + CV_LAYER(k) + '" alt="" loading="lazy">', sel === 'preset:' + k)));
+    const autoOn = sel === null;
+    const autoTile = '<button type="button" class="cv-tile cv-auto' + (autoOn ? ' on' : '') + '" data-action="cover-pick" data-v="auto" aria-pressed="' + (autoOn ? 'true' : 'false') + '">'
+      + '<span class="cv-th">' + autoInner + (autoOn ? '<span class="cv-ck" aria-hidden="true">' + icon('i-check') + '</span>' : '') + '</span>'
+      + '<span class="cv-auto-copy"><span class="cv-lb">Auto</span><span class="cv-sub">' + (ctx.auto ? 'Latest work photo' : 'Trade photo') + '</span></span></button>';
+    const tiles = CV_PRESETS.map(([k, l]) => tile('preset:' + k, l, '<img class="cv-th-tex" src="' + CV_LAYER(k) + '" alt="" loading="lazy">', sel === 'preset:' + k));
     const known = (v) => !v || v === '__upload__' || String(v).startsWith('preset:') || ctx.photos.some((p) => p.value === v);
     const savedParsed = klCoverParse(st.sel);
     const currentUpload = !st.upload && savedParsed.kind === 'photo' && !known(st.sel)
@@ -12717,8 +12708,9 @@ function lwDispatchLicCue(d, co, manage) {
       + '<label class="btn gold cv-upload' + (st.busy ? ' is-busy' : '') + '">' + cvIcon + ' <span>' + (st.upload ? 'Choose a different photo' : 'Upload custom photo') + '</span><input type="file" accept="image/*" class="sr-only" data-cv-file ' + (st.busy ? 'disabled' : '') + '></label>'
       + '<p class="xs muted cv-hint">Resized on your phone and location data removed before upload.</p>'
       + currentUpload
-      + '<div class="cv-h"><h3>Choose a backdrop</h3></div>'
-      + '<div class="cv-grid" role="group" aria-label="Choose a backdrop">' + tiles.join('') + '</div>'
+      + '<div class="cv-h"><h3>Choose a trade photo</h3></div>'
+      + autoTile
+      + '<div class="cv-grid" role="group" aria-label="Trade photo backdrops">' + tiles.join('') + '</div>'
       + strip
       + '<div class="cv-err sm" role="alert"' + (st.err ? '' : ' hidden') + '>' + esc(st.err || '') + '</div>'
       + '<div class="cv-actions"><button class="btn gold block" type="button" data-action="cover-save"' + (st.busy ? ' disabled aria-busy="true"' : '') + '>' + (st.busy ? '<span class="cv-spin" aria-hidden="true"></span> Saving…' : 'Save cover') + '</button>'
@@ -12734,14 +12726,14 @@ function lwDispatchLicCue(d, co, manage) {
       try {
         if (sh && sh.key === 'edit-profile' && typeof html === 'string' && S.me) {
           const c = klCoverParse(S.me.coverUrl);
-          const desc = c.kind === 'preset' ? CV_PRESETS.find((p) => p[0] === c.key)[1] + ' backdrop' : c.kind === 'photo' ? 'Custom photo' : 'Auto · latest work photo or trade backdrop';
+          const desc = c.kind === 'preset' ? CV_PRESETS.find((p) => p[0] === c.key)[1] + ' photo' : c.kind === 'photo' ? 'Custom photo' : 'Auto · latest work photo or trade photo';
           const row = '<div class="row cv-ep-row"><span class="cv-ep-ic" aria-hidden="true">' + cvIcon + '</span><div class="grow"><div class="sm" style="font-weight:700">Cover photo</div><div class="xs muted" style="margin:2px 0 0">' + esc(desc) + '</div></div><button class="btn small" type="button" data-action="cover-open" data-scope="passport">Change</button></div>';
           const anchor = '<input type="hidden" name="kind"';
           if (html.includes(anchor)) html = html.replace(anchor, row + anchor);
         }
         if (sh && sh.key === 'co-edit' && typeof html === 'string' && S.coPage?.isManager && S.coPage.company) {
           const c = klCoverParse(S.coPage.company.cover_url);
-          const desc = c.kind === 'preset' ? CV_PRESETS.find((p) => p[0] === c.key)[1] + ' backdrop' : c.kind === 'photo' ? 'Custom photo' : 'Auto · latest work photo or trade backdrop';
+          const desc = c.kind === 'preset' ? CV_PRESETS.find((p) => p[0] === c.key)[1] + ' photo' : c.kind === 'photo' ? 'Custom photo' : 'Auto · latest work photo or trade photo';
           const row = '<div class="row cv-ep-row"><span class="cv-ep-ic" aria-hidden="true">' + cvIcon + '</span><div class="grow"><div class="sm" style="font-weight:700">Cover photo</div><div class="xs muted" style="margin:2px 0 0">' + esc(desc) + '</div></div><button class="btn small" type="button" data-action="cover-open" data-scope="company" data-id="' + esc(S.coPage.company.id) + '">Change</button></div>';
           const anchor = '<div class="field"><label for="co-name">';
           if (html.includes(anchor)) html = html.replace(anchor, row + anchor);
@@ -12796,7 +12788,7 @@ function lwDispatchLicCue(d, co, manage) {
       const box = t.parentElement; const hadTex = !!(box && box.querySelector('.kl-pp-blur-tex, .kl-sh-blur-tex'));
       const share = t.classList.contains('kl-sh-blur-img');
       t.remove();
-      if (box && !hadTex && !box.querySelector('img')) { const tex = document.createElement('img'); tex.className = share ? 'kl-sh-blur-tex' : 'kl-pp-blur-tex'; tex.alt = ''; tex.src = box.dataset.cvTex || '/layers/concrete-trade-v139.svg?v=139'; box.prepend(tex); }
+      if (box && !hadTex && !box.querySelector('img')) { const tex = document.createElement('img'); tex.className = share ? 'kl-sh-blur-tex' : 'kl-pp-blur-tex'; tex.alt = ''; tex.src = box.dataset.cvTex || klTradePhotoSrc('timber'); box.prepend(tex); }
       return;
     }
     if (t.closest('.cv-cur')) { t.parentElement.remove(); return; }

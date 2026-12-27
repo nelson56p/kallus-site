@@ -2823,11 +2823,12 @@ html.lp-on,html:has(body.lp-on){background:#0a0a0c}
 .kl-layered .kl-hero-media{position:absolute;inset:0;background-color:#1c1f24;background-position:center top;background-size:cover;background-repeat:no-repeat;
   -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 50%,rgba(0,0,0,.72) 66%,rgba(0,0,0,.28) 84%,transparent 100%);
   mask-image:linear-gradient(to bottom,#000 0%,#000 50%,rgba(0,0,0,.72) 66%,rgba(0,0,0,.28) 84%,transparent 100%)}
-.kl-layered .kl-tex-hvac .kl-hero-media{background-image:url("/layers/hvac-trade-v139.svg?v=139")}
-.kl-layered .kl-tex-welding .kl-hero-media{background-image:url("/layers/welding-trade-v139.svg?v=139")}
-.kl-layered .kl-tex-electrical .kl-hero-media{background-image:url("/layers/electrical-trade-v139.svg?v=139")}
-.kl-layered .kl-tex-plumbing .kl-hero-media{background-image:url("/layers/plumbing-trade-v139.svg?v=139")}
-.kl-layered .kl-tex-concrete .kl-hero-media{background-image:url("/layers/concrete-trade-v139.svg?v=139")}
+.kl-layered .kl-tex-timber .kl-hero-media{background-image:url("/layers/cover-timber-v151.webp")}
+.kl-layered .kl-tex-hvac .kl-hero-media{background-image:url("/layers/cover-hvac-v151.webp")}
+.kl-layered .kl-tex-welding .kl-hero-media{background-image:url("/layers/cover-welding-v151.webp")}
+.kl-layered .kl-tex-electrical .kl-hero-media{background-image:url("/layers/cover-electrical-v151.webp")}
+.kl-layered .kl-tex-plumbing .kl-hero-media{background-image:url("/layers/cover-plumbing-v151.webp")}
+.kl-layered .kl-tex-concrete .kl-hero-media{background-image:url("/layers/cover-concrete-v151.webp")}
 .kl-layered .kl-hero-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 42%;display:block}
 .kl-layered .kl-hero-fade{position:absolute;inset:0;
   background:
@@ -2930,8 +2931,8 @@ body.bare:has(.kl-share){background:var(--kl-ground)}
   -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 58%,rgba(0,0,0,.55) 80%,transparent 100%);
   mask-image:linear-gradient(to bottom,#000 0%,#000 58%,rgba(0,0,0,.55) 80%,transparent 100%)}
 .kl-sh-blur-img{width:124%;height:124%;object-fit:cover;object-position:50% 30%;filter:blur(16px) saturate(.85) brightness(.68);transform:translate(-9%,-7%) scale(1.08)}
-.kl-sh-blur-tex{width:100%;height:100%;object-fit:cover;opacity:.92}
-.kl-sh-blur:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,11,14,.32) 0%,rgba(10,11,14,.18) 42%,rgba(242,243,245,.58) 80%,var(--kl-ground) 100%)}
+.kl-sh-blur-tex{width:100%;height:100%;object-fit:cover;object-position:center 28%;opacity:1}
+.kl-sh-blur:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,9,12,.48) 0%,rgba(8,9,12,.24) 30%,rgba(10,11,14,.12) 50%,rgba(242,243,245,.58) 80%,var(--kl-ground) 100%)}
 .kl-sh-body{position:relative;z-index:1;padding:16px 14px 20px;max-width:680px;margin:0 auto;container-type:inline-size}
 
 /* Titanium Work Passport Card (rare dark card) */
@@ -3196,8 +3197,8 @@ input[type="date"],.sheet input[type="date"],.co-form .field input[type="date"]{
   -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 54%,rgba(0,0,0,.52) 78%,transparent 100%);
   mask-image:linear-gradient(to bottom,#000 0%,#000 54%,rgba(0,0,0,.52) 78%,transparent 100%)}
 .kl-pp-blur-img{width:124%;height:124%;object-fit:cover;object-position:50% 30%;filter:blur(16px) saturate(.88) brightness(.72);transform:translate(-9%,-7%) scale(1.08);display:block}
-.kl-pp-blur-tex{width:100%;height:100%;object-fit:cover;opacity:.92;display:block}
-.kl-pp-blur:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,11,14,.28) 0%,rgba(10,11,14,.16) 44%,rgba(242,243,245,.62) 82%,var(--bg,#f2f3f5) 100%)}
+.kl-pp-blur-tex{width:100%;height:100%;object-fit:cover;object-position:center 28%;opacity:1;display:block}
+.kl-pp-blur:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,9,12,.46) 0%,rgba(8,9,12,.22) 28%,rgba(10,11,14,.12) 48%,rgba(242,243,245,.62) 82%,var(--bg,#f2f3f5) 100%)}
 .kl-pp-ti{position:relative;z-index:1}
 .kl-pp-ti .kl-tname{font-size:21px;margin:0;color:#fff;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .kl-pp-ti .kl-tsub{margin-top:4px;color:#d5d0c6;font-weight:600;font-size:13.5px;line-height:1.35;word-break:break-word}
@@ -3380,3 +3381,15 @@ input[type="date"],.sheet input[type="date"],.co-form .field input[type="date"]{
 @media (prefers-reduced-motion:reduce){.cv-spin{animation-duration:1.6s}}
 /* v150: cover sheet close button meets the 44px touch target */
 dialog.sheet:has(.cv-sheet) .sheet-h .iconbtn{width:44px;height:44px}
+
+/* v151: editorial trade photographs. Auto sits as a full-width row above a balanced 3×2 grid. */
+.cv-tile.cv-auto{flex-direction:row;align-items:center;gap:12px;width:100%;padding:8px;border:1px solid var(--line2,#e3e6ea);border-radius:16px;background:#fff;text-align:left;min-height:72px}
+.cv-tile.cv-auto .cv-th{width:108px;flex:none;aspect-ratio:16/10}
+.cv-auto-copy{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0}
+.cv-tile.cv-auto .cv-lb{font-size:15px}
+.cv-tile.cv-auto .cv-sub{margin:0}
+.cv-tile.cv-auto.on{border-color:#c9a24d;box-shadow:0 0 0 1px #c9a24d}
+.cv-th img{object-position:center 28%}
+.cv-pv-media img.cv-pv-tex{object-position:center 28%}
+.kl-layered .kl-hero-media{background-position:center 28%}
+.kl-layered .kl-hero-img{object-position:center 28%}
