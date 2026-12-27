@@ -858,7 +858,7 @@ class MockAdapter {
   getPost(id, viewerId) { return this._io(() => { const p = this.db.posts.find((x) => x.id === id); if (!p || p.hidden) throw new Error('This post is no longer available'); return this._post(p, viewerId); }); }
   // listComments/addComment: see social layer (migration 011)
   toggleLike(postId, userId) { return this._io(() => { const i = this.db.likes.findIndex((l) => l.postId === postId && l.userId === userId); if (i >= 0) { this.db.likes.splice(i, 1); this.db.notifications = (this.db.notifications || []).filter((n) => !(n.kind === 'like' && n.actorId === userId && n.postId === postId && !n.readAt)); } else { this.db.likes.push({ postId, userId, createdAt: new Date().toISOString() }); const p = this.db.posts.find((x) => x.id === postId); if (p) this._notify(p.authorId, userId, 'like', { postId, snippet: p.body }); } return this._post(this.db.posts.find((p) => p.id === postId), userId); }); }
-  createPost(authorId, { category, body, tags = [], photos = [], crewId = null, hourEntryId = null, video = null, companyId = null, locationExplicit = false, city = null, region = null, lat = null, lng = null }) {
+  createPost(authorId, { category, body, tags = [], photos = [], crewId = null, hourEntryId = null, video = null, companyId = null, onlyMe = false, locationExplicit = false, city = null, region = null, lat = null, lng = null }) {
     return this._io(() => {
       const a = this._p(authorId);
       if (!a.identityVerified) throw new Error('Confirm your identity before posting — Proof is real names only');
@@ -866,9 +866,9 @@ class MockAdapter {
       if (!CATEGORIES[category]) throw new Error('Pick a category');
       if (hourEntryId && !this.db.hourEntries.some((e) => e.id === hourEntryId && e.workerId === authorId && e.status === 'confirmed')) throw new Error('You can only attach your own foreman-confirmed hours');
       const loc = locationExplicit ? { city: city || null, region: city ? (region || null) : null, lat: city && lat != null ? Math.round(lat * 100) / 100 : null, lng: city && lng != null ? Math.round(lng * 100) / 100 : null } : { city: a.city, region: a.region, lat: a.lat, lng: a.lng };
-      const p = { id: uid('p'), authorId, category, tags: tags.slice(0, 8), body: (body || '').trim().slice(0, 2000), photos: photos.slice(0, 4), trade: a.trade, ...loc, crewId, hourEntryId, companyId: companyId || null, createdAt: new Date().toISOString(), hidden: false, video: video ? { url: video.url, duration: video.duration } : null };
+      const p = { id: uid('p'), authorId, category, tags: tags.slice(0, 8), body: (body || '').trim().slice(0, 2000), photos: photos.slice(0, 4), trade: a.trade, ...loc, crewId, hourEntryId, companyId: companyId || null, createdAt: new Date().toISOString(), hidden: false, onlyMe: !!onlyMe, video: video ? { url: video.url, duration: video.duration } : null };
       this.db.posts.push(p);
-      if (companyId && photos.length && window.__coDemoAddPhotoFromPost) window.__coDemoAddPhotoFromPost(companyId, authorId, photos[0], p.body, p.id);
+      if (companyId && !onlyMe && (photos.length || video) && window.__coDemoAddPhotoFromPost) window.__coDemoAddPhotoFromPost(companyId, authorId, photos[0] || null, p.body, p.id, video || null);
       return this._post(p, authorId);
     });
   }
@@ -1717,8 +1717,9 @@ class SupabaseAdapter {
     try {
       const locCols = d.locationExplicit ? { location_explicit: true, city: d.city || null, region: d.city ? (d.region || null) : null, lat: d.city && d.lat != null ? d.lat : null, lng: d.city && d.lng != null ? d.lng : null } : {};
       const r = await this._q(this.sb.from('posts').insert({ author_id: authorId, category: d.category, body: d.body, tags: d.tags, photo_paths: photoPaths, crew_id: d.crewId, hour_entry_id: d.hourEntryId, company_id: d.onlyMe ? null : d.companyId || null, only_me: !!d.onlyMe, ...locCols, ...(clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : sv ? { video_provider: 'stream', stream_uid: sv.uid, video_duration: Math.round(sv.duration * 10) / 10 } : {}) }).select('id').single());
-      if (d.companyId && photoPaths.length && !d.onlyMe) {
-        await this.sb.from('company_photos').insert({ company_id: d.companyId, uploaded_by: authorId, photo_path: photoPaths[0], caption: (d.body || '').trim().slice(0, 140) || null, trade: S.me?.trade || null, city: d.locationExplicit ? (d.city || null) : (S.me?.city || null), post_id: r.id }).catch(() => {});
+      if (d.companyId && (photoPaths.length || clip || sv) && !d.onlyMe) {
+        // v152: Duo Proof video posts sync to the company page with their clip (poster = first photo).
+        await this.sb.from('company_photos').insert({ company_id: d.companyId, uploaded_by: authorId, photo_path: photoPaths[0] || null, caption: (d.body || '').trim().slice(0, 140) || null, trade: S.me?.trade || null, city: d.locationExplicit ? (d.city || null) : (S.me?.city || null), post_id: r.id, ...(clip ? { video_path: clip, video_duration: Math.round(d.video.duration * 10) / 10 } : sv ? { video_provider: 'stream', stream_uid: sv.uid, video_duration: Math.round(sv.duration * 10) / 10 } : {}) }).catch(() => {});
       }
       return this.getPost(r.id, authorId);
     }
@@ -1758,7 +1759,7 @@ class SupabaseAdapter {
       try {
         const locCols = d.locationExplicit ? { location_explicit: true, city: d.postCity || null, region: d.postCity ? (d.postRegion || null) : null, lat: d.postCity && d.postLat != null ? d.postLat : null, lng: d.postCity && d.postLng != null ? d.postLng : null } : {};
         postId = (await this._q(this.sb.from('posts').insert({ author_id: workerId, category: d.postCategory || 'work', body: d.postBody ?? v.description, tags: Domain.hashTags(v.tags), photo_paths: allPaths, crew_id: v.crewId, company_id: d.companyId || null, ...locCols, ...cv }).select('id').single())).id;
-        if (d.companyId && allPaths.length) await this.sb.from('company_photos').insert({ company_id: d.companyId, uploaded_by: workerId, photo_path: allPaths[0], caption: (d.postBody ?? v.description ?? '').trim().slice(0, 140) || null, trade: v.trade || null, city: v.town || null, post_id: postId }).catch(() => {});
+        if (d.companyId && !d.onlyMe && (allPaths.length || clip || sv)) await this.sb.from('company_photos').insert({ company_id: d.companyId, uploaded_by: workerId, photo_path: allPaths[0] || null, caption: (d.postBody ?? v.description ?? '').trim().slice(0, 140) || null, trade: v.trade || null, city: v.town || null, post_id: postId, ...cv }).catch(() => {});
       }
       catch (e) { console.warn('work → Vibe post', e); postFailed = true; }
     }
@@ -5517,7 +5518,7 @@ const WALK_MAX_LABEL = '3 minutes';
 const clipType = (t) => (/webm/.test(t || '') ? 'video/webm' : /quicktime/.test(t || '') ? 'video/quicktime' : 'video/mp4');
 const isClipFile = (f) => /^video\//.test(f?.type || '') || /\.(mp4|m4v|mov|webm)$/i.test(f?.name || '');
 const fmtDur = (x) => { const n = Math.max(0, Math.round(Number(x) || 0)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
-const safeClip = (u) => { const x = String(u || ''); return x.startsWith('blob:') || /^(https:\/\/kallus\.app)?\/api\/m\/c\//.test(x) || x.startsWith(`${CONFIG.supabaseUrl}/storage/v1/object/sign/post-clips/`) ? esc(x) : ''; };
+const safeClip = (u) => { const x = String(u || ''); return x.startsWith('blob:') || /^\/demo\/work\/[a-z0-9-]+\.mp4$/.test(x) || (!LIVE && /^data:video\/(mp4|webm|quicktime);base64,/.test(x)) || /^(https:\/\/kallus\.app)?\/api\/m\/c\//.test(x) || x.startsWith(`${CONFIG.supabaseUrl}/storage/v1/object/sign/post-clips/`) ? esc(x) : ''; };
 const SPK = (on) => on ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>'
   : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>';
 const FS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -10240,6 +10241,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       { id: 'cp_5', company_id: 'co_gt', uploaded_by: 'u_marcus', photo_path: '/demo/work/panel.webp', caption: 'Mechanical room controls and disconnects', trade: 'hvac', city: 'Billings', created_at: ago(70) },
       { id: 'cp_6', company_id: 'co_bb', uploaded_by: 'u_tess', photo_path: '/demo/showcase/crew-framing.webp', caption: 'Custom home framing in the Gallatin Valley', trade: 'carpentry', city: 'Bozeman', created_at: ago(50) },
       { id: 'cp_7', company_id: 'co_hc', uploaded_by: 'u_hannah', photo_path: '/demo/work/conduit.webp', caption: 'Rough-in for a new shop', trade: 'plumbing', city: 'Belgrade', created_at: ago(20) },
+      { id: 'cp_8', company_id: 'co_jj', uploaded_by: 'u_jess', photo_path: '/demo/work/weld.webp', caption: 'Welding the stair stringers on site', trade: 'carpentry', city: 'Bozeman', created_at: ago(8), video_url: '/demo/work/clip-v152.mp4', video_duration: 8 },
     ];
     const dispatch = [
       { id: 'dp_1', company_id: 'co_jj', posted_by: 'u_jess', kind: 'open_for_work', title: 'Open for framing · Jun 10 – Jun 28 · Bozeman', trade: 'carpentry', city: 'Bozeman', start_date: '2027-06-10', end_date: '2027-06-28', crew_size: 4, pay_rate: null, details: '4-person framing crew available for custom homes, additions and garages. Walls, floors, roof framing. Photos of our work are on our company page.', status: 'open', created_at: ago(5), updated_at: ago(5) },
@@ -10249,21 +10251,21 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       { id: 'dp_6', company_id: 'co_bb', posted_by: 'u_tess', kind: 'need_trade', title: 'Need journeyman electrician for 4-week commercial build-out · Jackson, WY', trade: 'electrical', city: 'Jackson, WY', start_date: '2027-02-08', end_date: '2027-03-05', crew_size: 2, pay_rate: '$52–$58/hr', details: 'Commercial tenant improvement, 400A service gear and EMT conduit rough-in. Per diem available.', status: 'open', created_at: ago(3), updated_at: ago(3) },
       { id: 'dp_5', company_id: 'co_gt', posted_by: 'u_marcus', kind: 'need_trade', title: 'Need sheet metal fabricator · Billings', trade: 'hvac', city: 'Billings', start_date: '2026-12-01', end_date: '2026-12-12', crew_size: 1, pay_rate: '$36/hr', details: 'Duct fabrication for a restaurant build-out.', status: 'filled', created_at: ago(300), updated_at: ago(280) },
     ];
-    return { v: 3, companies, members, photos, dispatch };
+    return { v: 4, companies, members, photos, dispatch };
   }
   function coDemoDb() {
     let db = null; try { db = JSON.parse(localStorage.getItem(CO_DEMO_KEY) || 'null'); } catch {}
-    if (!db || db.v !== 3) { db = coDemoSeed(); coDemoSave(db); }
+    if (!db || db.v !== 4) { db = coDemoSeed(); coDemoSave(db); }
     return db;
   }
   function coDemoSave(db) { try { localStorage.setItem(CO_DEMO_KEY, JSON.stringify(db)); } catch {} }
   window.__coDemoFind = (id) => { try { return coDemoDb().companies.find((c) => c.id === id) || null; } catch { return null; } };
-  window.__coDemoAddPhotoFromPost = (companyId, userId, photo, caption, postId) => {
+  window.__coDemoAddPhotoFromPost = (companyId, userId, photo, caption, postId, video = null) => {
     try {
       const db = coDemoDb();
       const src = photo?.src || '';
-      if (!src) return;
-      db.photos.unshift({ id: uid('cp'), company_id: companyId, uploaded_by: userId, post_id: postId || null, photo_path: src, caption: String(caption || '').slice(0, 140) || null, trade: null, city: null, created_at: new Date().toISOString() });
+      if (!src && !video) return;
+      db.photos.unshift({ id: uid('cp'), company_id: companyId, uploaded_by: userId, post_id: postId || null, photo_path: src || null, caption: String(caption || '').slice(0, 140) || null, trade: null, city: null, created_at: new Date().toISOString(), ...(video ? { video_url: video.url || '/demo/work/clip-v152.mp4', video_duration: Number(video.duration) || 8 } : {}) });
       coDemoSave(db);
     } catch {}
   };
@@ -10306,12 +10308,12 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     if (p.duoProof !== false) {
       const a = this._p(me);
       postId = uid('p');
-      this.db.posts.push({ id: postId, authorId: me, category: 'build', tags: [], body: (p.caption || '').trim() || ('Work photo with ' + (p.companyName || 'our team')), photos: [{ type: 'upload', src: p.src, alt: p.caption || 'Work photo' }], trade: p.trade || a?.trade || null, city: p.city || a?.city || null, region: a?.region || null, lat: a?.lat || null, lng: a?.lng || null, crewId: null, hourEntryId: null, companyId: id, createdAt: new Date().toISOString(), hidden: false, video: null });
+      this.db.posts.push({ id: postId, authorId: me, category: 'build', tags: [], body: (p.caption || '').trim() || ((p.video ? 'Work clip with ' : 'Work photo with ') + (p.companyName || 'our team')), photos: p.src ? [{ type: 'upload', src: p.src, alt: p.video ? 'Video clip' : (p.caption || 'Work photo') }] : [], trade: p.trade || a?.trade || null, city: p.city || a?.city || null, region: a?.region || null, lat: a?.lat || null, lng: a?.lng || null, crewId: null, hourEntryId: null, companyId: id, createdAt: new Date().toISOString(), hidden: false, video: p.video ? { url: p.video.url, duration: p.video.duration } : null });
     }
-    const row = { id: uid('cp'), company_id: id, uploaded_by: me, post_id: postId, photo_path: p.src, caption: p.caption || null, trade: p.trade || null, city: p.city || null, created_at: new Date().toISOString() };
+    const row = { id: uid('cp'), company_id: id, uploaded_by: me, post_id: postId, photo_path: p.src || null, caption: p.caption || null, trade: p.trade || null, city: p.city || null, created_at: new Date().toISOString(), ...(p.video ? { video_url: p.video.url, video_duration: Number(p.video.duration) || 1 } : {}) };
     db.photos.unshift(row); coDemoSave(db); return row;
   }); };
-  M.coDeletePhoto = function (pid, me) { return this._io(() => { const db = coDemoDb(); const p = db.photos.find((x) => x.id === pid); if (!p) return true; coDemoMgr(db, p.company_id, me); db.photos = db.photos.filter((x) => x.id !== pid); coDemoSave(db); return true; }); };
+  M.coDeletePhoto = function (pid, me) { return this._io(() => { const db = coDemoDb(); const p = db.photos.find((x) => x.id === pid); if (!p) return true; if (p.uploaded_by !== me) coDemoMgr(db, p.company_id, me); db.photos = db.photos.filter((x) => x.id !== pid); coDemoSave(db); return true; }); };
   M.coJoin = function (id, me) { return this._io(() => { const db = coDemoDb(); if (!db.members.some((m) => m.company_id === id && m.user_id === me)) db.members.push({ company_id: id, user_id: me, role: 'member' }); coDemoSave(db); return true; }); };
   M.coLeave = function (id, me) { return this._io(() => { const db = coDemoDb(); const c = db.companies.find((x) => x.id === id); if (c?.owner_id === me) throw new Error('The owner can’t leave their own company page'); db.members = db.members.filter((m) => !(m.company_id === id && m.user_id === me)); coDemoSave(db); return true; }); };
   M.coListDispatch = function (me, { kind = '', trade = '', city = '', q = '', companyId = null, includeClosed = false } = {}) { return this._io(() => {
@@ -10386,26 +10388,60 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     return { id, card_url: path };
   };
   SB_.coAddPhoto = async function (id, me, p) {
-    const path = await this.coUpload(p.src);
-    let postId = null;
+    const v = p.video || null;
+    const path = p.src ? await this.coUpload(p.src) : null;
+    let clip = null, sv = null, postId = null;
+    const dropUploads = async () => {
+      if (path) await this.sb.storage.from('post-photos').remove([path]).catch(() => {});
+      if (clip) await this.sb.storage.from('post-clips').remove([clip]).catch(() => {});
+      if (sv) await streamDelete(sv.uid).catch(() => {});
+    };
+    try {
+      if (v) {
+        if (v.provider === 'stream') {
+          const clipObj = { provider: 'stream', file: v.file, blob: v.file, duration: v.duration, uid: null, pendingUid: null };
+          try { await prepareClipForPost(clipObj); sv = { uid: clipObj.uid, duration: clipObj.duration || v.duration }; }
+          catch (e) {
+            const canFallback = !e?.cancelled && v.file && v.file.size <= CLIP_MAX_B && Number(v.duration) <= 15.5;
+            if (!canFallback) throw e;
+            clip = await this._uploadClip(me, v);
+          }
+        } else {
+          clip = await this._uploadClip(me, v);
+        }
+      }
+    } catch (e) { await dropUploads(); throw e; }
+    const vid = clip ? { video_path: clip, video_duration: Math.round(v.duration * 10) / 10 } : sv ? { video_provider: 'stream', stream_uid: sv.uid, video_duration: Math.round(sv.duration * 10) / 10 } : {};
     try {
       if (p.duoProof !== false) {
-        const bodyText = (p.caption || '').trim() || ('Work photo with ' + (p.companyName || 'our team'));
-        const pr = await this.sb.from('posts').insert({ author_id: me, category: 'build', body: bodyText, tags: [], photo_paths: [path], company_id: id }).select('id').single();
+        const bodyText = (p.caption || '').trim() || ((v ? 'Work clip with ' : 'Work photo with ') + (p.companyName || 'our team'));
+        const pr = await this.sb.from('posts').insert({ author_id: me, category: 'build', body: bodyText, tags: [], photo_paths: path ? [path] : [], company_id: id, ...vid }).select('id').single();
         if (!pr.error && pr.data?.id) postId = pr.data.id;
+        else if (v && pr.error) console.warn('company clip Duo Proof', pr.error.message);
       }
-      return await this._q(this.sb.from('company_photos').insert({ company_id: id, uploaded_by: me, photo_path: path, caption: p.caption || null, trade: p.trade || null, city: p.city || null, post_id: postId }).select('*').single());
+      return await this._q(this.sb.from('company_photos').insert({ company_id: id, uploaded_by: me, photo_path: path, caption: p.caption || null, trade: p.trade || null, city: p.city || null, post_id: postId, ...vid }).select('*').single());
     }
     catch (e) {
       if (postId) await this.sb.from('posts').delete().eq('id', postId).catch(() => {});
-      await this.sb.storage.from('post-photos').remove([path]).catch(() => {});
+      await dropUploads();
       throw e;
     }
   };
   SB_.coDeletePhoto = async function (pid) {
-    const rows = await this._q(this.sb.from('company_photos').delete().eq('id', pid).select('photo_path'));
-    const p = rows && rows[0] && rows[0].photo_path;
-    if (p && CO_PATH.test(p)) await this.sb.storage.from('post-photos').remove([p]).catch(() => {});
+    const rows = await this._q(this.sb.from('company_photos').delete().eq('id', pid).select('photo_path, video_path, stream_uid, post_id'));
+    const row = rows && rows[0];
+    const p = row && row.photo_path;
+    // Files a linked Duo Proof post still shows stay until that post is deleted.
+    if (p && CO_PATH.test(p) && !row.post_id) await this.sb.storage.from('post-photos').remove([p]).catch(() => {});
+    if (row && row.video_path) {
+      const [a, b, c] = await Promise.all([
+        this.sb.from('posts').select('id').eq('video_path', row.video_path).limit(1),
+        this.sb.from('work_entries').select('id').eq('video_path', row.video_path).limit(1),
+        this.sb.from('company_photos').select('id').eq('video_path', row.video_path).limit(1),
+      ]);
+      if (!a.error && !b.error && !c.error && !a.data?.length && !b.data?.length && !c.data?.length) await this.sb.storage.from('post-clips').remove([row.video_path]).catch(() => {});
+    }
+    if (row && row.stream_uid) await streamDelete(row.stream_uid).catch(() => {});   // server refuses while any post, entry or company clip still uses it
     return true;
   };
   SB_.coJoin = async function (id, me) { await this._q(this.sb.from('company_members').insert({ company_id: id, user_id: me })); return true; };
@@ -10437,7 +10473,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   }
   async function coHeroPhotoSrc(co, explicitPhotoSrc) {
     if (explicitPhotoSrc !== undefined) return explicitPhotoSrc;
-    const p = (S.coPage?.company?.id === co?.id && S.coPage?.photos?.[0]?.photo_path) || co?.hero_photo_path || null;
+    const p = (S.coPage?.company?.id === co?.id && (S.coPage?.photos || []).find((x) => x && x.photo_path)?.photo_path) || co?.hero_photo_path || null;
     if (!p) return null;
     if (/^(data:|blob:|https?:|\/)/.test(p)) return p;
     try { const sb = KallusAPI.adapter && KallusAPI.adapter.sb; if (LIVE && sb) { const { data } = await sb.storage.from('post-photos').createSignedUrl(p, 120); if (data?.signedUrl) return data.signedUrl; } } catch {}
@@ -10633,13 +10669,19 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       + (!mgr && c.owner_id !== meId() && meId() ? '<div class="co-msg"><button class="btn small" type="button" data-action="co-connect-co" data-id="' + esc(c.id) + '">' + icon('i-send') + ' Message company</button></div>' : '');
     const manageBar = mgr ? '<div class="co-owner card"><div class="xs muted" style="margin-bottom:8px">' + (P.isOwner ? 'You own this company page' : 'You manage this company page') + '</div><div class="row wrap" style="gap:8px">'
       + '<button class="btn small" type="button" data-action="co-edit" data-id="' + esc(c.id) + '">Edit page</button>'
-      + '<button class="btn small" type="button" data-action="co-add-photo" data-id="' + esc(c.id) + '">' + icon('i-camera') + ' Add work photo</button>'
+      + '<button class="btn small" type="button" data-action="co-add-photo" data-id="' + esc(c.id) + '">' + icon('i-camera') + ' Add photo / clip</button>'
       + '<button class="btn small cv-co-btn" type="button" data-action="cover-open" data-scope="company" data-id="' + esc(c.id) + '">' + klCoverIcon() + ' Cover photo</button>'
       + '<button class="btn small gold" type="button" data-action="co-post" data-id="' + esc(c.id) + '">' + icon('i-plus') + ' Post dispatch</button>'
       + '</div></div>' : '';
-    const gallery = '<section class="co-sec"><div class="sec-h"><h3>Work photos</h3>' + (photos.length ? '<span class="xs muted">' + photos.length + '</span>' : '') + '</div>'
-      + (photos.length ? '<div class="co-gal">' + photos.map((p) => { const up = p.uploader; const upAv = up ? avBox(up.display_name, up.color, up.avatar_url ? pubUrl(up.avatar_url) : null, 'xs') : ''; return '<figure class="co-ph"><button type="button" class="co-ph-b" data-action="co-photo" data-id="' + esc(p.id) + '" aria-label="' + esc(p.caption || 'Work photo') + '"><img src="' + coImg(coPhotoSrc(p.photo_path)) + '" alt="' + esc(p.caption || 'Work photo') + '" loading="lazy"></button>' + (p.caption || p.city ? '<figcaption class="xs">' + esc(p.caption || '') + (p.caption && p.city ? ' · ' : '') + (p.city ? '<span class="muted">' + esc(p.city) + '</span>' : '') + '</figcaption>' : '') + (up ? '<div class="co-ph-duo"><a class="co-ph-by" href="#/u/' + esc(up.id) + '">' + upAv + '<span class="ell">' + esc(up.display_name || 'Builder') + '</span></a>' + (p.post_id ? '<a class="duo-pill sm" href="#/post/' + esc(p.post_id) + '" title="Duo Proof" aria-label="Duo Proof">DUO</a>' : '<span class="duo-pill sm" title="Duo Proof">DUO</span>') + '</div>' : '') + '</figure>'; }).join('') + '</div>'
-        : '<div class="empty sm">' + (mgr ? 'Add jobsite photos so builders and crews can see your work.' : 'No work photos yet.') + '</div>') + '</section>';
+    const coIsClip = (p) => !!(p && (p.video_path || p.stream_uid || p.video_url));
+    const gallery = '<section class="co-sec"><div class="sec-h"><h3>Work photos &amp; clips</h3>' + (photos.length ? '<span class="xs muted">' + photos.length + '</span>' : '') + '</div>'
+      + (photos.length ? '<div class="co-gal">' + photos.map((p) => { const up = p.uploader; const upAv = up ? avBox(up.display_name, up.color, up.avatar_url ? pubUrl(up.avatar_url) : null, 'xs') : ''; const clip = coIsClip(p); const poster = p.photo_path ? coImg(coPhotoSrc(p.photo_path)) : '';
+        const media = poster ? '<img src="' + poster + '" alt="' + esc(p.caption || (clip ? 'Work clip' : 'Work photo')) + '" loading="lazy">'
+          : clip && (p.video_path || p.video_url) ? '<video class="co-ph-v" muted playsinline webkit-playsinline preload="metadata" src="' + safeClip(p.video_url || mUrl('c', p.video_path)) + '#t=0.1" tabindex="-1" aria-hidden="true"></video>'
+          : '<span class="co-ph-blank" aria-hidden="true"></span>';
+        const badge = clip ? '<span class="co-clip-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span><span class="co-clip-dur" aria-hidden="true">' + fmtDur(p.video_duration) + '</span>' : '';
+        return '<figure class="co-ph' + (clip ? ' is-clip' : '') + '"><button type="button" class="co-ph-b" data-action="co-photo" data-id="' + esc(p.id) + '" aria-label="' + esc((clip ? 'Play video clip' : 'Work photo') + (p.caption ? ': ' + p.caption : '') + (clip ? ', ' + fmtDur(p.video_duration) : '')) + '">' + media + badge + '</button>' + (p.caption || p.city ? '<figcaption class="xs">' + esc(p.caption || '') + (p.caption && p.city ? ' · ' : '') + (p.city ? '<span class="muted">' + esc(p.city) + '</span>' : '') + '</figcaption>' : '') + (up ? '<div class="co-ph-duo"><a class="co-ph-by" href="#/u/' + esc(up.id) + '">' + upAv + '<span class="ell">' + esc(up.display_name || 'Builder') + '</span></a>' + (p.post_id ? '<a class="duo-pill sm" href="#/post/' + esc(p.post_id) + '" title="Duo Proof" aria-label="Duo Proof">DUO</a>' : '<span class="duo-pill sm" title="Duo Proof">DUO</span>') + '</div>' : '') + '</figure>'; }).join('') + '</div>'
+        : '<div class="empty sm">' + (mgr ? 'Add jobsite photos or video clips so builders and crews can see your work.' : 'No work photos or clips yet.') + '</div>') + '</section>';
     const dispatchSec = '<section class="co-sec"><div class="sec-h"><h3>Project dispatch</h3>' + (mgr ? '<button class="clink xs" type="button" data-action="co-post" data-id="' + esc(c.id) + '">+ Post</button>' : '') + '</div>'
       + (disp.length ? '<div class="stack">' + disp.map((d) => coDispatchCard({ ...d, company: c }, { manage: mgr, showCompany: false })).join('') + '</div>' : '<div class="empty sm">No active listings right now.</div>') + '</section>';
     const me = meId();
@@ -10652,7 +10694,8 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       + '</section>';
     // v139 Wave 1: Refined Elevated Depth. Layered hero banner (latest work photo with a feathered fade,
     // or the brushed-graphite trade texture on day one) behind a floating logo and an elevated identity card.
-    const cvSel = klCoverCompany(c.cover_url, photos.length ? coImg(coPhotoSrc(photos[0].photo_path)) : '', c.trade);
+    const coStills = photos.filter((p) => p && p.photo_path);
+    const cvSel = klCoverCompany(c.cover_url, coStills.length ? coImg(coPhotoSrc(coStills[0].photo_path)) : '', c.trade);
     const cover = cvSel.cover;
     const tex = cvSel.tex;
     const hero = '<div class="kl-hero kl-tex-' + tex + (cover ? ' has-photo' : '') + '" aria-hidden="true"><div class="kl-hero-media">'
@@ -10808,23 +10851,51 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
         return sheetHead(d ? 'Edit listing' : 'Post dispatch') + coDispatchForm(d, sh.companyId);
       }
       if (sh.key === 'co-photo-add') {
-        const src = S.coPhotoDraft;
-        return sheetHead('Add work photo') + '<form data-form="co-photo-save" class="stack co-form" novalidate>'
-          + (src ? '<div class="co-ph-prev"><img src="' + coImg(src) + '" alt="Work photo preview"></div><label class="btn small">' + icon('i-camera') + ' Choose a different photo<input type="file" accept="image/*" class="sr-only" data-co-file="photo"></label>'
-            : '<label class="cp2-pick">' + icon('i-camera') + '<b>Choose a jobsite photo</b><span class="xs muted">Show builders and crews your real work</span><input type="file" accept="image/*" class="sr-only" data-co-file="photo"></label>')
-          + '<div class="field"><label for="cph-cap">Caption</label><input id="cph-cap" name="caption" class="input" maxlength="140" placeholder="Roof trusses set on a custom home"></div>'
+        const src = S.coPhotoDraft, cd = S.coClipDraft, kind = S.coMediaKind === 'video' ? 'video' : 'photo';
+        const seg = '<div class="seg co-media-seg" role="group" aria-label="Photo or video clip">'
+          + '<button type="button" data-action="co-media-kind" data-v="photo" aria-pressed="' + (kind === 'photo') + '">' + icon('i-camera') + ' Photo</button>'
+          + '<button type="button" data-action="co-media-kind" data-v="video" aria-pressed="' + (kind === 'video') + '"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="12.5" height="12" rx="2.5"/><path d="M15.5 10.5 21 7.5v9l-5.5-3"/></svg> Video clip</button></div>';
+        let pick;
+        if (kind === 'photo') {
+          pick = src ? '<div class="co-ph-prev"><img src="' + coImg(src) + '" alt="Work photo preview"></div><label class="btn small co-repick">' + icon('i-camera') + ' Choose a different photo<input type="file" accept="image/*" class="sr-only" data-co-file="photo"></label>'
+            : '<label class="cp2-pick">' + icon('i-camera') + '<b>Choose a jobsite photo</b><span class="xs muted">Show builders and crews your real work</span><input type="file" accept="image/*" class="sr-only" data-co-file="photo"></label>';
+        } else if (cd && cd.busy) {
+          pick = '<div class="cp2-pick co-clip-busy" role="status" aria-live="polite"><span class="co-spin" aria-hidden="true"></span><b>Preparing video…</b><span class="xs muted">Reading your clip and grabbing a preview frame</span></div>';
+        } else if (cd) {
+          pick = '<div class="co-ph-prev co-clip-prev"><img src="' + coImg(cd.poster) + '" alt="Video clip preview"><span class="co-clip-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span><span class="co-clip-dur">' + fmtDur(cd.duration) + '</span></div>'
+            + '<div class="row co-clip-meta"><span class="xs muted grow">Video clip · ' + fmtDur(cd.duration) + '</span><label class="btn small co-repick">Choose a different clip<input type="file" accept="video/*,.mp4,.mov,.m4v,.webm" class="sr-only" data-co-file="clip"></label></div>';
+        } else {
+          pick = '<label class="cp2-pick"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="12.5" height="12" rx="2.5"/><path d="M15.5 10.5 21 7.5v9l-5.5-3"/></svg><b>Choose a video clip</b><span class="xs muted">Jobsite clips up to ' + WALK_MAX_LABEL + '</span><input type="file" accept="video/*,.mp4,.mov,.m4v,.webm" class="sr-only" data-co-file="clip"></label>';
+        }
+        const busy = !!S.coMediaBusy;
+        return sheetHead('Add photo / clip') + '<form data-form="co-photo-save" class="stack co-form" novalidate>'
+          + seg + pick
+          + '<div class="field"><label for="cph-cap">Caption</label><input id="cph-cap" name="caption" class="input" maxlength="140" placeholder="' + (kind === 'video' ? 'Setting roof trusses on a custom home' : 'Roof trusses set on a custom home') + '"></div>'
           + coTradeField('cph-trade', S.coPage?.company?.trade || '')
           + '<div class="field"><label for="cph-city">City</label><input id="cph-city" name="city" class="input" maxlength="80" value="' + esc(S.coPage?.company?.city || '') + '"></div>'
           + '<label class="row sm co-duo-opt"><input type="checkbox" name="duoProof" value="1" checked><span>Also publish as <b>Duo Proof</b> to the Proof feed &amp; my Passport</span></label>'
+          + '<div class="co-up xs" id="co-up-status" role="status" aria-live="polite"' + (busy ? '' : ' hidden') + '>' + esc(S.coMediaStatus || '') + '</div>'
           + '<div class="co-err sm" role="alert" hidden></div>'
-          + '<button class="btn gold block" type="submit">Add photo</button></form>';
+          + '<button class="btn gold block" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Uploading…' : kind === 'video' ? 'Add clip' : 'Add photo') + '</button></form>';
       }
       if (sh.key === 'co-photo') {
         const p = (S.coPage?.photos || []).find((x) => x.id === sh.id); if (!p) return '';
-        return sheetHead('Work photo') + '<div class="stack"><div class="co-ph-prev big"><img src="' + coImg(coPhotoSrc(p.photo_path)) + '" alt="' + esc(p.caption || 'Work photo') + '"></div>'
+        const clip = !!(p.video_path || p.stream_uid || p.video_url);
+        const poster = p.photo_path ? coImg(coPhotoSrc(p.photo_path)) : '';
+        let media;
+        if (!clip) media = '<div class="co-ph-prev big"><img src="' + poster + '" alt="' + esc(p.caption || 'Work photo') + '"></div>';
+        else {
+          const stream = p.stream_uid && /^[a-f0-9]{32}$/.test(p.stream_uid);
+          const src = stream ? '' : safeClip(p.video_url || (p.video_path ? mUrl('c', p.video_path) : ''));
+          media = '<div class="co-ph-prev big co-lb-vid"><video class="co-lb-video" controls playsinline webkit-playsinline preload="metadata"' + (stream ? ' data-stream="' + p.stream_uid + '"' : '') + (poster ? ' poster="' + poster + '"' : '') + (src ? ' src="' + src + '"' : '') + ' aria-label="' + esc('Work clip' + (p.caption ? ': ' + p.caption : '') + ', ' + fmtDur(p.video_duration)) + '"></video></div>';
+        }
+        const up = p.uploader;
+        const canDelete = !!meId() && (!!S.coPage?.isManager || p.uploaded_by === meId());
+        return sheetHead(clip ? 'Work clip' : 'Work photo') + '<div class="stack">' + media
           + (p.caption ? '<p class="sm" style="margin:0">' + esc(p.caption) + '</p>' : '')
           + '<div class="xs muted">' + esc([tradeLabel(p.trade), p.city].filter(Boolean).join(' · ')) + '</div>'
-          + (S.coPage?.isManager ? '<button class="btn small danger" type="button" data-action="co-photo-delete" data-id="' + esc(p.id) + '">Delete photo</button>' : '') + '</div>';
+          + (up ? '<div class="co-lb-by"><a class="co-ph-by" href="#/u/' + esc(up.id) + '">' + avBox(up.display_name, up.color, up.avatar_url ? pubUrl(up.avatar_url) : null, 'xs') + '<span class="ell">' + esc(up.display_name || 'Builder') + '</span></a>' + (p.post_id ? '<a class="duo-pill sm" href="#/post/' + esc(p.post_id) + '" title="Duo Proof" aria-label="Open Duo Proof post">DUO</a>' : '') + '</div>' : '')
+          + (canDelete ? '<button class="btn small danger" type="button" data-action="co-photo-delete" data-id="' + esc(p.id) + '">' + (clip ? 'Delete clip' : 'Delete photo') + '</button>' : '') + '</div>';
       }
       return rs(sh);
     }; }
@@ -10889,21 +10960,67 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     await Promise.all([runSearch?.(), loadCoSearch()]);
     render();
   };
+  const coClipReset = () => { const c = S.coClipDraft; if (c?.url && c.url.startsWith('blob:')) { try { URL.revokeObjectURL(c.url); } catch {} } S.coClipDraft = null; };
   FORMS['co-photo-save'] = async (fd, form) => {
-    if (!S.coPhotoDraft) return coErr(form, 'Choose a photo first');
+    if (S.coMediaBusy) return;
+    const kind = S.coMediaKind === 'video' ? 'video' : 'photo';
+    if (kind === 'photo' && !S.coPhotoDraft) return coErr(form, 'Choose a photo first');
+    if (kind === 'video' && (!S.coClipDraft || S.coClipDraft.busy)) return coErr(form, S.coClipDraft?.busy ? 'Your video is still preparing' : 'Choose a video clip first');
     const t = coTrade(form, 'cph-trade'); if (t.err) return coErr(form, t.err);
     const cid = S.sheet?.companyId;
     const duo = !!fd.get('duoProof');
-    const out = await run(() => KallusAPI.coAddPhoto(cid, meId(), { src: S.coPhotoDraft, caption: String(fd.get('caption') || '').trim() || null, trade: t.v, city: String(fd.get('city') || '').trim() || null, duoProof: duo, companyName: S.coPage?.company?.name || '' }), duo ? 'Published as Duo Proof' : 'Work photo added');
+    const cd = S.coClipDraft;
+    const payload = { src: kind === 'video' ? cd.poster : S.coPhotoDraft, caption: String(fd.get('caption') || '').trim() || null, trade: t.v, city: String(fd.get('city') || '').trim() || null, duoProof: duo, companyName: S.coPage?.company?.name || '' };
+    if (kind === 'video') payload.video = { provider: LIVE ? 'stream' : 'local', file: cd.file, blob: cd.file, url: cd.url, duration: cd.duration, mime: cd.mime };
+    const btn = form.querySelector('button[type="submit"]'), st = form.querySelector('#co-up-status');
+    S.coMediaBusy = true; S.coMediaStatus = kind === 'video' ? 'Uploading your clip… Keep Kallus open until it finishes.' : 'Uploading your photo…';
+    if (btn) { btn.disabled = true; btn.textContent = 'Uploading…'; }
+    if (st) { st.hidden = false; st.textContent = S.coMediaStatus; }
+    let out;
+    try { out = await run(() => KallusAPI.coAddPhoto(cid, meId(), payload), duo ? 'Published as Duo Proof' : kind === 'video' ? 'Work clip added' : 'Work photo added'); }
+    finally {
+      S.coMediaBusy = false; S.coMediaStatus = '';
+      if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = kind === 'video' ? 'Add clip' : 'Add photo'; }
+      if (st && st.isConnected) st.hidden = true;
+    }
     if (!out) return;
-    S.coPhotoDraft = null; S.sheet = null; await reloadCompany(); if (S.coPage?.company) refreshCompanyCard(S.coPage.company); render();
+    S.coPhotoDraft = null; coClipReset(); S.coMediaKind = 'photo'; S.sheet = null; await reloadCompany(); if (S.coPage?.company) refreshCompanyCard(S.coPage.company); render();
   };
+
+  // v152: company clip picker. Same checks as Proof clips (type, size, up to 3 minutes) plus a poster frame.
+  let coClipSeq = 0;
+  async function coPickClip(file) {
+    if (!isClipFile(file)) { toast('Pick a video clip (MP4, MOV or WebM).', true); return; }
+    if (file.size > CLIP_SRC_MAX_B) { toast('That video is too big. Pick a shorter video.', true); return; }
+    const seq = ++coClipSeq;
+    coClipReset();
+    S.coMediaKind = 'video';
+    S.coClipDraft = { busy: true };
+    rerenderSheet();
+    const url = URL.createObjectURL(file); let meta = null;
+    try { meta = await clipMeta(url); } catch { meta = null; }   // some browsers can't decode HEVC here; Stream can
+    if (seq !== coClipSeq || S.sheet?.key !== 'co-photo-add') { URL.revokeObjectURL(url); if (S.coClipDraft?.busy) S.coClipDraft = null; return; }
+    if (meta && meta.duration > CLIP_MAX_S + 0.5) { URL.revokeObjectURL(url); S.coClipDraft = null; rerenderSheet(); toast('Videos can be up to ' + WALK_MAX_LABEL + ' and this one is ' + fmtDur(meta.duration) + '. Trim it in your Photos app, then pick it again.', true); return; }
+    if (!LIVE && file.size > CLIP_MAX_B * 4) { /* demo keeps the clip in this browser only */ }
+    let poster = null;
+    if (meta) { try { poster = await clipFrame(url, Math.min(meta.duration / 3, 5)); } catch (e) { console.warn('poster frame', e); } }
+    if (seq !== coClipSeq || S.sheet?.key !== 'co-photo-add') { URL.revokeObjectURL(url); if (S.coClipDraft?.busy) S.coClipDraft = null; return; }
+    if (!poster) { const land = meta?.w && meta?.h && meta.w > meta.h; poster = posterFallback(land ? 1350 : 1080, land ? 1080 : 1350); }
+    let stored = url;
+    if (!LIVE && file.size <= 3 * 1024 * 1024) {   // demo: keep small clips playable after a reload
+      stored = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(typeof fr.result === 'string' ? fr.result : url); fr.onerror = () => res(url); fr.readAsDataURL(file); });
+    }
+    S.coClipDraft = { file, url: stored, poster, duration: Math.round(Math.min(meta?.duration || 1, CLIP_MAX_S) * 10) / 10, mime: clipType(file.type || file.name?.split('.').pop()) };
+    rerenderSheet();
+  }
+  document.getElementById('sheet')?.addEventListener('close', () => { document.querySelectorAll('#sheet video').forEach((v) => { try { v.pause(); } catch {} }); });
 
   // file inputs inside company sheets
   document.addEventListener('change', async (e) => {
     const inp = e.target; const kind = inp?.dataset?.coFile; if (!kind || !inp.files?.[0]) return;
     const file = inp.files[0];
-    try { const src = await readPhoto(file, kind === 'logo' ? 640 : 1280); if (kind === 'logo') S.coLogoDraft = src; else S.coPhotoDraft = src; }
+    if (kind === 'clip') { try { inp.value = ''; } catch {} await coPickClip(file); return; }
+    try { const src = await readPhoto(file, kind === 'logo' ? 640 : 1280); if (kind === 'logo') S.coLogoDraft = src; else { S.coPhotoDraft = src; S.coMediaKind = 'photo'; } }
     catch (err) { toast(err.message || 'Could not read that image', true); }
     try { inp.value = ''; } catch {}
     rerenderSheet();
@@ -10923,9 +11040,10 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     'co-dstatus': async (d) => { const ok = await run(() => KallusAPI.coUpdateDispatch(d.id, meId(), { status: d.status }), d.status === 'filled' ? 'Marked filled' : d.status === 'closed' ? 'Listing closed' : 'Listing reopened'); if (!ok) return; await reloadCompany(); if (S.route === 'search') await loadCoSearch(); render(); },
     'co-ddelete': async (d) => { if (!confirm('Delete this listing? This can’t be undone.')) return; const ok = await run(() => KallusAPI.coDeleteDispatch(d.id, meId()), 'Listing deleted'); if (!ok) return; await reloadCompany(); if (S.route === 'search') await loadCoSearch(); render(); },
     'co-delete': async (d) => { if (!confirm('Delete this company page, its work photos and listings? This can’t be undone.')) return; const ok = await run(() => KallusAPI.coDelete(d.id, meId()), 'Company page deleted'); if (!ok) return; S.sheet = null; S.coPage = null; S.coMine = await KallusAPI.coMyCompanies(meId()).catch(() => []); go('#/me'); },
-    'co-add-photo': (d) => { S.coPhotoDraft = null; S.sheet = { key: 'co-photo-add', companyId: d.id }; render(); },
+    'co-add-photo': (d) => { if (S.coMediaBusy) return; S.coPhotoDraft = null; coClipReset(); S.coMediaKind = 'photo'; S.sheet = { key: 'co-photo-add', companyId: d.id }; render(); },
+    'co-media-kind': (d) => { if (S.coMediaBusy) return; S.coMediaKind = d.v === 'video' ? 'video' : 'photo'; rerenderSheet(); },
     'co-photo': (d) => { S.sheet = { key: 'co-photo', id: d.id }; render(); },
-    'co-photo-delete': async (d) => { if (!confirm('Delete this work photo?')) return; const ok = await run(() => KallusAPI.coDeletePhoto(d.id, meId()), 'Photo deleted'); if (!ok) return; S.sheet = null; await reloadCompany(); render(); },
+    'co-photo-delete': async (d) => { const row = (S.coPage?.photos || []).find((x) => x.id === d.id); const clip = !!(row && (row.video_path || row.stream_uid || row.video_url)); if (!confirm(clip ? 'Delete this work clip?' : 'Delete this work photo?')) return; const ok = await run(() => KallusAPI.coDeletePhoto(d.id, meId()), clip ? 'Clip deleted' : 'Photo deleted'); if (!ok) return; S.sheet = null; await reloadCompany(); render(); },
     'co-join': async (d) => { if (needSignIn()) return; const ok = await run(() => KallusAPI.coJoin(d.id, meId()), 'You’re on the team. Your Passport stays yours.'); if (ok) { await reloadCompany(); render(); } },
     'co-leave': async (d) => { if (!confirm('Leave this company team? Your Passport and verified work stay yours.')) return; const ok = await run(() => KallusAPI.coLeave(d.id, meId()), 'You left this team'); if (ok) { await reloadCompany(); render(); } },
     'co-share': async (d) => { const c = S.coPage?.company; const url = 'https://kallus.app/company/' + encodeURIComponent(d.slug || c?.slug || ''); if (typeof navigator.share === 'function') { try { await navigator.share({ title: (c?.name || 'Company') + ' on Kallus', text: (c?.name || 'This company') + ' on Kallus — work photos, team and project dispatch.', url }); } catch {} return; } await copyText(url); },
@@ -12649,7 +12767,7 @@ function lwDispatchLicCue(d, co, manage) {
     if (scope === 'company') {
       const P = S.coPage; if (!P || !P.company || (id && P.company.id !== id)) return null;
       if (!P.isManager) return null;
-      const photos = (P.photos || []).map((p) => ({ value: p.photo_path, src: /^(data:|\/demo\/|blob:)/.test(p.photo_path || '') ? p.photo_path : pubUrl(p.photo_path) })).filter((p) => p.value && p.src);
+      const photos = (P.photos || []).filter((p) => p && p.photo_path).map((p) => ({ value: p.photo_path, src: /^(data:|\/demo\/|blob:)/.test(p.photo_path || '') ? p.photo_path : pubUrl(p.photo_path) })).filter((p) => p.value && p.src);
       const auto = photos.length ? photos[0] : null;
       return { scope, id: P.company.id, saved: P.company.cover_url || null, trade: P.company.trade, name: P.company.name, photos, auto, title: 'Company cover photo' };
     }

@@ -3393,3 +3393,28 @@ dialog.sheet:has(.cv-sheet) .sheet-h .iconbtn{width:44px;height:44px}
 .cv-pv-media img.cv-pv-tex{object-position:center 28%}
 .kl-layered .kl-hero-media{background-position:center 28%}
 .kl-layered .kl-hero-img{object-position:center 28%}
+
+/* v152: company photos & clips */
+.kl-layered .co-owner .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kl-layered .co-owner .row>.btn{width:100%;min-height:44px;justify-content:center;white-space:nowrap}
+.co-ph-b{position:relative}
+.co-ph-b .co-ph-v{width:100%;height:100%;object-fit:cover;display:block;background:#15181c;pointer-events:none}
+.co-ph-blank{display:block;width:100%;height:100%;background:linear-gradient(160deg,#2b3138,#14181c)}
+.co-clip-play{position:absolute;left:50%;top:50%;width:42px;height:42px;margin:-21px 0 0 -21px;border-radius:50%;display:grid;place-items:center;background:rgba(10,12,15,.72);color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.35);pointer-events:none}
+.co-clip-play svg{width:20px;height:20px;margin-left:2px}
+.co-clip-dur{position:absolute;right:8px;bottom:8px;padding:2px 7px;border-radius:999px;background:rgba(0,0,0,.68);color:#fff;font-size:11.5px;font-weight:700;font-variant-numeric:tabular-nums;pointer-events:none}
+.co-media-seg{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.co-media-seg button{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.co-media-seg button svg{width:18px;height:18px}
+.co-clip-prev{position:relative}
+.co-clip-prev .co-clip-play{width:52px;height:52px;margin:-26px 0 0 -26px}
+.co-clip-prev .co-clip-play svg{width:24px;height:24px}
+.co-clip-meta{gap:8px;align-items:center}
+.co-repick{min-height:44px;justify-content:center}
+.co-clip-busy{cursor:default}
+.co-spin{width:28px;height:28px;border-radius:50%;border:3px solid #d5d9df;border-top-color:#1f2329;animation:co-spin .8s linear infinite}
+@keyframes co-spin{to{transform:rotate(360deg)}}
+.co-up{padding:10px 12px;border-radius:12px;background:#f1f3f6;color:#1f2329;font-weight:600}
+.co-lb-vid{background:#0b0d10;display:grid;place-items:center}
+.co-lb-video{display:block;width:100%;max-height:min(68vh,560px);background:#0b0d10}
+.co-lb-by{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
