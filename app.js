@@ -3460,7 +3460,7 @@ function klTradePhotoKey(trade) {
 }
 function klTradePhotoSrc(key) {
   const k = ['timber', 'electrical', 'welding', 'plumbing', 'hvac', 'concrete'].includes(key) ? key : 'timber';
-  return '/layers/cover-' + k + '-v151.webp';
+  return '/layers/cover-' + k + '-v151.webp?v=151';
 }
 function klShareTradeLayer(trade) {
   return klTradePhotoSrc(klTradePhotoKey(trade));

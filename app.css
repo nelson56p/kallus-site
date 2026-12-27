@@ -2823,12 +2823,12 @@ html.lp-on,html:has(body.lp-on){background:#0a0a0c}
 .kl-layered .kl-hero-media{position:absolute;inset:0;background-color:#1c1f24;background-position:center top;background-size:cover;background-repeat:no-repeat;
   -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 50%,rgba(0,0,0,.72) 66%,rgba(0,0,0,.28) 84%,transparent 100%);
   mask-image:linear-gradient(to bottom,#000 0%,#000 50%,rgba(0,0,0,.72) 66%,rgba(0,0,0,.28) 84%,transparent 100%)}
-.kl-layered .kl-tex-timber .kl-hero-media{background-image:url("/layers/cover-timber-v151.webp")}
-.kl-layered .kl-tex-hvac .kl-hero-media{background-image:url("/layers/cover-hvac-v151.webp")}
-.kl-layered .kl-tex-welding .kl-hero-media{background-image:url("/layers/cover-welding-v151.webp")}
-.kl-layered .kl-tex-electrical .kl-hero-media{background-image:url("/layers/cover-electrical-v151.webp")}
-.kl-layered .kl-tex-plumbing .kl-hero-media{background-image:url("/layers/cover-plumbing-v151.webp")}
-.kl-layered .kl-tex-concrete .kl-hero-media{background-image:url("/layers/cover-concrete-v151.webp")}
+.kl-layered .kl-tex-timber .kl-hero-media{background-image:url("/layers/cover-timber-v151.webp?v=151")}
+.kl-layered .kl-tex-hvac .kl-hero-media{background-image:url("/layers/cover-hvac-v151.webp?v=151")}
+.kl-layered .kl-tex-welding .kl-hero-media{background-image:url("/layers/cover-welding-v151.webp?v=151")}
+.kl-layered .kl-tex-electrical .kl-hero-media{background-image:url("/layers/cover-electrical-v151.webp?v=151")}
+.kl-layered .kl-tex-plumbing .kl-hero-media{background-image:url("/layers/cover-plumbing-v151.webp?v=151")}
+.kl-layered .kl-tex-concrete .kl-hero-media{background-image:url("/layers/cover-concrete-v151.webp?v=151")}
 .kl-layered .kl-hero-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 42%;display:block}
 .kl-layered .kl-hero-fade{position:absolute;inset:0;
   background:
