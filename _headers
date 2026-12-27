@@ -50,3 +50,6 @@
 
 /layers/*
   Content-Type: image/svg+xml
+
+/layers/*.webp
+  Content-Type: image/webp
