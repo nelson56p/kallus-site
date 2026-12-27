@@ -74,6 +74,7 @@ h3{font-size:15px;font-weight:700}
 .btn.ok{color:var(--ok);border-color:var(--ok-b);background:var(--ok-bg)}
 .btn.small{height:34px;padding:0 12px;font-size:13px;border-radius:10px}
 .btn.block{width:100%}
+form[data-form="sign-up"] button[type="submit"]{height:44px;min-height:44px}   /* v155: 44px touch target on Create account */
 .btn[disabled]{opacity:.45;pointer-events:none}
 .btn svg{width:17px;height:17px}
 .pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;border:1px solid var(--line2);color:var(--mute);white-space:nowrap;background:var(--bg2)}
@@ -213,7 +214,6 @@ dialog.sheet[open]{animation:up .22s ease}
 [hidden]{display:none!important}
 .stack>*,.g2>*{min-width:0}
 .g2 .input{min-width:0;max-width:100%}
-.role-card:has(input:checked){border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
 label.chip:has(input:checked){background:var(--gold);color:#16120a;border-color:var(--gold)}
 .check-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
 .check-row input{width:18px;height:18px;accent-color:#a8843f}
@@ -908,10 +908,6 @@ body.dm-on .toast-wrap{bottom:calc(var(--dm-foot-h,70px) + var(--kb,0px) + 12px)
 .hp-step.on .hp-n{background:var(--gold);color:#16120a}.hp-t{flex:1;min-width:0}
 .hp .a2hs-ill{margin:0 0 10px}
 
-/* Company sign-up coming soon */
-.role-card.soon{padding:12px;cursor:not-allowed;opacity:.55;border-style:dashed;background:transparent}
-.role-card.soon b{color:var(--mute)}
-.pill.tiny.soon-tag{margin-left:4px;vertical-align:1px}
 
 /* Worked with (v48): company tag + confirmation on Passport work entries */
 .ww{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}

@@ -2070,8 +2070,8 @@ function scheduleIdlePrefetch() {
   if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 2000 });
   else setTimeout(run, 1200);
 }
-// Company sign-up switch: false = the Company (hiring only) option on onboarding shows greyed out (v154: Create account has no role picker)
-// as "Coming soon", and new members are Tradespeople. Existing Company accounts (kind 'employer') are unaffected.
+// Company sign-up switch: false = new members are Tradespeople (v154/v155: neither Create account nor onboarding shows an account-type picker).
+// Existing Company accounts (kind 'employer') are unaffected.
 // To reopen Company sign-up: set this to true AND set private.app_settings 'company_signup_enabled' to 'true' (migration 025).
 const COMPANY_SIGNUP_ENABLED = false;
 const companySoon = (kind) => !COMPANY_SIGNUP_ENABLED && kind !== 'employer';
@@ -3659,11 +3659,7 @@ function viewOnboard() {
     <div class="kicker">Welcome to Kallus</div><h2 style="margin:6px 0 4px">Set up your profile</h2><p class="sm muted" style="margin:0 0 14px">Takes a minute. You can change it later.</p>
     <form data-form="onboard" class="stack">
       <div class="card av-nudge"><div class="row" style="gap:12px">${avBox(me.displayName, me.color, me.avatarUrl, 'lg', true)}<div class="grow"><div class="sm" style="font-weight:700">Profile photo <span class="xs muted" style="font-weight:400">· optional</span></div><div class="xs muted" style="margin:2px 0 8px">Add a photo so crews and employers know who they’re working with.</div>${avPickBtn(me.avatarUrl ? 'Change photo' : 'Add photo')}</div></div></div>
-      <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">Account type</legend><div class="g2">
-        <label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="worker" ${kind === 'worker' ? 'checked' : ''} class="sr-only" data-action="ob-kind"><b style="color:var(--ink)">🛠 Tradesperson</b></label>
-        ${companySoon(kind) ? `<div class="card role-card soon" aria-disabled="true"><b>🏢 Company · hiring only</b> <span class="pill tiny soon-tag">Coming soon</span></div>`
-        : `<label class="card role-card" style="cursor:pointer;padding:12px"><input type="radio" name="kind" value="employer" ${kind === 'employer' ? 'checked' : ''} class="sr-only" data-action="ob-kind"><b style="color:var(--ink)">🏢 Company · hiring only</b></label>`}</div></fieldset>
-      ${companySoon(kind) ? '<p class="xs muted" style="margin:-8px 0 0">If you hire, turn on Hiring later from your profile to post jobs.</p>' : ''}
+      <input type="hidden" name="kind" value="${kind === 'employer' ? 'employer' : 'worker'}">
       <div class="field"><label for="ob-n">Full name</label><input id="ob-n" name="displayName" class="input" value="${esc(me.displayName)}" required minlength="2" maxlength="80"></div>
       <div class="card handle-card">${handleField(me, 'ob-h', '<div class="xs muted" style="margin:-2px 0 6px">How people find and mention you. Pick one or make your own.</div>')}</div>
       <div class="ob-worker" ${kind === 'worker' ? '' : 'hidden'}><div class="field"><label for="ob-t">Trade</label><select id="ob-t" name="trade" class="input">${tradeOptions(me.trade, 'Pick your trade')}</select>${tradeCustomField('ob-t', me.trade)}</div></div>
@@ -4831,7 +4827,7 @@ function updateComposePreview() {   // cleanup (v28): re-render compose, keep ty
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]'); if (!el) return;
   const a = el.dataset.action;
-  if (['pick-photo', 'add-photos', 'pick-avatar', 'pick-work-photos', 'pick-evidence', 'toggle-vis', 'toggle-pvis', 'toggle-hiring', 'job-filter', 'seek-filter', 'ob-kind'].includes(a)) return; // handled on change
+  if (['pick-photo', 'add-photos', 'pick-avatar', 'pick-work-photos', 'pick-evidence', 'toggle-vis', 'toggle-pvis', 'toggle-hiring', 'job-filter', 'seek-filter'].includes(a)) return; // handled on change
   if (el.tagName === 'A' && a !== 'close-sheet-nav') e.preventDefault();
   const fn = ACTIONS[a]; if (fn) fn({ ...el.dataset });
   if ((a === 'copy' || a === 'sch-copy') && el.tagName === 'BUTTON') flashCopied(el);
@@ -4866,7 +4862,6 @@ document.addEventListener('change', async (e) => {
   else if (a === 'pick-avatar' && el.files[0]) { const src = await run(() => cropSquare(el.files[0], LIVE ? 640 : 320)); el.value = ''; if (src) await saveAvatar(src); }
   else if (a === 'pick-work-photos' && el.files.length) { for (const file of [...el.files]) { if (workDraft.photos.length >= 6) { toast('Up to 6 photos per entry', true); break; } const src = await run(() => readPhoto(file, LIVE ? 1600 : 900)); if (src) workDraft.photos.push({ type: 'upload', src, alt: 'Work photo' }); } el.value = ''; updateWorkPhotos(); }
   else if (a === 'pick-evidence' && el.files[0]) { const src = await run(() => readPhoto(el.files[0], 800)); if (src) { evidencePhoto = { type: 'upload', src, alt: 'Jobsite photo' }; document.getElementById('lh-ph-l').textContent = `Photo added · ${el.files[0].name}`; } }
-  else if (a === 'ob-kind') { document.querySelectorAll('.ob-worker').forEach((x) => (x.hidden = el.value !== 'worker')); document.querySelectorAll('.ob-employer').forEach((x) => (x.hidden = el.value !== 'employer')); const t = document.getElementById('ob-ti'); if (t) t.placeholder = el.value === 'worker' ? 'Journeyman Electrician' : 'Hiring Manager'; }
   else if (a === 'toggle-hiring') await ACTIONS['toggle-hiring']({ ...el.dataset }, el);
   else if (a === 'toggle-pvis') { const v = await run(() => KallusAPI.updateVisibility(meId(), el.dataset.field, el.checked), el.checked ? 'Now visible to other members' : 'Now private'); S.myVis = v || (await KallusAPI.getVisibility(meId()).catch(() => S.myVis)); S.pp = null; render(); }
   else if (a === 'toggle-vis') { await run(() => KallusAPI.updateVisibility(meId(), el.dataset.field, el.checked)); await loadPP(); render(); }
@@ -4955,6 +4950,7 @@ const FORMS = {
   },
   onboard: async (fd) => {
     const d = Object.fromEntries(fd);
+    if (!d.kind) d.kind = S.me?.kind === 'employer' ? 'employer' : 'worker';   // v155: onboarding has no account-type picker
     if (companySoon(S.me?.kind)) d.kind = 'worker';
     const pl = resolvePlace(d, S.placeKnown); if (pl.error) return toast(pl.error, true); Object.assign(d, pl);
     { const sel = document.getElementById('ob-t'); if (sel && sel.value === TRADE_OTHER) { const terr = tradeChoiceError(sel.form, sel); if (d.kind === 'worker' && terr) { toast(terr, true); document.getElementById('ob-t-custom')?.focus(); return; } d.trade = tradeFromForm(sel.form, sel); } }
