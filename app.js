@@ -142,7 +142,7 @@ const schoolCohortFields = (d) => ({
   program: String(d?.program || '').replace(/\s+/g, ' ').trim(),
   term: String(d?.cohort_term || '').replace(/\s+/g, ' ').trim(),
   instructor: String(d?.instructor_name || '').replace(/\s+/g, ' ').trim(),
-  publicRoster: d?.public_roster !== false,
+  publicRoster: d?.public_roster === true,
 });
 function schoolCohortError(d) {
   const s = schoolCohortFields(d);
@@ -1438,7 +1438,7 @@ class SupabaseAdapter {
   async getSession() { const { data } = await this.sb.auth.getSession(); return data.session; }
   onAuth(cb) { this.sb.auth.onAuthStateChange((evt, session) => cb(evt, session)); }
   _redirect() { return location.origin + location.pathname; }
-  async signUp({ email, password, displayName, kind, agreed }) { if (agreed !== true) throw new Error('Please confirm you’re 16 or older and agree to the Terms of Service, Liability Waiver, and Privacy Policy.'); const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: { display_name: displayName, kind, age_confirmed: true, terms_version: TERMS_VERSION } } }); if (error) throw error; return { needsConfirm: !data.session }; }
+  async signUp({ email, password, displayName, kind, agreed }) { if (agreed !== true) throw new Error('Please confirm you’re 18+ (or 16–17 with parent/guardian agreement) and agree to the Terms of Service, Liability Waiver, and Privacy Policy.'); const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: { display_name: displayName, kind, age_confirmed: true, terms_version: TERMS_VERSION } } }); if (error) throw error; return { needsConfirm: !data.session }; }
   async signIn({ email, password }) { const { error } = await this.sb.auth.signInWithPassword({ email, password }); if (error) throw error; }
   async sendMagicLink(email) { const { error } = await this.sb.auth.signInWithOtp({ email, options: { emailRedirectTo: this._redirect(), shouldCreateUser: false } }); if (error) throw error; }
   // password reset (v50): email links to kallus.app/auth/confirm?type=recovery, which signs in and asks for a new password
@@ -2662,7 +2662,7 @@ function postCard(p, full = false, opts = {}) {
   return `<article class="ig${full ? ' full' : ''}" aria-label="Post by ${esc(a.displayName)}">
     <header class="ig-h">${av(a, 'sm')}<div class="ig-meta"><div class="ig-nl"><a class="ig-n" href="#/u/${esc(a.id)}">${esc(a.displayName)}</a>${seal(a.badge?.verified)}</div><div class="ig-l2">${metaParts.join(' · ')}</div></div>
       ${privBadge}<button class="iconbtn ig-more" type="button" data-action="post-menu" data-id="${esc(p.id)}" aria-label="More options">${icon('i-more')}</button></header>
-    ${p.company ? `<div class="duo-bar" aria-label="Duo Proof attribution"><span class="duo-pill">DUO PROOF</span><a class="duo-side duo-wk" href="#/u/${esc(a.id)}" title="${esc(a.displayName || 'Worker')}"><span class="duo-nm">${esc(a.displayName || 'Worker')}</span></a><span class="duo-x" aria-hidden="true">×</span><a class="duo-side duo-co" href="#/company/${encodeURIComponent(p.company.slug || p.company.id)}">${p.company.logo_url ? `<img class="duo-co-ic" src="${esc(pubUrl(p.company.logo_url))}" alt="">` : `<span class="duo-co-mono" aria-hidden="true">${esc((p.company.name || 'C').slice(0, 2).toUpperCase())}</span>`}<span class="duo-nm">${esc(p.company.name)}</span>${p.company.verified ? '<span class="duo-v" title="Verified company" aria-label="Verified company">✓</span>' : ''}</a></div>` : ''}
+    ${p.company ? `<div class="duo-bar" aria-label="Duo Proof attribution"><span class="duo-pill">DUO PROOF</span><a class="duo-side duo-wk" href="#/u/${esc(a.id)}" title="${esc(a.displayName || 'Worker')}"><span class="duo-nm">${esc(a.displayName || 'Worker')}</span></a><span class="duo-x" aria-hidden="true">×</span><a class="duo-side duo-co" href="#/company/${encodeURIComponent(p.company.slug || p.company.id)}">${p.company.logo_url ? `<img class="duo-co-ic" src="${esc(pubUrl(p.company.logo_url))}" alt="">` : `<span class="duo-co-mono" aria-hidden="true">${esc((p.company.name || 'C').slice(0, 2).toUpperCase())}</span>`}<span class="duo-nm">${esc(p.company.name)}</span>${p.company.verified ? '<span class="duo-v" title="Confirmed company page (independently verify licenses and insurance)" aria-label="Confirmed company page">✓</span>' : ''}</a></div>` : ''}
     ${photo && p.video ? clipHtml(p) : photo && phMulti(p) ? multiPhotoHtml(p, !!(full || opts?.eager)) : photo ? `<a href="#/post/${esc(p.id)}" class="photo ig-ph" data-post-photo="${esc(p.id)}" style="aspect-ratio:${phRatio(photo)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo, false, { eager: !!(full || opts?.eager) })}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : `<div class="ig-text">${esc(p.body || '')}</div>`}
     <div class="ig-acts">
       <button class="ig-a" type="button" data-action="like" data-id="${esc(p.id)}" aria-pressed="${p.liked}" aria-label="${p.liked ? 'Unlike' : 'Like'}">${icon('i-heart')}</button>
@@ -2744,7 +2744,7 @@ function viewCrewForm(c) {
   const freshDraft = !S.crewDraft || S.crewDraft.id !== (c?.id || null) || (!c && S.crewDraft._fromSchool !== wantSchool && !S.crewDraft.name && !S.crewDraft.school_name);
   if (freshDraft) S.crewDraft = c
     ? { id: c.id, name: c.name, description: c.description || '', kind: c.kind, trade: c.trade || S.me?.trade || 'electrical', region: c.region || '', icon: c.icon || 'hardhat', color: c.color || '#c9a463' }
-    : { id: null, name: '', description: '', kind: wantSchool ? 'school' : 'trade', trade: tradeOk(S.me?.trade) ? S.me.trade : Object.keys(TRADES)[0], region: S.me?.city || '', icon: 'hardhat', color: '#ff8a1f', school_name: '', program: '', cohort_term: '', instructor_name: '', public_roster: true, _fromSchool: wantSchool };
+    : { id: null, name: '', description: '', kind: wantSchool ? 'school' : 'trade', trade: tradeOk(S.me?.trade) ? S.me.trade : Object.keys(TRADES)[0], region: S.me?.city || '', icon: 'hardhat', color: '#ff8a1f', school_name: '', program: '', cohort_term: '', instructor_name: '', public_roster: false, _fromSchool: wantSchool };
   const d = S.crewDraft, f = crewFields(d), isSch = !c && d.kind === 'school';
   return `<div class="vibe-head" style="margin:2px 2px 12px"><h2 id="cf-head-title" style="font-size:20px;margin:0">${c ? 'Edit crew' : isSch ? 'Start a class cohort' : 'Start a crew'}</h2><p id="cf-head-sub" class="xs muted" style="margin:2px 0 0">${c ? 'Changes show everywhere right away. The invite link stays the same.' : isSch ? 'Set up your class in one step. You’ll get a shop-wall QR poster and live employer roster link right away.' : 'Your own corner of Proof. You run it, you invite people, they post to it.'}</p></div>
   <div id="cf-preview">${crewPreviewCard(d)}</div>
@@ -2765,7 +2765,7 @@ function viewCrewForm(c) {
         <div class="field"><label for="cf-cohort-term">Grad term <span class="xs muted">optional</span></label><input id="cf-cohort-term" name="cohort_term" class="input" value="${esc(d.cohort_term || '')}" maxlength="40" placeholder="Spring 2027" autocomplete="off"></div>
       </div>
       <div class="field"><label for="cf-instructor-name">Instructor name <span class="xs muted">optional</span></label><input id="cf-instructor-name" name="instructor_name" class="input" value="${esc(d.instructor_name || '')}" maxlength="80" placeholder="Dave Miller" autocomplete="name"></div>
-      <label class="card pp-toggle cf-roster-toggle" for="cf-public-roster"><span class="grow"><b class="sm">Public employer roster</b><span class="xs muted">Lets visiting contractors view your live class roster via link.</span></span><span class="switch"><input type="checkbox" id="cf-public-roster" name="public_roster" ${d.public_roster !== false ? 'checked' : ''}><span class="tr"></span></span></label>
+      <label class="card pp-toggle cf-roster-toggle" for="cf-public-roster"><span class="grow"><b class="sm">Public employer roster</b><span class="xs muted">Off by default for student privacy. Turn on only with appropriate consent to share a live class roster link.</span></span><span class="switch"><input type="checkbox" id="cf-public-roster" name="public_roster" ${d.public_roster === true ? 'checked' : ''}><span class="tr"></span></span></label>
     </div>`}
     <fieldset class="cf-set"><legend class="lbl">Icon</legend><div class="icon-grid">${Object.entries(CREW_ICONS).map(([k, g]) => `<label class="ipick" title="${esc(k)}"><input type="radio" name="icon" value="${esc(k)}" ${f.icon === k ? 'checked' : ''} aria-label="${esc(k)} icon"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${g}</svg></span></label>`).join('')}</div></fieldset>
     <fieldset class="cf-set"><legend class="lbl">Color</legend><div class="swatches">${CREW_PALETTE.map((col) => `<label class="swatch"><input type="radio" name="color" value="${col}" ${f.color === col ? 'checked' : ''} aria-label="Color ${col}"><span style="background:${col}"></span></label>`).join('')}</div></fieldset>
@@ -3623,7 +3623,7 @@ function maybePromptHandle() {   // existing users: ask once
 
 // 16b. Auth & onboarding (live) ----------------------------------------------------------
 // Consent checkbox (sign-up form and the one-time screen for existing users). Unchecked by default; the error is shown inline, never as a toast.
-const agreeRow = (id) => '<label class="agree-row" for="' + id + '"><input id="' + id + '" name="agree" type="checkbox" aria-describedby="' + id + '-err"><span>I’m 16 or older and I agree to the <a href="/terms" data-legal="terms">Terms of Service</a>, <a href="/terms" data-legal="terms">Liability Waiver</a>, and <a href="/privacy" data-legal="privacy">Privacy Policy</a></span></label><p id="' + id + '-err" class="agree-err" role="alert" hidden>Please tick this box to continue. Kallus is for people 16 and older.</p>';
+const agreeRow = (id) => '<label class="agree-row" for="' + id + '"><input id="' + id + '" name="agree" type="checkbox" aria-describedby="' + id + '-err"><span>I’m 18 or older (or 16–17 with a parent or legal guardian’s review and agreement) and I agree to the <a href="/terms" data-legal="terms">Terms of Service</a>, <a href="/terms" data-legal="terms">Liability Waiver</a>, and <a href="/privacy" data-legal="privacy">Privacy Policy</a></span></label><p id="' + id + '-err" class="agree-err" role="alert" hidden>Please tick this box to continue. Kallus is for people 18+ (or 16–17 with parent/guardian agreement).</p>';
 function agreeCheck(form) { const cb = form.querySelector('input[name="agree"]'), er = form.querySelector('.agree-err'); if (cb?.checked) { if (er) er.hidden = true; cb.removeAttribute('aria-invalid'); return true; } if (er) er.hidden = false; if (cb) { cb.setAttribute('aria-invalid', 'true'); cb.focus(); } return false; }
 document.addEventListener('change', (e) => { if (e.target?.name === 'agree' && e.target.checked) { const er = e.target.closest('form')?.querySelector('.agree-err'); if (er) er.hidden = true; e.target.removeAttribute('aria-invalid'); } });
 function viewAuth() {
@@ -6683,7 +6683,7 @@ function admRepSkel() {
 }
 function admRepEmpty(tab) {
   const copy = tab === 'open'
-    ? ['No open reports', 'All caught up. New member reports will appear here for review within 24 hours.']
+    ? ['No open reports', 'All caught up. New member reports will appear here for prompt review, typically within 24 hours.']
     : tab === 'dismissed'
       ? ['No dismissed reports', 'Reports you dismiss without taking moderation action will show up here.']
       : ['No actioned reports', 'Reports where content was removed or an account was suspended will show up here.'];
@@ -6693,7 +6693,7 @@ function reportsSection() {
   const d = S.admRep, tab = S.admRepTab || 'open', n = Number(S.admOpen || 0);
   const seg = '<div class="seg adm-seg" role="group" aria-label="Report status">' + [['open', 'Open'], ['dismissed', 'Dismissed'], ['actioned', 'Action taken']].map(([k, l]) => '<button type="button" data-action="adm-rep-tab" data-tab="' + k + '" aria-pressed="' + (tab === k) + '">' + l + (k === 'open' && n ? ' <span class="cnt">' + n + '</span>' : '') + '</button>').join('') + '</div>';
   const body = !d ? admRepSkel() : d.error ? empty(esc(d.error)) : (d.rows && d.rows.length) ? '<div class="stack" style="margin-top:12px">' + d.rows.map(repCard).join('') + '</div>' : admRepEmpty(tab);
-  return '<section class="adm-reports" id="adm-reports"><div class="row between"><h2 style="margin:0">Reports' + (n ? ' <span class="pill bad">' + n + ' open</span>' : '') + '</h2></div><p class="xs muted" style="margin:2px 0 10px">Act on every report within 24 hours. Hide or remove the content, suspend the person, or dismiss it.</p>' + seg + body + '</section>';
+  return '<section class="adm-reports" id="adm-reports"><div class="row between"><h2 style="margin:0">Reports' + (n ? ' <span class="pill bad">' + n + ' open</span>' : '') + '</h2></div><p class="xs muted" style="margin:2px 0 10px">Act on every report promptly, typically within 24 hours. Hide or remove the content, suspend the person, or dismiss it.</p>' + seg + body + '</section>';
 }
 { const va = VIEWS.admin; VIEWS.admin = () => (S.isAdmin ? reportsSection() : '') + va(); }
 async function admDo(fn, ok) { const r = await run(fn, ok); if (r !== undefined) { await loadReports(); render(); } return r; }
@@ -6730,8 +6730,11 @@ function deleteSheet() {
 }
 { const rs = renderSheet; renderSheet = (sh) => {
   const k = sh?.key;
-  if (k === 'report-comment') return reportForm('report-comment', sh.id, 'Report comment', 'Reports are private. We review every report within 24 hours.');
-  if (k === 'report-crew') return reportForm('report-crew', sh.id, 'Report ' + esc(sh.name || 'crew'), 'Reports are private. We review every report within 24 hours.');
+  if (k === 'report-comment') return reportForm('report-comment', sh.id, 'Report comment', 'Reports are private. We review every report promptly, typically within 24 hours.');
+  if (k === 'report-crew') return reportForm('report-crew', sh.id, 'Report ' + esc(sh.name || 'crew'), 'Reports are private. We review every report promptly, typically within 24 hours.');
+  if (k === 'report-company') return reportForm('report-company', sh.id, 'Report ' + esc(sh.name || 'company'), 'Reports are private. We review every report promptly, typically within 24 hours.');
+  if (k === 'report-company-photo') return reportForm('report-company-photo', sh.id, 'Report ' + esc(sh.name || 'media'), 'Reports are private. We review every report promptly, typically within 24 hours.');
+  if (k === 'report-dispatch') return reportForm('report-dispatch', sh.id, 'Report listing', 'Reports are private. We review every report promptly, typically within 24 hours.');
   if (k === 'delete-account') return deleteSheet();
   if (k === 'blocked') { const l = S.myBlocks; return sheetHead('Blocked accounts') + '<div class="stack blk-list">' + (!l ? skel(2) : l.length ? l.map((u) => '<div class="row blk-row" style="gap:10px">' + avBox(u.display_name, u.color, pubUrl(u.avatar_url), 'sm') + '<span class="grow" style="min-width:0"><b class="sm">' + esc(u.display_name) + '</b><span class="xs muted" style="display:block">@' + esc(u.handle || '') + '</span></span><button class="btn small ghost" type="button" data-action="unblock-x" data-id="' + esc(u.id) + '" data-name="' + esc(u.display_name) + '">Unblock</button></div>').join('') : '<p class="sm muted" style="margin:0">You haven’t blocked anyone.</p>') + '<p class="xs muted" style="margin:6px 0 0">Blocked people can’t message you, connect, or comment on your posts. They aren’t told.</p></div>'; }
   return rs(sh);
@@ -6739,6 +6742,9 @@ function deleteSheet() {
 Object.assign(FORMS, {
   'report-comment': async (fd, form) => { const r = await run(() => sbCall((sb) => sb.from('comment_reports').insert({ comment_id: form.dataset.id, reason: fd.get('reason'), note: String(fd.get('note') || '').trim() || null })), 'Thanks. A moderator will review it.'); if (r !== undefined) { S.sheet = null; render(); } },
   'report-crew': async (fd, form) => { const r = await run(() => sbCall((sb) => sb.from('crew_reports').insert({ crew_id: form.dataset.id, reason: fd.get('reason'), note: String(fd.get('note') || '').trim() || null })), 'Thanks. A moderator will review it.'); if (r !== undefined) { S.sheet = null; render(); } },
+  'report-company': async (fd, form) => { const r = await run(async () => { if (!LIVE) return true; const { error } = await KallusAPI.adapter.sb.from('content_reports').insert({ target_type: 'company', target_id: form.dataset.id, reason: fd.get('reason'), note: String(fd.get('note') || '').trim() || null }); if (error && error.code !== '23505') throw new Error(error.message); return true; }, 'Thanks. A moderator will review it.'); if (r !== undefined) { S.sheet = null; render(); } },
+  'report-company-photo': async (fd, form) => { const r = await run(async () => { if (!LIVE) return true; const { error } = await KallusAPI.adapter.sb.from('content_reports').insert({ target_type: 'company_photo', target_id: form.dataset.id, reason: fd.get('reason'), note: String(fd.get('note') || '').trim() || null }); if (error && error.code !== '23505') throw new Error(error.message); return true; }, 'Thanks. A moderator will review it.'); if (r !== undefined) { S.sheet = null; render(); } },
+  'report-dispatch': async (fd, form) => { const r = await run(async () => { if (!LIVE) return true; const { error } = await KallusAPI.adapter.sb.from('content_reports').insert({ target_type: 'dispatch', target_id: form.dataset.id, reason: fd.get('reason'), note: String(fd.get('note') || '').trim() || null }); if (error && error.code !== '23505') throw new Error(error.message); return true; }, 'Thanks. A moderator will review it.'); if (r !== undefined) { S.sheet = null; render(); } },
   'delete-account': async (fd, form) => {
     if (String(fd.get('confirm') || '').trim().toUpperCase() !== 'DELETE') { toast('Type DELETE to confirm', true); return; }
     if (S.isAdmin && !fd.get('adminAck')) { toast('Tick the box to confirm deleting the admin account', true); return; }
@@ -6782,7 +6788,7 @@ Object.assign(ACTIONS, {
   if (gb) h = '<section class="card section goodbye" role="status"><h2 style="margin:0 0 6px">Your account is deleted</h2><p class="sm" style="margin:0 0 12px">Your profile, Passport, posts, photos and messages are gone. Thanks for being part of Kallus. You’re welcome back any time.</p><button class="btn small" type="button" data-action="goodbye-ok">OK</button></section>' + h;
   return h;
 }; VIEWS.auth = viewAuth; }
-{ const vh = viewHelp; viewHelp = () => vh() + '<section class="card section hp-s hp-legal"><h3>Rules, privacy and support</h3><p class="sm muted hp-p">Kallus has zero tolerance for objectionable content and abusive people. Report anything that breaks the rules from its ⋯ menu and we’ll act on it within 24 hours.</p>' + legalLinks('legal-links') + '</section>'; VIEWS.help = viewHelp; }
+{ const vh = viewHelp; viewHelp = () => vh() + '<section class="card section hp-s hp-legal"><h3>Rules, privacy and support</h3><p class="sm muted hp-p">Kallus has zero tolerance for objectionable content and abusive people. Report anything that breaks the rules from its ⋯ menu and we’ll act on it promptly, typically within 24 hours.</p>' + legalLinks('legal-links') + '</section>'; VIEWS.help = viewHelp; }
 
 // v60: "Kallus is on the App Store" notice. Only in the iPhone/iPad home-screen web app (standalone), where Apple's Smart App Banner never shows.
 // Never inside the native Capacitor app, never in a normal Safari tab (the Smart App Banner covers that), never on desktop/Android.
@@ -7688,7 +7694,7 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
   REP_KIND.tool = 'Tool';
   const TL_DONE = '<button class="btn block" type="button" data-action="close-sheet">Done</button>';
   { const rs = renderSheet; renderSheet = (sh) => { const k = sh?.key;
-    if (k === 'report-tool') return reportForm('report-tool', sh.id, 'Report tool', 'Reports are private. We review every report within 24 hours.');
+    if (k === 'report-tool') return reportForm('report-tool', sh.id, 'Report tool', 'Reports are private. We review every report promptly, typically within 24 hours.');
     const h = rs(sh);
     if (k === 'tl-view' && LIVE && meId() && !(S.tl?.own && S.tl.uid === meId()) && h.includes(TL_DONE))
       return h.replace(TL_DONE, TL_DONE + '<button class="linkbtn xs tl-rep" type="button" data-action="open-sheet-x" data-sheet="report-tool" data-id="' + esc(sh.id) + '">' + icon('i-flag') + ' Report this tool</button>');
@@ -8290,12 +8296,12 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       const c = mockCrew(key); if (!c) return null; const me = meId();
       const ms = A().db.crewMembers.filter((m) => m.crewId === c.id);
       const member = !!me && (c.created_by === me || ms.some((m) => m.userId === me));
-      const full = member || (isSchool(c) && c.public_roster !== false);
+      const full = member || (isSchool(c) && c.public_roster === true);
       const members = full ? ms.map((m) => ({ profile: A()._lite(m.userId), joined_at: m.joined_at || null, is_owner: m.userId === c.created_by, is_instructor: !!c.instructor_id && m.userId === c.instructor_id,
         endorsements: mockEnds().filter((e) => e.crew_id === c.id && e.student_id === m.userId && !e.revoked_at).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).map((e) => endOut(e, c)) })).filter((m) => m.profile) : [];
       members.sort((a, b) => (b.is_owner - a.is_owner) || String(a.profile.displayName).localeCompare(String(b.profile.displayName)));
       return { crew: { id: c.id, slug: c.slug, name: c.name, crew_type: c.crew_type || c.kind, is_school_cohort: isSchool(c), school_name: c.school_name || null, program: c.program || null, cohort_term: c.cohort_term || null,
-        instructor_name: c.instructor_name || null, school_verified: !!c.school_verified, public_roster: c.public_roster !== false }, full, is_member: member, can_endorse: mockCanEndorse(c, me), members };
+        instructor_name: c.instructor_name || null, school_verified: !!c.school_verified, public_roster: c.public_roster === true }, full, is_member: member, can_endorse: mockCanEndorse(c, me), members };
     });
     const { data, error } = await sb().rpc('get_cohort_roster', { p_key: String(key) }); if (error) throw error; return data;
   }
@@ -8312,11 +8318,11 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       const on = !!f.on; if (on && !String(f.school || '').trim()) throw new Error('Add the school name');
       const cl = (v, n) => String(v || '').trim().replace(/\s+/g, ' ').slice(0, n) || null;
       Object.assign(x, { crew_type: on ? 'school_cohort' : (x.kind === 'passion' ? 'passion' : 'trade'), is_school_cohort: on, school_name: on ? cl(f.school, 120) : null, program: on ? cl(f.program, 80) : null,
-        cohort_term: on ? cl(f.term, 40) : null, instructor_name: on ? cl(f.instructor, 80) : null, instructor_id: on ? (f.instructorId || null) : null, public_roster: on ? f.publicRoster !== false : true, school_verified: on ? !!x.school_verified : false });
+        cohort_term: on ? cl(f.term, 40) : null, instructor_name: on ? cl(f.instructor, 80) : null, instructor_id: on ? (f.instructorId || null) : null, public_roster: on ? f.publicRoster === true : false, school_verified: on ? !!x.school_verified : false });
       return { ...x };
     });
     const { data, error } = await sb().rpc('set_crew_school', { p_crew: c.id, p_school_cohort: !!f.on, p_school_name: f.school || null, p_program: f.program || null, p_cohort_term: f.term || null,
-      p_instructor_name: f.instructor || null, p_instructor: f.instructorId || null, p_public_roster: f.publicRoster !== false });
+      p_instructor_name: f.instructor || null, p_instructor: f.instructorId || null, p_public_roster: f.publicRoster === true });
     if (error) throw error; return data;
   }
   async function setVerified(c, v) {
@@ -8356,7 +8362,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
     const ver = !!c.school_verified;
     return '<div class="tsc-badge' + (size === 'sm' ? ' sm' : '') + (ver ? ' ver' : '') + '" data-tsc-crew="' + esc(c.id || '') + '">' + grad
       + '<span class="tsc-t"><span class="tsc-k">Trade school cohort' + (ver ? ' · Verified' : '') + '</span><span class="tsc-s">' + esc(school) + (meta ? '<span class="tsc-m"> · ' + esc(meta) + '</span>' : '') + '</span></span>'
-      + (ver ? '<span class="tsc-seal" title="Verified by Kallus" aria-label="Verified school cohort">' + vcheck + '</span>' : '') + '</div>';
+      + (ver ? '<span class="tsc-seal" title="School-confirmed cohort (not a background check or licensing verification)" aria-label="Confirmed school cohort">' + vcheck + '</span>' : '') + '</div>';
   }
   const canManage = (c) => !!c && !!meId() && ((c.created_by && c.created_by === meId()) || leadsCrew(c.id) || !!c.isLeader || !!S.isAdmin || (isMock() && !c.created_by && !!c.isMember));   // demo crews have no owner: any member may try the cohort tools
 
@@ -8474,7 +8480,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   // ---- sheets ----
   function settingsSheet() {
     const c = S.crewPage; if (!c) return sheetHead('Cohort settings');
-    const f = TS.draft && TS.draft.id === c.id ? TS.draft : (TS.draft = { id: c.id, on: isSchool(c), school: fld(c, 'school_name'), program: fld(c, 'program'), term: fld(c, 'cohort_term'), instructor: fld(c, 'instructor_name'), instructorId: c.instructor_id || '', publicRoster: c.public_roster !== false });
+    const f = TS.draft && TS.draft.id === c.id ? TS.draft : (TS.draft = { id: c.id, on: isSchool(c), school: fld(c, 'school_name'), program: fld(c, 'program'), term: fld(c, 'cohort_term'), instructor: fld(c, 'instructor_name'), instructorId: c.instructor_id || '', publicRoster: c.public_roster === true });
     const mem = (c.members || []).filter((m) => m && m.id);
     return sheetHead('School cohort settings') + '<form class="stack tsc-form" data-form="tsc-save" id="tsc-form">'
       + '<label class="card pp-toggle tsc-toggle" for="tsc-on"><span class="grow"><b class="sm">This crew is a trade school cohort</b><span class="xs muted" style="display:block">Shows the school badge and, if you allow it, the full cohort roster to employers.</span></span><span class="switch"><input type="checkbox" id="tsc-on" name="on"' + (f.on ? ' checked' : '') + '><span class="tr"></span></span></label>'
@@ -8484,7 +8490,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       + '<div class="field"><label for="tsc-term">Cohort term / grad year</label><input id="tsc-term" name="term" class="input" maxlength="40" value="' + esc(f.term) + '" placeholder="Class of 2027"></div>'
       + '<div class="field"><label for="tsc-instr">Instructor name (shown publicly)</label><input id="tsc-instr" name="instructor" class="input" maxlength="80" value="' + esc(f.instructor) + '" placeholder="Instructor J. Ramirez"></div>'
       + (mem.length && isMock() === false ? '<div class="field"><label for="tsc-instr-id">Instructor account (can endorse students)</label><select id="tsc-instr-id" name="instructorId" class="input"><option value="">Me (crew lead)</option>' + mem.filter((m) => m.id !== c.created_by).map((m) => '<option value="' + esc(m.id) + '"' + (f.instructorId === m.id ? ' selected' : '') + '>' + esc(m.displayName || 'Member') + '</option>').join('') + '</select></div>' : '')
-      + '<label class="card pp-toggle" for="tsc-pub"><span class="grow"><b class="sm">Public cohort roster</b><span class="xs muted" style="display:block">Employers with the roster link see every student in the cohort, not just those who posted.</span></span><span class="switch"><input type="checkbox" id="tsc-pub" name="publicRoster"' + (f.publicRoster ? ' checked' : '') + '><span class="tr"></span></span></label>'
+      + '<label class="card pp-toggle" for="tsc-pub"><span class="grow"><b class="sm">Public cohort roster</b><span class="xs muted" style="display:block">Off by default for student privacy. Turn on only with appropriate consent so employers with the link can view the cohort roster.</span></span><span class="switch"><input type="checkbox" id="tsc-pub" name="publicRoster"' + (f.publicRoster ? ' checked' : '') + '><span class="tr"></span></span></label>'
       + (S.isAdmin ? '<label class="card pp-toggle tsc-adm" for="tsc-ver"><span class="grow"><b class="sm">Verified school (Kallus admin)</b><span class="xs muted" style="display:block">Adds the verified check to the school badge.</span></span><span class="switch"><input type="checkbox" id="tsc-ver" name="verified"' + (c.school_verified ? ' checked' : '') + '><span class="tr"></span></span></label>' : '')
       + '</div>'
       + '<p class="xs tsc-err" id="tsc-err" role="alert" hidden></p>'
@@ -8630,19 +8636,19 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       + '<span class="sch-eye">' + grad + ' For trade schools</span>'
       + '<h1 class="sch-h1">Turn every class into a contractor-ready crew.</h1>'
       + '<p class="sch-motto">Your reputation should travel as far as your skills do.</p>'
-      + '<p class="sch-lead">Give your students a worker-owned record of real builds, tools and instructor endorsements.<br class="sch-br"> Share one employer-ready class roster with visiting contractors.</p>'
+      + '<p class="sch-lead">Give your students a student-owned portfolio of real builds, tools and instructor endorsements.<br class="sch-br"> Cohorts stay private by default — turn on a shareable roster link only with consent.</p>'
       + '<div class="sch-cta">'
       + '<button class="btn gold sch-start" type="button" data-action="sch-start">' + ic('plus') + ' Start a class cohort</button>'
       + '<a class="btn sch-print" href="/kallus-trade-school-handout.pdf" target="_blank" rel="noopener">' + ic('print') + ' Open handout (PDF)</a>'
       + '</div>'
-      + '<p class="sch-hero-sub">' + (out ? 'Free pilot for trade schools. No IT setup or LMS integration.' : '<a href="#/crews">Browse crews <span aria-hidden="true">→</span></a>') + '</p>'
+      + '<p class="sch-hero-sub">' + (out ? 'Free pilot for trade schools. Students create and own their own Passport — no school roster uploads required.' : '<a href="#/crews">Browse crews <span aria-hidden="true">→</span></a>') + '</p>'
       + '</header>';
     const admin = [
-      ['Shareable, employer-ready class rosters.', ' Tap <b>Copy employer link</b> and send visiting contractors your live cohort roster.'],
-      ['Verifiable graduate portfolios &amp; Duo Proof.', ' Real build photos, tools, certs, instructor endorsements, and Company + Worker Duo Proof on every graduate’s Passport.'],
+      ['Opt-in, employer-ready class rosters.', ' Private by default for student privacy; turn on the shareable link only when you have appropriate consent.'],
+      ['Student-owned graduate portfolios &amp; Duo Proof.', ' Real build photos, tools, certs, instructor endorsements, and Company + Worker Duo Proof on every graduate’s Passport.'],
       ['Direct path to Company Pages &amp; Project Dispatch.', ' Visiting contractors find cohorts, browse student Passports, and post Need a trade openings directly on Kallus.'],
       ['Verified School badge', ' on your cohort, shown on the crew page, the Crews directory and the roster.'],
-      ['Zero IT setup or LMS integration.', ' Available on the Apple App Store, and runs in any phone browser on Android. Nothing to install on school systems.'],
+      ['Student-owned accounts, zero school roster uploads.', ' Available on the Apple App Store and mobile web. Students control their own Passport; schools never upload student records.'],
       ['Free pilot', ' for trade schools.'],
     ];
     const instr = [
@@ -10556,7 +10562,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       + (connect ? '<div class="co-disp-a">' + connect + '</div>' : '')
       + closedBar + acts
       + lwDispatchLicCue(d, co, manage)
-      + '<div class="kl-disp-note">Posted by company · Confirm pay &amp; terms directly.</div>'
+      + '<div class="kl-disp-note kl-disp-foot"><span>Posted by company · Confirm pay &amp; terms directly.</span>' + (!manage && meId() ? '<button class="clink xs kl-rep-link" type="button" data-action="open-sheet-x" data-sheet="report-dispatch" data-id="' + esc(d.id) + '" data-name="' + esc(d.title || 'dispatch listing') + '">' + icon('i-flag') + ' Report</button>' : '') + '</div>'
       + '</article>';
   }
   const coFindDispatch = (id) => { const a = (S.coDispatch || []).find((d) => d.id === id); if (a) return a.company ? a : { ...a, company: (S.coPage?.company?.id === a.company_id ? S.coPage.company : null) }; const b = (S.coPage?.dispatch || []).find((d) => d.id === id); return b ? { ...b, company: b.company || S.coPage.company } : null; };
@@ -10666,7 +10672,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       + '<button class="btn small gold" type="button" data-action="co-share" data-slug="' + esc(c.slug) + '">' + icon('i-send') + ' Share…</button>'
       + '<button class="btn small" type="button" data-action="copy" data-text="' + esc(coLink(c)) + '">' + icon('i-link') + ' Copy link</button>'
       + '</div>'
-      + (!mgr && c.owner_id !== meId() && meId() ? '<div class="co-msg"><button class="btn small" type="button" data-action="co-connect-co" data-id="' + esc(c.id) + '">' + icon('i-send') + ' Message company</button></div>' : '');
+      + (!mgr && c.owner_id !== meId() && meId() ? '<div class="co-msg row wrap" style="gap:8px"><button class="btn small" type="button" data-action="co-connect-co" data-id="' + esc(c.id) + '">' + icon('i-send') + ' Message company</button><button class="btn small ghost kl-rep-btn" type="button" data-action="open-sheet-x" data-sheet="report-company" data-id="' + esc(c.id) + '" data-name="' + esc(c.name || 'company') + '">' + icon('i-flag') + ' Report</button></div>' : '');
     const manageBar = mgr ? '<div class="co-owner card"><div class="xs muted" style="margin-bottom:8px">' + (P.isOwner ? 'You own this company page' : 'You manage this company page') + '</div><div class="row wrap" style="gap:8px">'
       + '<button class="btn small" type="button" data-action="co-edit" data-id="' + esc(c.id) + '">Edit page</button>'
       + '<button class="btn small" type="button" data-action="co-add-photo" data-id="' + esc(c.id) + '">' + icon('i-camera') + ' Add photo / clip</button>'
@@ -10834,6 +10840,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       + '<div class="co-2"><div class="field"><label for="dp-crew">' + (kind === 'open_for_work' ? 'Crew size' : 'People needed') + '</label><input id="dp-crew" name="crew_size" type="number" inputmode="numeric" min="1" max="500" class="input" value="' + esc(e.crew_size ?? '') + '" placeholder="4"></div>'
       + '<div class="field"><label for="dp-pay">Pay / rate <span class="xs muted">(optional)</span></label><input id="dp-pay" name="pay_rate" class="input" maxlength="80" value="' + esc(e.pay_rate || '') + '" placeholder="$40–$48/hr"></div></div>'
       + '<div class="field"><label for="dp-details">Details</label><textarea id="dp-details" name="details" class="input" rows="3" maxlength="1200" placeholder="' + (kind === 'open_for_work' ? 'What your crew does, equipment, travel range.' : 'Scope of work, schedule, site details.') + '">' + esc(e.details || '') + '</textarea></div>'
+      + '<p class="xs muted" style="margin:0">By posting, you confirm your listing complies with applicable EEO, pay-transparency, worker-classification, and contractor-licensing laws.</p>'
       + '<div class="co-err sm" role="alert" hidden></div>'
       + '<button class="btn gold block" type="submit">' + (d ? 'Save listing' : 'Post listing') + '</button></form>';
   }
@@ -10895,7 +10902,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
           + (p.caption ? '<p class="sm" style="margin:0">' + esc(p.caption) + '</p>' : '')
           + '<div class="xs muted">' + esc([tradeLabel(p.trade), p.city].filter(Boolean).join(' · ')) + '</div>'
           + (up ? '<div class="co-lb-by"><a class="co-ph-by" href="#/u/' + esc(up.id) + '">' + avBox(up.display_name, up.color, up.avatar_url ? pubUrl(up.avatar_url) : null, 'xs') + '<span class="ell">' + esc(up.display_name || 'Builder') + '</span></a>' + (p.post_id ? '<a class="duo-pill sm" href="#/post/' + esc(p.post_id) + '" title="Duo Proof" aria-label="Open Duo Proof post">DUO</a>' : '') + '</div>' : '')
-          + (canDelete ? '<button class="btn small danger" type="button" data-action="co-photo-delete" data-id="' + esc(p.id) + '">' + (clip ? 'Delete clip' : 'Delete photo') + '</button>' : '') + '</div>';
+          + (canDelete ? '<button class="btn small danger" type="button" data-action="co-photo-delete" data-id="' + esc(p.id) + '">' + (clip ? 'Delete clip' : 'Delete photo') + '</button>' : (meId() ? '<button class="btn small ghost kl-rep-btn" type="button" data-action="open-sheet-x" data-sheet="report-company-photo" data-id="' + esc(p.id) + '" data-name="' + esc(clip ? 'work clip' : 'work photo') + '">' + icon('i-flag') + ' Report ' + (clip ? 'clip' : 'photo') + '</button>' : '')) + '</div>';
       }
       return rs(sh);
     }; }
@@ -11145,7 +11152,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     const sch = out ? '' : '<p class="hp2-foot hp2-foot-in"><a href="#/schools">For trade schools</a></p>';
     return '<div class="hp hp2">' + bar + lead + walk + end + cta + steps + ios + rp + sch + '</div>';
   };
-  viewHelp = () => viewHelp110() + '<section class="card section hp-s hp-legal"><h3>Rules, privacy and support</h3><p class="sm muted hp-p">Kallus has zero tolerance for objectionable content and abusive people. Report anything that breaks the rules from its ⋯ menu and we’ll act on it within 24 hours.</p>' + legalLinks('legal-links') + '</section>';
+  viewHelp = () => viewHelp110() + '<section class="card section hp-s hp-legal"><h3>Rules, privacy and support</h3><p class="sm muted hp-p">Kallus has zero tolerance for objectionable content and abusive people. Report anything that breaks the rules from its ⋯ menu and we’ll act on it promptly, typically within 24 hours.</p>' + legalLinks('legal-links') + '</section>';
   VIEWS.help = viewHelp;
   ACTIONS['hp-jump'] = (d) => { const t = document.getElementById(d.to); if (!t) return; const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; t.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); };
 }

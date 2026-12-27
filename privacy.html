@@ -46,7 +46,7 @@ th{color:var(--muted);font-weight:600}
 <div class="top"><a class="brand" href="/"><img src="/icon-192.png" alt="" width="32" height="32">KALLUS</a><a class="back" href="/">Open Kallus ›</a></div>
 <article class="card">
 <h1>Privacy Policy</h1>
-<p class="muted">Last updated December 22, 2026 (<span style="white-space:nowrap">version 2026-12-22</span>).</p>
+<p class="muted">Last updated December 27, 2026 (<span style="white-space:nowrap">version 2026-12-22</span>).</p>
 <div class="callout"><b>The short version:</b> Kallus collects what you put into it so the app can work. We don’t sell your data, we don’t show ads, and we don’t track you across other apps or websites. You can delete your account and everything in it from inside the app at any time.</div>
 
 <h2>Who we are</h2>
@@ -56,7 +56,8 @@ th{color:var(--muted);font-weight:600}
 <table>
 <tr><th>What</th><th>Examples</th><th>Why</th></tr>
 <tr><td>Account details</td><td>Email address, password (stored hashed by our login provider), your name, @username</td><td>To create and secure your account and let people find you</td></tr>
-<tr><td>Agreement record</td><td>The date and time you confirmed you are 16 or older and agreed to the Terms of Service, Liability Waiver and Privacy Policy, which version you accepted, where you accepted (for example sign-up or the in-app prompt), and your browser and device type</td><td>To show that you agreed, and to ask again when the Terms change. Deleted with your account</td></tr>
+<tr><td>Agreement record</td><td>The date and time you confirmed eligibility (18+ or 16–17 with parent/guardian agreement) and agreed to the Terms of Service, Liability Waiver and Privacy Policy, which version you accepted, where you accepted, and your browser and device type</td><td>To show that you agreed and ask again when Terms change. On account deletion, your profile link is removed and only a minimal, non-identifying hashed audit timestamp is retained for statutory contract/dispute defense</td></tr>
+<tr><td>Push notifications (APNs)</td><td>Apple Push Notification service (APNs) device token (iOS app only, when you opt in)</td><td>To deliver notifications you choose to enable. Deleted when you disable notifications or delete your account</td></tr>
 <tr><td>Profile</td><td>Trade, title, town and state, country, bio, passions, profile photo, work status. Optional phone number</td><td>To show your profile and help people near you and in your trade find you</td></tr>
 <tr><td>What you post</td><td>Photos, short video clips, jobsite walkthrough videos, captions, tags, comments, likes, crews you start or join</td><td>To show your work on Proof and in crews</td></tr>
 <tr><td>Your Passport</td><td>Work entries, “worked with” confirmations, Collections, highlights, licenses and certifications, and any license or certificate document you upload</td><td>To build your work record. License numbers and documents are never shown publicly</td></tr>
@@ -67,7 +68,7 @@ th{color:var(--muted);font-weight:600}
 <tr><td>Usage</td><td>Which days you were active, when you searched, onboarding steps you finished, how you used AI suggestions (kept, edited or discarded)</td><td>To understand what works and improve the app</td></tr>
 <tr><td>Page visits</td><td>Page path, the website that sent you, device type and country. We do <b>not</b> store your IP address: we keep a one-way code made from it that changes every day, so visits can’t be linked across days</td><td>Basic traffic counts</td></tr>
 </table>
-<p><b>Location:</b> Kallus uses the town and state you type in. It does not use your phone’s GPS.</p>
+<p><b>Location &amp; uploaded media metadata:</b> Kallus uses the town and state you type in and does not collect live GPS from your device. Photos uploaded through Kallus are resized and re-encoded on your device, which strips camera EXIF metadata. Raw mobile video files (such as .mov or .mp4 clips) uploaded from your phone may retain embedded device or location metadata written by your camera app — review clips before uploading if a jobsite location is sensitive.</p>
 <p><b>What we don’t do:</b> no advertising, no selling or renting your data, no tracking across other companies’ apps or websites, no third-party ad or analytics trackers.</p>
 
 <h2>What other people can see</h2>
@@ -79,13 +80,14 @@ th{color:var(--muted);font-weight:600}
 <h2>Who processes your data for us</h2>
 <ul>
 <li><b>Supabase</b>: database, login and file storage (photos, clips, documents)</li>
-<li><b>Cloudflare</b>: website hosting and delivery, Cloudflare Stream for storing and playing walkthrough videos, and Cloudflare Workers AI for optional AI suggestions (stateless, zero data retention, no model training, only when you opt in)</li>
+<li><b>Cloudflare</b>: website hosting and delivery, <b>Cloudflare Stream</b> for storing and playing walkthrough and company video clips (deleted from Stream when you delete the item or your account), and Cloudflare Workers AI for optional AI suggestions (stateless, zero data retention, no model training, only when you opt in)</li>
+<li><b>Apple Push Notification service (APNs)</b>: delivering optional iOS push notifications to your device token via our push service</li>
 <li><b>Resend</b>: sending account emails (confirmations, sign-in links, password resets)</li>
 </ul>
 <p>They process data only to provide their service to Kallus. Your data may be stored and processed in the United States.</p>
 
 <h2>How long we keep it</h2>
-<p>We keep your information while your account is open. When you delete your account, your profile, Passport, Collections, posts, photos, clips, walkthrough videos, documents, comments, messages, connections, agreement records and crews you started are deleted right away. Copies may remain in encrypted backups for a short time (up to about 30 days) before they are overwritten. Page-visit counts are kept without anything that identifies you.</p>
+<p>We keep your information while your account is open. When you delete your account, your profile, Passport, Collections, posts, photos, clips, walkthrough and company videos (including Cloudflare Stream assets), documents, comments, messages, connections, push tokens and crews you started are deleted right away. A minimal, non-identifying cryptographic hash of your Terms acceptance timestamp and version is retained solely as a legal audit record for statutory contract and dispute defense. Copies may remain in encrypted backups for a short time (up to about 30 days) before they are overwritten. Page-visit counts are kept without anything that identifies you.</p>
 
 <h2>Your choices and rights</h2>
 <ul>
@@ -96,7 +98,7 @@ th{color:var(--muted);font-weight:600}
 </ul>
 
 <h2>Children</h2>
-<p>Kallus is for people 16 and older. You confirm this when you create an account. We don’t knowingly collect data from anyone younger. If we learn that someone under 16 has an account, we delete it and its data. If you believe a child is using Kallus, email us and we’ll delete the account.</p>
+<p>Kallus is for people 18 and older, or 16–17 with a parent or legal guardian’s review and agreement to our Terms on their behalf. You confirm this when you create an account. We don’t knowingly collect data from anyone younger. If we learn that someone under 16 has an account, we delete it and its data. If you believe a child is using Kallus, email us and we’ll delete the account.</p>
 
 <h2>Security</h2>
 <p>Data travels over encrypted connections. Access to each person’s data is limited by database rules, and only the Kallus admin can review reports.</p>

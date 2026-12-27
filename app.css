@@ -3418,3 +3418,10 @@ dialog.sheet:has(.cv-sheet) .sheet-h .iconbtn{width:44px;height:44px}
 .co-lb-vid{background:#0b0d10;display:grid;place-items:center}
 .co-lb-video{display:block;width:100%;max-height:min(68vh,560px);background:#0b0d10}
 .co-lb-by{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* v153: Apple Guideline 1.2 UGC Report controls (≥44px touch targets, clean enterprise alignment) */
+.kl-rep-btn { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; color: var(--muted, #5c6370); }
+.kl-rep-btn:hover, .kl-rep-btn:focus-visible { color: var(--bad, #c93b2b); }
+.kl-disp-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.kl-rep-link { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 8px; margin: -10px -8px -10px 0; color: var(--muted, #5c6370); flex: none; }
+.kl-rep-link:hover, .kl-rep-link:focus-visible { color: var(--bad, #c93b2b); }
