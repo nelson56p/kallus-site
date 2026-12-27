@@ -52,4 +52,5 @@
   Content-Type: image/svg+xml
 
 /layers/*.webp
+  ! Content-Type
   Content-Type: image/webp
