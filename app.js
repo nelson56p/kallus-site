@@ -1934,6 +1934,71 @@ const Domain = {
 
 // 8. store ------------------------------------------------------------------------
 const LIVE = CONFIG.adapter === 'supabase';
+
+// v157: built-in crash / error logging (no third-party scripts). Reports sanitized JS errors to our own
+// /api/telemetry/error, which stores them in a private Supabase table. Never sends query strings, tokens or emails;
+// never runs on localhost or in Demo Mode; deduplicated per session and capped at 5 reports per page load;
+// fully silent, so it can never slow the app down or cause a feedback loop.
+const KALLUS_RELEASE = 'v157';
+(() => {
+  try {
+    const h = location.hostname;
+    if (h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '' || /\.local$/.test(h)) return;
+    if (!LIVE) return;
+    try { if (new URLSearchParams(location.search).get('demo') === '1') return; } catch {}
+    const ENDPOINT = '/api/telemetry/error';
+    const MAX_PER_LOAD = 5;
+    let sent = 0, sending = false;
+    const seen = (() => { try { return new Set(JSON.parse(sessionStorage.getItem('kallus.errSeen') || '[]')); } catch { return new Set(); } })();
+    const remember = (fp) => { seen.add(fp); try { sessionStorage.setItem('kallus.errSeen', JSON.stringify([...seen].slice(-40))); } catch {} };
+    const scrub = (s, max) => String(s ?? '')
+      .replace(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]')
+      .replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]*)?/g, '[jwt]')
+      .replace(/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [redacted]')
+      .replace(/\b(access_token|refresh_token|id_token|token|apikey|api_key|key|code|password|secret)=([^\s&#"']+)/gi, '$1=[redacted]')
+      .replace(/\?[^\s)"'<>]*/g, '')
+      .slice(0, max);
+    const hash = (s) => { let x = 5381; for (let i = 0; i < s.length; i++) x = ((x << 5) + x + s.charCodeAt(i)) | 0; return (x >>> 0).toString(16); };
+    const IGNORE = [/ResizeObserver loop/i, /^Script error\.?$/i, /(?:Load failed|Failed to fetch|NetworkError|cancelled|AbortError)/i, /telemetry\/error/i, /chrome-extension:|moz-extension:|safari-extension:/i];
+    const report = (kind, message, stack) => {
+      try {
+        if (sending || sent >= MAX_PER_LOAD) return;
+        const msg = scrub(String(message || '').trim(), 500);
+        if (!msg || IGNORE.some((re) => re.test(msg) || re.test(String(stack || '')))) return;
+        const fp = hash(kind + '|' + msg.replace(/\d+/g, '#') + '|' + scrub(String(stack || '').split('\n')[1] || '', 200).replace(/:\d+:\d+/g, ''));
+        if (seen.has(fp)) return;
+        remember(fp); sent++;
+        const body = JSON.stringify({
+          release: KALLUS_RELEASE, kind, message: msg,
+          stack: stack ? scrub(String(stack), 2000) : '',
+          route: scrub(location.pathname + (location.hash || '').split('?')[0], 200),
+          viewport: `${Math.round(innerWidth)}x${Math.round(innerHeight)}`,
+        });
+        sending = true;
+        let queued = false;
+        try { if (navigator.sendBeacon) queued = navigator.sendBeacon(ENDPOINT, new Blob([body], { type: 'text/plain;charset=UTF-8' })); } catch { queued = false; }
+        if (!queued) { try { fetch(ENDPOINT, { method: 'POST', keepalive: true, credentials: 'omit', headers: { 'content-type': 'text/plain;charset=UTF-8' }, body }).catch(() => {}); } catch {} }
+        sending = false;
+      } catch { sending = false; }
+    };
+    window.addEventListener('error', (e) => {
+      try {
+        if (!e || (e.target && e.target !== window && !e.message)) return;   // ignore resource load errors (img/script)
+        const err = e.error;
+        report('error', e.message || (err && err.message) || '', err && err.stack);
+      } catch {}
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      try {
+        const r = e && e.reason;
+        if (r == null) return;
+        if (typeof r === 'object' && (r.name === 'AbortError' || r.name === 'AuthRetryableFetchError')) return;
+        const msg = typeof r === 'string' ? r : (r.message || String(r));
+        report('unhandledrejection', msg, r && r.stack);
+      } catch {}
+    });
+  } catch { /* never break boot */ }
+})();
 const TERMS_VERSION = '2026-12-22';   // v115: global Terms of Service & Liability Waiver   // bump (and update /terms + /privacy dates) when the Terms or Privacy Policy change in a way people must re-accept
 const ACCOUNTS = { worker: 'u_cody', employer: 'u_tess' };   // demo mode only
 const S = {

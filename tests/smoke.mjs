@@ -1,0 +1,187 @@
+#!/usr/bin/env node
+// Kallus smoke test (v157). Headless Chromium checks at 360px, 390px and 1280px.
+//   BASE_URL=https://kallus.app node tests/smoke.mjs     test a live / staging deployment
+//   node tests/smoke.mjs                                 auto-start a local Cloudflare-Pages-like static server
+// Playwright is resolved from the PLAYWRIGHT_MODULE env var, a local install, or the box's shared copy.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function loadChromium() {
+  const candidates = [process.env.PLAYWRIGHT_MODULE, 'playwright', 'playwright-core', '/workspace/kallus-audit-dec18/node_modules/playwright-core'].filter(Boolean);
+  for (const c of candidates) { try { const m = require(c); if (m.chromium) return m.chromium; } catch { /* next */ } }
+  throw new Error('Playwright not found. Install it (npm i -D playwright) or set PLAYWRIGHT_MODULE.');
+}
+function chromePath() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  for (const p of ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser']) if (fs.existsSync(p)) return p;
+  return undefined; // let Playwright use its bundled browser
+}
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.mp4': 'video/mp4' };
+
+// Minimal Cloudflare Pages emulation: pretty URLs (/schools -> schools.html), 404.html with status 404,
+// _redirects 200 rewrites to the SPA shell, and /api/* answered with 204 so nothing depends on the worker locally.
+function startLocalServer() {
+  const rewrites = [];
+  try {
+    for (const line of fs.readFileSync(path.join(ROOT, '_redirects'), 'utf8').split('\n')) {
+      const [from, to, code] = line.trim().split(/\s+/);
+      if (!from || from.startsWith('#') || code !== '200') continue;
+      const re = new RegExp('^' + from.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/:[A-Za-z]+/g, '[^/]+').replace(/\*/g, '.*') + '$');
+      rewrites.push({ re, to });
+    }
+  } catch { /* no _redirects */ }
+  const safe = (p) => { const f = path.normalize(path.join(ROOT, p)); return f.startsWith(ROOT) ? f : null; };
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    let p = decodeURIComponent(url.pathname);
+    if (p.startsWith('/api/')) { res.writeHead(204); res.end(); return; }
+    const send = (file, status) => {
+      const ext = path.extname(file) || (file.endsWith('security.txt') ? '.txt' : '');
+      res.writeHead(status, { 'content-type': MIME[ext] || 'application/octet-stream', 'cache-control': 'no-cache' });
+      fs.createReadStream(file).pipe(res);
+    };
+    if (p === '/') return send(path.join(ROOT, 'index.html'), 200);
+    const direct = safe(p);
+    if (direct && fs.existsSync(direct) && fs.statSync(direct).isFile()) return send(direct, 200);
+    if (direct && fs.existsSync(direct + '.html')) return send(direct + '.html', 200);
+    if (p.endsWith('/') && direct && fs.existsSync(path.join(direct, 'index.html'))) return send(path.join(direct, 'index.html'), 200);
+    const rw = rewrites.find((r) => r.re.test(p));
+    if (rw) return send(path.join(ROOT, rw.to === '/' ? 'index.html' : rw.to.replace(/^\//, '')), 200);
+    return send(path.join(ROOT, '404.html'), 404);
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+const results = [];
+const check = (pass, name, detail = '') => { results.push({ pass: !!pass, name }); console.log((pass ? 'PASS' : 'FAIL') + ': ' + name + (detail ? ' — ' + detail : '')); };
+
+const sri384 = (buf) => 'sha384-' + crypto.createHash('sha384').update(buf).digest('base64');
+const sha256short = (buf) => crypto.createHash('sha256').update(buf).digest('hex').slice(0, 10);
+
+let server = null;
+let BASE = (process.env.BASE_URL || '').replace(/\/$/, '');
+if (!BASE) { server = await startLocalServer(); BASE = 'http://127.0.0.1:' + server.address().port; }
+const LOCAL = !!server;
+console.log('Smoke target: ' + BASE + (LOCAL ? ' (local Pages-like server)' : ''));
+
+const chromium = loadChromium();
+const exe = chromePath();
+const browser = await chromium.launch({ ...(exe ? { executablePath: exe } : {}), args: ['--no-sandbox'] });
+
+const PAGES = [
+  ['/', 200], ['/schools', 200], ['/help', 200], ['/terms.html', 200], ['/privacy.html', 200], ['/support.html', 200],
+  ['/.well-known/security.txt', 200], ['/kallus-trade-school-handout.pdf', 200], ['/does-not-exist-ci-check', 404],
+];
+const VIEWPORTS = [[360, 780, true], [390, 844, true], [1280, 860, false]];
+const SHELLS = new Set(['/', '/schools', '/help', '/does-not-exist-ci-check']);
+
+// Expected SRI from the deployed app.js / licensing-rules.js themselves.
+async function fetchBuf(p) {
+  const r = await fetch(BASE + p, { redirect: 'follow' });
+  return { status: r.status, type: r.headers.get('content-type') || '', buf: Buffer.from(await r.arrayBuffer()), text: null };
+}
+
+try {
+  const appjs = await fetchBuf('/app.js');
+  const lic = await fetchBuf('/licensing-rules.js');
+  check(appjs.status === 200, 'app.js served (200)', String(appjs.status));
+  const wantJs = sri384(appjs.buf), wantLic = sri384(lic.buf), wantJsV = sha256short(appjs.buf);
+  const release = (/const KALLUS_RELEASE = '(v\d+)'/.exec(appjs.buf.toString('utf8')) || [])[1] || null;
+  const sw = await fetchBuf('/sw.js');
+  const swRel = (/kallus-live-(v\d+)/.exec(sw.buf.toString('utf8')) || [])[1] || null;
+  check(!!release && release === swRel, 'release constant in app.js matches sw.js cache name', release + ' vs ' + swRel);
+  check(sw.buf.toString('utf8').includes("'./app.js?v=" + wantJsV + "'"), 'sw.js precaches the current app.js hash', wantJsV);
+
+  const sec = await fetchBuf('/.well-known/security.txt');
+  const secText = sec.buf.toString('utf8');
+  check(sec.status === 200 && /^text\/plain/.test(sec.type), 'security.txt is 200 text/plain', sec.status + ' ' + sec.type);
+  check(/charset=utf-8/i.test(sec.type), 'security.txt declares charset=utf-8', sec.type);
+  check(/^Contact: mailto:support@kallus\.app$/m.test(secText) && /^Canonical: https:\/\/kallus\.app\/\.well-known\/security\.txt$/m.test(secText) && /^Expires: \d{4}-\d{2}-\d{2}T/m.test(secText) && Date.parse((/^Expires: (.+)$/m.exec(secText) || [])[1]) > Date.now(), 'security.txt has RFC 9116 Contact, Canonical and a future Expires');
+
+  for (const [w, h, mobile] of VIEWPORTS) {
+    for (const [p, wantStatus] of PAGES) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: mobile ? 2 : 1, isMobile: mobile, hasTouch: mobile, serviceWorkers: 'block' });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
+      page.on('console', (m) => {
+        if (m.type() !== 'error') return;
+        const t = m.text();
+        // The deliberate 404 page check logs the document's own 404 status; that is expected, not an app error.
+        if (wantStatus === 404 && /status of 404/.test(t) && (m.location()?.url || '').includes(p)) return;
+        errs.push('console: ' + t);
+      });
+      page.on('requestfailed', (r) => { const u = r.url(); if (u.startsWith(BASE) && !/telemetry/.test(u)) errs.push('requestfailed: ' + u + ' ' + (r.failure()?.errorText || '')); });
+      const label = w + 'px ' + p;
+      try {
+        const resp = await page.goto(BASE + p, { waitUntil: p.endsWith('.pdf') ? 'load' : 'networkidle', timeout: 45000 });
+        check(resp && resp.status() === wantStatus, label + ' status ' + wantStatus, resp ? String(resp.status()) : 'no response');
+        if (p === '/.well-known/security.txt' || p.endsWith('.pdf')) { await ctx.close(); continue; }
+        await page.waitForTimeout(600);
+        const info = await page.evaluate(() => {
+          const ids = [...document.querySelectorAll('[id]')].map((e) => e.id);
+          return {
+            sri: [...document.querySelectorAll('script[src*="app.js"],link[href*="app.js"]')].map((e) => ({ ref: e.getAttribute('src') || e.getAttribute('href'), integrity: e.getAttribute('integrity') })),
+            lic: [...document.querySelectorAll('script[src*="licensing-rules.js"]')].map((e) => e.getAttribute('integrity')),
+            dup: [...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))],
+            overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+            textLen: (document.body && document.body.innerText || '').trim().length,
+            title: document.title,
+          };
+        });
+        if (SHELLS.has(p)) {
+          check(info.sri.length >= 1 && info.sri.every((s) => s.integrity === wantJs && s.ref.includes('?v=' + wantJsV)), label + ' app.js SRI + hash match deployed app.js', JSON.stringify(info.sri));
+          if (SHELLS.has(p)) check(info.lic.length >= 1 && info.lic.every((s) => s === wantLic), label + ' licensing-rules.js SRI matches');
+          check(info.textLen > 40, label + ' rendered visible content (not blank)', 'chars=' + info.textLen);
+        }
+        check(info.dup.length === 0, label + ' zero duplicate DOM IDs', info.dup.join(','));
+        check(!info.overflow, label + ' zero horizontal overflow');
+        check(errs.length === 0, label + ' zero console / page errors', errs.slice(0, 4).join(' | '));
+      } catch (e) {
+        check(false, label + ' loaded', String(e.message || e).slice(0, 200));
+      }
+      await ctx.close();
+    }
+
+    // Demo mode: Me -> Account & Security intact
+    {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: mobile ? 2 : 1, isMobile: mobile, hasTouch: mobile, serviceWorkers: 'block' });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
+      page.on('console', (m) => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
+      const label = w + 'px /?demo=1#/me';
+      try {
+        await page.goto(BASE + '/?demo=1#/me', { waitUntil: 'networkidle', timeout: 45000 });
+        await page.waitForSelector('.as-card', { timeout: 15000 }).catch(() => {});
+        const info = await page.evaluate(() => {
+          const c = document.querySelector('.as-card');
+          const ids = [...document.querySelectorAll('[id]')].map((e) => e.id);
+          return { card: !!c, rows: c ? c.querySelectorAll('.as-row').length : 0, text: c ? c.innerText : '', dup: [...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))], overflow: document.documentElement.scrollWidth > window.innerWidth + 1 };
+        });
+        check(info.card && info.rows === 3 && /Account & Security/.test(info.text), label + ' Account & Security card with 3 rows', 'rows=' + info.rows);
+        check(info.dup.length === 0, label + ' zero duplicate DOM IDs', info.dup.join(','));
+        check(!info.overflow, label + ' zero horizontal overflow');
+        check(errs.length === 0, label + ' zero console / page errors', errs.slice(0, 4).join(' | '));
+      } catch (e) {
+        check(false, label + ' loaded', String(e.message || e).slice(0, 200));
+      }
+      await ctx.close();
+    }
+  }
+} finally {
+  await browser.close();
+  if (server) server.close();
+}
+
+const failed = results.filter((r) => !r.pass);
+console.log('\n' + (results.length - failed.length) + '/' + results.length + ' smoke checks passed on ' + BASE);
+process.exit(failed.length ? 1 : 0);

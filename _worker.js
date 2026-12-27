@@ -1,4 +1,4 @@
-// Kallus AI helpers (Pages advanced-mode worker). Only /api/*, /crews/* and /company/* reach this code (_routes.json); everything else is static. /crews/* serves index.html with per-crew link-preview tags (v92).
+// Kallus AI helpers (Pages advanced-mode worker). Only /api/*, /crews/*, /company/* and /p/* reach this code (_routes.json); everything else is static. /crews/* serves index.html with per-crew link-preview tags (v92).
 // Privacy: photos are passed to Workers AI and never stored; no prompts, photos, names or AI output are logged by this worker.
 // Members' own outcome rows (what they kept, edited or discarded) are written by the app to public.ai_events (migration 022).
 const SB = 'https://vkqntqdywdkfgtxuqvez.supabase.co';
@@ -944,6 +944,112 @@ async function streamRoute(req, env, url) {
   return fail(404, 'Not found');
 }
 
+// v157: built-in crash / error logging. POST /api/telemetry/error receives sanitized client reports and writes them to
+// private.client_error_logs through public.log_client_error(), which needs env.HIT_KEY (Pages secret), the same pattern as log_hit().
+// Nothing identifying is stored: no user id, no IP, no cookies; query strings, tokens, JWTs and emails are scrubbed before insert.
+const TEL_RELEASE_RE = /^v\d{1,6}(?:[.-][A-Za-z0-9]{1,12})?$/;
+const TEL_KINDS = new Set(['error', 'unhandledrejection', 'boot']);
+const TEL_MAX_BODY = 8192;
+const TEL_RL_MAX = 20, TEL_RL_WINDOW = 60000;
+const telRl = new Map();   // per-isolate sliding window: ip -> timestamps
+function telRateLimited(ip) {
+  const now = Date.now();
+  if (telRl.size > 5000) { for (const [k, v] of telRl) { if (!v.length || now - v[v.length - 1] > TEL_RL_WINDOW) telRl.delete(k); } }
+  const list = (telRl.get(ip) || []).filter((t) => now - t < TEL_RL_WINDOW);
+  if (list.length >= TEL_RL_MAX) { telRl.set(ip, list); return true; }
+  list.push(now); telRl.set(ip, list); return false;
+}
+const telHostOk = (h) => h === 'kallus.app' || h === 'www.kallus.app' || h === 'kallus.pages.dev' || h.endsWith('.kallus.pages.dev');
+function telSameOrigin(req, url) {
+  // Browsers always send Origin on POST (fetch and sendBeacon). Fall back to Referer; reject when neither proves same-site.
+  const o = req.headers.get('origin');
+  if (o) { try { const u = new URL(o); return u.origin === url.origin || (u.protocol === 'https:' && telHostOk(u.hostname)); } catch { return false; } }
+  const r = req.headers.get('referer');
+  if (r) { try { const u = new URL(r); return u.origin === url.origin || (u.protocol === 'https:' && telHostOk(u.hostname)); } catch { return false; } }
+  return false;
+}
+function telScrub(s, max) {
+  let t = String(s ?? '');
+  t = t.replace(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]');
+  t = t.replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]*)?/g, '[jwt]');
+  t = t.replace(/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [redacted]');
+  t = t.replace(/\b(access_token|refresh_token|id_token|token|apikey|api_key|key|code|password|secret|sig|signature)=([^\s&#"']+)/gi, '$1=[redacted]');
+  t = t.replace(/\?[^\s)"'<>]*/g, '');                 // drop query strings entirely
+  t = t.replace(/#(access_token|refresh_token|token|type=recovery)[^\s)"'<>]*/gi, '');
+  t = t.replace(/\b(sb_(?:secret|publishable)_)[A-Za-z0-9_-]+/g, '$1[redacted]');
+  t = t.replace(/\b[A-Fa-f0-9]{32,}\b/g, '[hex]');
+  t = t.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+  return t.slice(0, max);
+}
+function telRoute(s) {
+  let t = String(s ?? '').trim();
+  try { if (/^https?:\/\//i.test(t)) { const u = new URL(t); t = u.pathname + u.hash; } } catch { /* keep raw */ }
+  t = t.split('?')[0];
+  const qi = t.indexOf('?'); if (qi >= 0) t = t.slice(0, qi);
+  t = telScrub(t, 200);
+  return t || null;
+}
+async function telFingerprint(parts) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(parts.join('|')));
+  return hex(buf).slice(0, 32);
+}
+async function telStore(env, row) {
+  if (!env || !env.HIT_KEY) return;
+  try {
+    await rpcAnon('log_client_error', { p_key: env.HIT_KEY, p_release: row.release, p_source: row.source, p_kind: row.kind, p_message: row.message,
+      p_stack: row.stack || null, p_route: row.route || null, p_viewport: row.viewport || null, p_ua: row.ua || null, p_fingerprint: row.fingerprint });
+  } catch (e) { console.log('telemetry store', String(e?.message || e).slice(0, 20)); }   // a code only, never report data
+}
+const telNoContent = () => new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
+async function telemetryError(req, env, ctx, url) {
+  if (req.method !== 'POST') return fail(405, 'POST only');
+  if (!telSameOrigin(req, url)) return fail(403, 'Wrong origin');
+  const ct = (req.headers.get('content-type') || '').toLowerCase();
+  if (!/^application\/json\b/.test(ct) && !/^text\/plain\b/.test(ct)) return fail(415, 'JSON only');
+  if (Number(req.headers.get('content-length') || 0) > TEL_MAX_BODY) return fail(413, 'Too large');
+  const ip = req.headers.get('cf-connecting-ip') || 'unknown';
+  if (telRateLimited(ip)) return new Response(null, { status: 429, headers: { 'cache-control': 'no-store', 'retry-after': '60' } });
+  let raw = '';
+  try {
+    const buf = await req.arrayBuffer();
+    if (buf.byteLength > TEL_MAX_BODY) return fail(413, 'Too large');
+    raw = new TextDecoder('utf-8', { fatal: false }).decode(buf);
+  } catch { return fail(400, 'Bad request'); }
+  let b = null;
+  try { b = JSON.parse(raw); } catch { return fail(400, 'Bad request'); }
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return fail(400, 'Bad request');
+  const str = (v) => (typeof v === 'string' ? v : v == null ? '' : null);
+  const release = str(b.release), kind = str(b.kind), message = str(b.message), stack = str(b.stack), route = str(b.route), viewport = str(b.viewport);
+  if ([release, kind, message, stack, route, viewport].some((v) => v === null)) return fail(400, 'Bad request');
+  if (!TEL_RELEASE_RE.test(release) || !TEL_KINDS.has(kind) || !message.trim()) return fail(400, 'Bad request');
+  if (message.length > 4000 || stack.length > 16000 || route.length > 2000 || viewport.length > 64) return fail(400, 'Bad request');
+  const ua = (req.headers.get('user-agent') || '').slice(0, 160);
+  const row = {
+    release, source: 'client', kind,
+    message: telScrub(message.trim(), 500) || 'Unknown error',
+    stack: stack ? telScrub(stack, 2000) : null,
+    route: telRoute(route || url.pathname),
+    viewport: /^\d{2,5}x\d{2,5}$/.test(viewport) ? viewport : null,
+    ua: telScrub(ua, 160) || null,
+  };
+  // Fingerprint is computed server-side from the scrubbed message so grouping can't be spoofed and never carries PII.
+  row.fingerprint = await telFingerprint([kind, row.message.replace(/\d+/g, '#').slice(0, 200), (row.stack || '').split('\n').slice(0, 2).join(' ').replace(/:\d+:\d+/g, '').slice(0, 200)]);
+  const work = telStore(env, row);
+  if (ctx?.waitUntil) ctx.waitUntil(work); else await work;
+  return telNoContent();
+}
+async function logWorkerException(e, req, env) {
+  try {
+    const url = new URL(req.url);
+    const message = telScrub(String(e?.message || e || 'Worker exception'), 500) || 'Worker exception';
+    const stack = e?.stack ? telScrub(String(e.stack), 2000) : null;
+    const route = telRoute(url.pathname + (url.hash || ''));
+    const fingerprint = await telFingerprint(['worker', message.replace(/\d+/g, '#').slice(0, 200), (stack || '').split('\n').slice(0, 2).join(' ').replace(/:\d+:\d+/g, '').slice(0, 200)]);
+    await telStore(env, { release: WORKER_RELEASE, source: 'worker', kind: 'worker', message, stack, route, viewport: null, ua: telScrub((req.headers.get('user-agent') || '').slice(0, 160), 160) || null, fingerprint });
+  } catch { /* never throw from the logger */ }
+}
+const WORKER_RELEASE = 'v157';
+
 async function route(req, env, ctx) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) {
@@ -959,6 +1065,7 @@ async function route(req, env, ctx) {
     }
     if (url.pathname.startsWith('/api/m/')) return media(req, url, ctx);
     if (url.pathname.startsWith('/api/stream/')) return streamRoute(req, env, url).catch(() => fail(502, 'Video service unavailable'));
+    if (url.pathname === '/api/telemetry/error') return telemetryError(req, env, ctx, url).catch(() => telNoContent());
     if (req.method !== 'POST') return fail(405, 'POST only');
     const o = req.headers.get('origin'); if (o && o !== url.origin) return fail(403, 'Wrong origin');
     if (url.pathname === '/api/hit') return hit(req, env, ctx).catch(() => noContent());
@@ -976,7 +1083,15 @@ async function route(req, env, ctx) {
 
 export default {
   async fetch(req, env, ctx) {
-    const pathname = new URL(req.url).pathname;
-    return withSecHeaders(await route(req, env, ctx), pathname);
+    let pathname = '';
+    try { pathname = new URL(req.url).pathname; } catch { /* keep '' */ }
+    try {
+      return withSecHeaders(await route(req, env, ctx), pathname);
+    } catch (e) {
+      // v157: unexpected worker exceptions are logged (sanitized) without delaying the response.
+      try { const w = logWorkerException(e, req, env); if (ctx?.waitUntil) ctx.waitUntil(w); } catch { /* ignore */ }
+      console.log('worker error', pathname.startsWith('/api/') ? 'api' : 'page');
+      return withSecHeaders(new Response('Something went wrong. Please try again.', { status: 500, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } }), pathname);
+    }
   },
 };

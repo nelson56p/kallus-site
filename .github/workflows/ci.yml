@@ -1,0 +1,47 @@
+name: Kallus CI
+
+on:
+  push:
+    branches: [main, staging, appstore-safety]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Syntax, shell/SRI gate, and smoke tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax check app.js
+        run: node --check app.js
+      - name: Syntax check _worker.js
+        run: node --check _worker.js
+      - name: Syntax check sw.js
+        run: node --check sw.js
+      - name: Shell + SRI gate (index, help, schools, 404)
+        run: node scripts/build-shells.mjs --check
+      - name: Deploy manifest excludes build tooling
+        run: |
+          for f in .github scripts tests supabase; do
+            if git ls-files "$f" | grep -q .; then echo "$f is tracked (excluded from Pages upload by deploy manifest rules)"; fi
+          done
+          test -f .well-known/security.txt
+          grep -q '^Contact: mailto:support@kallus.app$' .well-known/security.txt
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Smoke tests (local Pages-like server, 360 / 390 / 1280)
+        env:
+          PLAYWRIGHT_MODULE: playwright
+        run: node tests/smoke.mjs
