@@ -356,7 +356,7 @@ const safeImg = (src) => {
   const ok = s.startsWith('data:image/jpeg') || s.startsWith('data:image/png') || s.startsWith('data:image/webp') || s.startsWith('data:image/gif') || s.startsWith('blob:') || /^(https:\/\/kallus\.app)?\/api\/m\/p\//.test(s) || /^(https:\/\/kallus\.app)?\/demo\/(tools|showcase|work)\/[a-z0-9-]+\.webp$/.test(s) || (CONFIG.supabaseUrl && s.startsWith(`${CONFIG.supabaseUrl}/storage/`));   // v73: /api/m photo links (v71 private media) were rejected here, so every photo rendered with an empty src; v107: also allow bundled /demo/showcase and /demo/work images so demo Duo Proof photos render
   return ok ? esc(s) : '';
 };
-const PUBLIC_PROFILE = 'id, kind, display_name, handle, trade, title, city, region, country, color, avatar_url, identity_verified, created_at, verified, work_status, business_name, hiring';
+const PUBLIC_PROFILE = 'id, kind, display_name, handle, trade, title, city, region, country, color, avatar_url, identity_verified, created_at, verified, work_status, business_name, hiring, cover_url';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const uid = (p) => `${p}_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`;
@@ -1322,7 +1322,7 @@ class MockAdapter {
       const p = this._profile(this._p(g.workerId)); const f = new Set(g.fields); const showWork = f.has('work') || f.has('profile');
       const work = showWork ? this.db.workEntries.filter((w) => w.workerId === g.workerId).sort((a, b) => b.workDate.localeCompare(a.workDate)).map((w) => { const x = this._work(w); return { id: x.id, description: x.description, trade: x.trade, town: x.town, region: x.region, workDate: x.workDate, tags: x.tags, photos: x.photos, crew: x.crew, vouched: x.vouched, vouchedName: x.vouchedName }; }) : null;
       return { state: 'ok', label: g.label, fields: g.fields, expiresAt: g.expiresAt,
-        profile: showWork ? { displayName: p.displayName, title: p.title, trade: p.trade, city: p.city, region: p.region, color: p.color, avatarUrl: p.avatarUrl || null, identityVerified: p.identityVerified, memberSince: p.joinedAt, badge: { verified: p.badge.verified, criteria: [] } } : null,
+        profile: showWork ? { displayName: p.displayName, title: p.title, trade: p.trade, city: p.city, region: p.region, color: p.color, avatarUrl: p.avatarUrl || null, coverUrl: p.coverUrl || null, identityVerified: p.identityVerified, memberSince: p.joinedAt, badge: { verified: p.badge.verified, criteria: [] } } : null,
         work: work ? { stats: Domain.portfolio(work, p.joinedAt), entries: work } : null,
         contact: f.has('contact') ? { email: p.email, phone: p.phone } : null,
         hours: f.has('confirmed_hours') ? p.stats : null,
@@ -1410,7 +1410,7 @@ const CREW_COLS = 'id, name, emoji, kind, trade, description, created_at, slug, 
 const WORK_COLS = 'only_me, id, worker_id, description, trade, town, region, work_date, tags, photo_paths, crew_id, post_id, vouched_by, vouched_name, vouch_note, vouched_at, created_at, media_type, video_path, video_duration, company_id, company_name, company_status, company_confirmed_at, crew:crews(id, name, icon, color), company:employers(id, name, created_by)';
 const Row = {
   lite: (r) => r && ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, title: r.title, trade: r.trade, city: r.city, color: r.color, avatarUrl: pubUrl(r.avatar_url), employerId: r.employer_id ?? null, workStatus: r.work_status || null, businessName: r.business_name || null, hiring: !!r.hiring, badge: { verified: !!r.verified, identity: !!r.identity_verified } }),
-  profile: (r) => ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, trade: r.trade, title: r.title, city: r.city, region: r.region, country: r.country || '', lat: r.lat, lng: r.lng, color: r.color, avatarUrl: pubUrl(r.avatar_url), bio: r.bio, passions: r.passions || [], identityVerified: r.identity_verified, employerId: r.employer_id, workStatus: r.work_status || null, businessName: r.business_name || null, hiring: !!r.hiring, joinedAt: r.created_at, onboardedAt: r.onboarded_at ?? null, handleChosen: r.handle_chosen ?? null,
+  profile: (r) => ({ id: r.id, kind: r.kind, displayName: r.display_name, handle: r.handle, trade: r.trade, title: r.title, city: r.city, region: r.region, country: r.country || '', lat: r.lat, lng: r.lng, color: r.color, avatarUrl: pubUrl(r.avatar_url), coverUrl: r.cover_url || null, bio: r.bio, passions: r.passions || [], identityVerified: r.identity_verified, employerId: r.employer_id, workStatus: r.work_status || null, businessName: r.business_name || null, hiring: !!r.hiring, joinedAt: r.created_at, onboardedAt: r.onboarded_at ?? null, handleChosen: r.handle_chosen ?? null,
     stats: r.stats && { confirmedHours12m: Number(r.stats.confirmed_hours_12m), confirmedHoursTotal: Number(r.stats.confirmed_hours_total), loggedHours: Number(r.stats.logged_hours), reportedHours: Number(r.stats.reported_hours), pendingHours: Number(r.stats.pending_hours), foremen12m: r.stats.foremen_12m, activeCreds: r.stats.active_creds, emailConfirmed: !!r.stats.email_confirmed, accountSignedEntries: Number(r.stats.account_signed_entries || 0), workEntries: Number(r.stats.work_entries || 0), workEntriesWithPhotos: Number(r.stats.work_entries_with_photos || 0), vouchedEntries: Number(r.stats.vouched_entries || 0) } }),
   /** v_post_cards row → domain post (fixes v2 gap: Crew mapper). */
   post: (r, likedIds = new Set(), reportedIds = new Set()) => ({ id: r.id, authorId: r.author_id, category: r.category, tags: r.tags || [], body: r.body, photos: (r.photo_paths || []).map((path) => ({ type: 'upload', src: mUrl('p', path) })), trade: r.trade, city: r.city, region: r.region, lat: r.lat, lng: r.lng, crewId: r.crew_id, hourEntryId: r.hour_entry_id, createdAt: r.created_at, hidden: r.hidden, video: r.stream_uid ? { provider: 'stream', uid: r.stream_uid, status: r.stream_status || 'ready', url: '', duration: Number(r.video_duration) || 0 } : r.video_path ? { ...pubClip(r.video_path), duration: Number(r.video_duration) || 0 } : null,
@@ -2918,7 +2918,7 @@ function viewUser() {
     ? `<div class="row wrap kl-tcrews">${(u.crews || []).filter(Boolean).map((c0) => { const c = crewOf(c0); return `<a class="pill crewpill kl-tcrew" href="${crewHref(c)}">${crewIcon(c, 'xs')}<span>${esc(c.name)}</span></a>`; }).join('')}</div>`
     : '';
   return `<section class="igp kl-pp-hero" aria-label="${esc(u.displayName)} profile">
-    <div class="kl-pp-blur" aria-hidden="true">${firstPhotoUrl ? `<img class="kl-pp-blur-img" src="${esc(firstPhotoUrl)}" alt="">` : `<img class="kl-pp-blur-tex" src="${tradeTex}" alt="">`}</div>
+    <div class="kl-pp-blur" aria-hidden="true" data-cv-tex="${klShareTradeLayer(u.trade)}">${klCoverPassportBg(u.coverUrl, firstPhotoUrl, u.trade)}</div>
     <article class="kl-tcard kl-pp-ti">
       <div class="kl-tbrush" aria-hidden="true"></div>
       <div class="kl-tsheen" aria-hidden="true"></div>
@@ -3220,7 +3220,8 @@ function viewPassport() {   // passport trim (v30)
   const col2Val = pst.towns ? pst.towns : (pst.vouched || 0);
   const col2Lbl = pst.towns ? (pst.towns === 1 ? 'TOWN' : 'TOWNS') : 'VOUCHED';
   return `<section class="ppx-hero kl-pp-hero" aria-labelledby="pp-n">
-    <div class="kl-pp-blur" aria-hidden="true">${firstPhotoUrl ? `<img class="kl-pp-blur-img" src="${esc(firstPhotoUrl)}" alt="">` : `<img class="kl-pp-blur-tex" src="${tradeTex}" alt="">`}</div>
+    <div class="kl-pp-blur" aria-hidden="true" data-cv-tex="${klShareTradeLayer(me.trade)}">${klCoverPassportBg(me.coverUrl, firstPhotoUrl, me.trade)}</div>
+    <div class="kl-cover-bar"><button type="button" class="kl-cover-pill" data-action="cover-open" data-scope="passport" aria-label="Change Passport cover photo">${klCoverIcon()}<span>Cover</span></button></div>
     <article class="kl-tcard kl-pp-ti">
       <div class="kl-tbrush" aria-hidden="true"></div>
       <div class="kl-tsheen" aria-hidden="true"></div>
@@ -3537,7 +3538,7 @@ function viewShare() {
     ${topBar}
     <div class="kl-sh-emp no-print"><div class="kl-sh-in kl-sh-emp-in">${icon('i-lock')}<span class="kl-sh-emp-t"><b>Read-only Work Passport</b> · Shared link</span>${s.expiresAt ? `<span class="kl-sh-exp">Valid until ${fmtDate(s.expiresAt)}</span>` : ''}</div></div>
     <div class="kl-sh-hero">
-      <div class="kl-sh-blur" aria-hidden="true">${firstPhotoUrl ? `<img class="kl-sh-blur-img" src="${esc(firstPhotoUrl)}" alt="">` : `<img class="kl-sh-blur-tex" src="${tradeTex}" alt="">`}</div>
+      <div class="kl-sh-blur" aria-hidden="true" data-cv-tex="${tradeTex}">${klCoverShareBg(p.coverUrl, firstPhotoUrl, p.trade)}</div>
       <div class="kl-sh-body">
         <article class="kl-tcard" aria-label="Work Passport">
           <div class="kl-tbrush" aria-hidden="true"></div>
@@ -10635,6 +10636,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
     const manageBar = mgr ? '<div class="co-owner card"><div class="xs muted" style="margin-bottom:8px">' + (P.isOwner ? 'You own this company page' : 'You manage this company page') + '</div><div class="row wrap" style="gap:8px">'
       + '<button class="btn small" type="button" data-action="co-edit" data-id="' + esc(c.id) + '">Edit page</button>'
       + '<button class="btn small" type="button" data-action="co-add-photo" data-id="' + esc(c.id) + '">' + icon('i-camera') + ' Add work photo</button>'
+      + '<button class="btn small cv-co-btn" type="button" data-action="cover-open" data-scope="company" data-id="' + esc(c.id) + '">' + klCoverIcon() + ' Cover photo</button>'
       + '<button class="btn small gold" type="button" data-action="co-post" data-id="' + esc(c.id) + '">' + icon('i-plus') + ' Post dispatch</button>'
       + '</div></div>' : '';
     const gallery = '<section class="co-sec"><div class="sec-h"><h3>Work photos</h3>' + (photos.length ? '<span class="xs muted">' + photos.length + '</span>' : '') + '</div>'
@@ -10652,8 +10654,9 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       + '</section>';
     // v139 Wave 1: Refined Elevated Depth. Layered hero banner (latest work photo with a feathered fade,
     // or the brushed-graphite trade texture on day one) behind a floating logo and an elevated identity card.
-    const cover = photos.length ? coImg(coPhotoSrc(photos[0].photo_path)) : '';
-    const tex = coTradeTex(c.trade);
+    const cvSel = klCoverCompany(c.cover_url, photos.length ? coImg(coPhotoSrc(photos[0].photo_path)) : '', c.trade);
+    const cover = cvSel.cover;
+    const tex = cvSel.tex;
     const hero = '<div class="kl-hero kl-tex-' + tex + (cover ? ' has-photo' : '') + '" aria-hidden="true"><div class="kl-hero-media">'
       + (cover ? '<img class="kl-hero-img" src="' + cover + '" alt="" decoding="async">' : '')
       + '</div><div class="kl-hero-fade"></div></div>';
@@ -12511,3 +12514,302 @@ function lwDispatchLicCue(d, co, manage) {
     if (e.target?.closest?.('[data-place-pick="tr-c"]')) setTimeout(lwSyncTravelRecip, 20);
   });
 }
+
+// ===== v150: Cover photo picker (Passports + Company pages) =====================================
+// cover_url: null/empty = Auto (latest work photo, else trade texture) · 'preset:<trade>' = built-in backdrop
+// · storage path (or demo /demo/…, data:image in Demo Mode) = chosen photo. Everything is allowlisted on read.
+(function klCoverModule() {
+  const CV_PRESETS = [['concrete', 'Timber / Concrete'], ['electrical', 'Electrical'], ['welding', 'Welding'], ['plumbing', 'Plumbing'], ['hvac', 'HVAC']];
+  const CV_PRESET_KEYS = CV_PRESETS.map((p) => p[0]);
+  const CV_PATH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[A-Za-z0-9][A-Za-z0-9._\/-]{0,180}\.(?:jpg|jpeg|png|webp)$/i;
+  const CV_DEMO = /^\/demo\/(?:showcase|work|tools)\/[a-z0-9-]+\.webp$/;
+  const CV_DATA = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/;
+  const CV_LAYER = (k) => '/layers/' + k + '-trade-v139.svg?v=139';
+  const cvTexOf = (trade) => { const t = String(trade || '').toLowerCase();
+    if (t === 'hvac') return 'hvac';
+    if (['welding', 'ironwork', 'millwright'].includes(t)) return 'welding';
+    if (['electrical', 'lineman', 'solar', 'elevator'].includes(t)) return 'electrical';
+    if (['plumbing', 'pipefitting'].includes(t)) return 'plumbing';
+    return 'concrete'; };
+
+  /** Allowlisted cover value → { kind:'auto' } | { kind:'preset', key } | { kind:'photo', value, src } */
+  function klCoverParse(v) {
+    const s = typeof v === 'string' ? v.trim() : '';
+    if (!s) return { kind: 'auto' };
+    if (s.startsWith('preset:')) { const k = s.slice(7); return CV_PRESET_KEYS.includes(k) ? { kind: 'preset', key: k } : { kind: 'auto' }; }
+    if (s.includes('..')) return { kind: 'auto' };
+    if (CV_DEMO.test(s)) return { kind: 'photo', value: s, src: s };
+    if (!LIVE && CV_DATA.test(s) && s.length < 3000000) return { kind: 'photo', value: s, src: s };
+    if (CV_PATH.test(s)) { const u = pubUrl(s); return u ? { kind: 'photo', value: s, src: u } : { kind: 'auto' }; }
+    return { kind: 'auto' };
+  }
+  window.klCoverParse = klCoverParse;
+
+  /** Passport backdrop (own, other worker, shared link). Keeps the exact Auto markup when no cover is set. */
+  window.klCoverPassportBg = function (cover, autoPhoto, trade) {
+    const c = klCoverParse(cover);
+    if (c.kind === 'preset') return '<img class="kl-pp-blur-tex" src="' + CV_LAYER(c.key) + '" alt="">';
+    if (c.kind === 'photo') return '<img class="kl-pp-blur-tex" src="' + CV_LAYER(cvTexOf(trade)) + '" alt=""><img class="kl-pp-blur-img" src="' + esc(c.src) + '" alt="">';
+    return (autoPhoto ? '<img class="kl-pp-blur-img" src="' + esc(autoPhoto) + '" alt="">' : '<img class="kl-pp-blur-tex" src="' + klShareTradeLayer(trade) + '" alt="">');
+  };
+  window.klCoverShareBg = function (cover, autoPhoto, trade) {
+    return window.klCoverPassportBg(cover, autoPhoto, trade).replace(/kl-pp-blur-/g, 'kl-sh-blur-');
+  };
+  /** Company hero: returns { tex, cover } where cover is an escaped <img src> or ''. */
+  window.klCoverCompany = function (cover, autoCover, trade) {
+    const c = klCoverParse(cover);
+    if (c.kind === 'preset') return { tex: c.key, cover: '' };
+    if (c.kind === 'photo') { const s = coImgSafe(c.src); return s ? { tex: coTexSafe(trade), cover: s } : { tex: coTexSafe(trade), cover: autoCover }; }
+    return { tex: coTexSafe(trade), cover: autoCover };
+  };
+  function coImgSafe(src) { const s = String(src || ''); if (CV_DEMO.test(s) || (!LIVE && CV_DATA.test(s))) return esc(s); return safeImg(s); }
+  function coTexSafe(trade) { const t = String(trade || '').toLowerCase();
+    if (['hvac', 'solar'].includes(t)) return 'hvac';
+    if (['welding', 'ironwork', 'millwright'].includes(t)) return 'welding';
+    if (['electrical', 'lineman', 'elevator'].includes(t)) return 'electrical';
+    if (['plumbing', 'pipefitting'].includes(t)) return 'plumbing';
+    return 'concrete'; }
+
+  // ---- stored value of a displayed photo src (reverse of pubUrl / mUrl) ----
+  function cvValueFromSrc(src) {
+    const s = String(src || '');
+    if (!s) return null;
+    if (CV_DEMO.test(s) || CV_DATA.test(s)) return s;
+    const m = /\/api\/m\/p\/([^?#]+)/.exec(s);
+    if (m) { try { const p = decodeURIComponent(m[1]); return CV_PATH.test(p) && !p.includes('..') ? p : null; } catch { return null; } }
+    return CV_PATH.test(s) ? s : null;
+  }
+  function cvWorkPhotos(entries) {
+    const out = [], seen = new Set();
+    for (const e of entries || []) for (const ph of (Array.isArray(e?.photos) ? e.photos : [])) {
+      const src = typeof ph === 'string' ? ph : (ph && typeof ph === 'object' && ph.type !== 'scene' ? (ph.src || ph.url || '') : '');
+      const v = cvValueFromSrc(src); if (!v || seen.has(v)) continue;
+      seen.add(v); out.push({ value: v, src: CV_DEMO.test(v) || CV_DATA.test(v) ? v : (pubUrl(v) || src) });
+    }
+    return out.slice(0, 12);
+  }
+
+  // ---- API ----
+  const Mock = MockAdapter.prototype;
+  if (!LIVE) {
+    Mock.setCover = function (userId, value) { return this._io(() => { const p = this._p(userId); if (!p) throw new Error('Profile not found'); if (userId !== meId()) throw new Error('You can only change your own cover'); p.coverUrl = value || null; return { coverUrl: p.coverUrl }; }); };
+  }
+  const SB = SupabaseAdapter.prototype;
+  if (LIVE) {
+    SB.coverUpload = async function (dataUrl) {
+      const { data: { user } } = await this.sb.auth.getUser(); if (!user) throw new Error('Sign in first');
+      const path = user.id + '/cover/' + crypto.randomUUID() + '.jpg';
+      await this._q(this.sb.storage.from('post-photos').upload(path, dataUrlToBlob(dataUrl), { contentType: 'image/jpeg', cacheControl: '31536000' }));
+      return path;
+    };
+    SB.coverRemove = async function (path) { if (path && /^[0-9a-f-]{36}\/cover\//.test(path)) await this.sb.storage.from('post-photos').remove([path]).catch(() => {}); };
+    SB.setCover = async function (userId, value) {
+      const rows = await this._q(this.sb.from('profiles').update({ cover_url: value || null }).eq('id', userId).select('id'));
+      if (!rows || !rows.length) throw new Error('Couldn’t save your cover. Try again.');
+      return { coverUrl: value || null };
+    };
+    SB.coSetCover = async function (id, value) {
+      const rows = await this._q(this.sb.from('companies').update({ cover_url: value || null }).eq('id', id).select('id'));
+      if (!rows || !rows.length) throw new Error('Only the company owner or a manager can change the cover.');
+      return { cover_url: value || null };
+    };
+  }
+  if (!LIVE && Mock) {
+    Mock.coSetCover = function (id, me, value) { return this._io(() => {
+      const db = JSON.parse(localStorage.getItem('kallus.v105.demo2') || 'null'); if (!db) throw new Error('Company not found');
+      const c = db.companies.find((x) => x.id === id); if (!c) throw new Error('Company not found');
+      const m = db.members.find((x) => x.company_id === id && x.user_id === me);
+      if (!(c.owner_id === me || (m && ['owner', 'manager'].includes(m.role)))) throw new Error('Only the company owner or a manager can change the cover.');
+      c.cover_url = value || null; c.updated_at = new Date().toISOString();
+      try { localStorage.setItem('kallus.v105.demo2', JSON.stringify(db)); } catch { throw new Error('Couldn’t save the cover on this device.'); }
+      return { cover_url: c.cover_url };
+    }); };
+  }
+
+  // ---- image prep: crisp landscape, max 1600px wide, JPEG (canvas re-encode strips EXIF/GPS) ----
+  function cvReadCover(file) {
+    return new Promise((res, rej) => {
+      if (!file) return rej(new Error('Pick a photo first.'));
+      const heic = /hei[cf]/i.test((file.type || '') + ' ' + (file.name || ''));
+      if (file.type && !file.type.startsWith('image/') && !heic) return rej(new Error('Pick a photo (JPEG, PNG or WebP).'));
+      if (file.size > 25 * 1024 * 1024) return rej(new Error('That photo is over 25 MB. Pick a smaller one.'));
+      let done = false, url = '';
+      const fin = (fn, v) => { if (done) return; done = true; clearTimeout(tm); if (url) URL.revokeObjectURL(url); fn(v); };
+      const tm = setTimeout(() => fin(rej, new Error('That photo took too long to load. Try again or pick a different one.')), 30000);
+      const bad = () => fin(rej, new Error(heic ? 'That photo format (HEIC) can’t be opened here. Pick a JPEG or PNG, or take a new photo.' : 'Could not read that image. Try a different photo.'));
+      const img = new Image(); url = URL.createObjectURL(file);
+      img.onload = () => { try {
+        const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+        if (!w || !h) return bad();
+        const s = Math.min(1, 1600 / w, 2000 / h);
+        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * s)); c.height = Math.max(1, Math.round(h * s));
+        const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.fillStyle = '#1c1f24'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        const out = c.toDataURL('image/jpeg', LIVE ? 0.82 : 0.72);
+        if (!out.startsWith('data:image/jpeg')) return bad();
+        fin(res, out);
+      } catch { bad(); } };
+      img.onerror = bad;
+      img.src = url;
+    });
+  }
+
+  // ---- picker state ----
+  const cvIcon = '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.6" cy="9.6" r="1.6"/><path d="M21 15.5l-4.6-4.6a1.5 1.5 0 0 0-2.1 0L6 19"/></svg>';
+  window.klCoverIcon = () => cvIcon;
+
+  function cvContext(scope, id) {
+    if (scope === 'company') {
+      const P = S.coPage; if (!P || !P.company || (id && P.company.id !== id)) return null;
+      if (!P.isManager) return null;
+      const photos = (P.photos || []).map((p) => ({ value: p.photo_path, src: /^(data:|\/demo\/|blob:)/.test(p.photo_path || '') ? p.photo_path : pubUrl(p.photo_path) })).filter((p) => p.value && p.src);
+      const auto = photos.length ? photos[0] : null;
+      return { scope, id: P.company.id, saved: P.company.cover_url || null, trade: P.company.trade, name: P.company.name, photos, auto, title: 'Company cover photo' };
+    }
+    const me = S.me; if (!me) return null;
+    const photos = cvWorkPhotos(S.pp?.work || []);
+    const autoSrc = klFirstWorkPhoto(S.pp?.work || []);
+    return { scope: 'passport', id: me.id, saved: me.coverUrl || null, trade: me.trade, name: me.displayName, photos, auto: autoSrc ? { src: autoSrc } : null, title: 'Passport cover photo' };
+  }
+
+  function cvOpen(scope, id) {
+    const ctx = cvContext(scope, id);
+    if (!ctx) { toast(scope === 'company' ? 'Only the company owner or a manager can change the cover.' : 'Open your Passport to change its cover.', true); return; }
+    S.coverPick = { scope: ctx.scope, id: ctx.id, sel: ctx.saved || null, upload: null, busy: false, err: '' };
+    S.sheet = { key: 'cover-photo' }; render();
+  }
+
+  function cvPreviewHtml(ctx, sel, upload) {
+    let bg = '', label = '';
+    if (upload) { bg = '<img class="cv-pv-img" src="' + esc(upload) + '" alt="">'; label = 'New photo'; }
+    else {
+      const c = klCoverParse(sel);
+      if (c.kind === 'preset') { bg = '<img class="cv-pv-tex" src="' + CV_LAYER(c.key) + '" alt="">'; label = CV_PRESETS.find((p) => p[0] === c.key)[1] + ' backdrop'; }
+      else if (c.kind === 'photo') { bg = '<img class="cv-pv-tex" src="' + CV_LAYER(cvTexOf(ctx.trade)) + '" alt=""><img class="cv-pv-img" src="' + esc(c.src) + '" alt="">'; label = ctx.photos.some((p) => p.value === c.value) ? 'From your work photos' : 'Your uploaded photo'; }
+      else { bg = '<img class="cv-pv-tex" src="' + CV_LAYER(cvTexOf(ctx.trade)) + '" alt="">' + (ctx.auto ? '<img class="cv-pv-img" src="' + esc(ctx.auto.src) + '" alt="">' : ''); label = ctx.auto ? 'Auto · latest work photo' : 'Auto · trade backdrop'; }
+    }
+    const ini = klInitials(ctx.name);
+    return '<div class="cv-prev" aria-live="polite"><div class="cv-pv-media" aria-hidden="true">' + bg + '<div class="cv-pv-fade"></div></div>'
+      + '<div class="cv-pv-card"><span class="cv-pv-av">' + esc(ini) + '</span><span class="cv-pv-lines"><b>' + esc(ctx.name || '') + '</b><i></i></span></div>'
+      + '<span class="cv-pv-tag">' + esc(label) + '</span></div>';
+  }
+
+  function cvSheet() {
+    const st = S.coverPick; if (!st) return sheetHead('Cover photo') + '<p class="sm muted">Open this from your Passport or company page.</p>';
+    const ctx = cvContext(st.scope, st.id); if (!ctx) return sheetHead('Cover photo') + '<p class="sm muted">This cover can’t be edited right now.</p>';
+    const sel = st.upload ? '__upload__' : (st.sel || null);
+    const parsedSaved = klCoverParse(ctx.saved);
+    const tile = (val, label, inner, on, sub) => '<button type="button" class="cv-tile' + (on ? ' on' : '') + '" data-action="cover-pick" data-v="' + esc(val) + '" aria-pressed="' + (on ? 'true' : 'false') + '">'
+      + '<span class="cv-th">' + inner + (on ? '<span class="cv-ck" aria-hidden="true">' + icon('i-check') + '</span>' : '') + '</span><span class="cv-lb">' + esc(label) + '</span>' + (sub ? '<span class="cv-sub">' + esc(sub) + '</span>' : '') + '</button>';
+    const autoInner = ctx.auto ? '<img src="' + esc(ctx.auto.src) + '" alt="" loading="lazy"><img class="cv-th-tex under" src="' + CV_LAYER(cvTexOf(ctx.trade)) + '" alt="">' : '<img class="cv-th-tex" src="' + CV_LAYER(cvTexOf(ctx.trade)) + '" alt="">';
+    const tiles = [tile('auto', 'Auto', autoInner, sel === null, ctx.auto ? 'Latest work photo' : 'Trade backdrop')]
+      .concat(CV_PRESETS.map(([k, l]) => tile('preset:' + k, l, '<img class="cv-th-tex" src="' + CV_LAYER(k) + '" alt="" loading="lazy">', sel === 'preset:' + k)));
+    const known = (v) => !v || v === '__upload__' || String(v).startsWith('preset:') || ctx.photos.some((p) => p.value === v);
+    const savedParsed = klCoverParse(st.sel);
+    const currentUpload = !st.upload && savedParsed.kind === 'photo' && !known(st.sel)
+      ? '<div class="cv-cur"><img src="' + esc(savedParsed.src) + '" alt=""><span><b>Your uploaded cover</b><span class="xs muted">Upload a new photo to replace it.</span></span></div>' : '';
+    const strip = ctx.photos.length ? '<div class="cv-h"><h3>From your work photos</h3><span class="xs muted">Tap one to pin it</span></div><div class="cv-strip" role="group" aria-label="From your work photos">'
+      + ctx.photos.map((p, i) => '<button type="button" class="cv-pin' + (sel === p.value ? ' on' : '') + '" data-action="cover-pick" data-v="' + esc(p.value) + '" aria-pressed="' + (sel === p.value ? 'true' : 'false') + '" aria-label="Use work photo ' + (i + 1) + ' as cover"><img src="' + esc(p.src) + '" alt="" loading="lazy">' + (sel === p.value ? '<span class="cv-ck" aria-hidden="true">' + icon('i-check') + '</span>' : '') + '</button>').join('') + '</div>' : '';
+    const dirty = !!st.upload || (st.sel || null) !== (ctx.saved || null);
+    return sheetHead('Cover photo')
+      + '<div class="cv-sheet" data-cv-scope="' + ctx.scope + '">'
+      + '<p class="sm muted cv-intro">' + (ctx.scope === 'company' ? 'The background behind ' + esc(ctx.name || 'your company') + '’s page. Visitors see it too.' : 'The background behind your Work Passport. People who view or open your shared Passport see it too.') + '</p>'
+      + cvPreviewHtml(ctx, st.sel, st.upload)
+      + '<label class="btn gold cv-upload' + (st.busy ? ' is-busy' : '') + '">' + cvIcon + ' <span>' + (st.upload ? 'Choose a different photo' : 'Upload custom photo') + '</span><input type="file" accept="image/*" class="sr-only" data-cv-file ' + (st.busy ? 'disabled' : '') + '></label>'
+      + '<p class="xs muted cv-hint">Resized on your phone and location data removed before upload.</p>'
+      + currentUpload
+      + '<div class="cv-h"><h3>Choose a backdrop</h3></div>'
+      + '<div class="cv-grid" role="group" aria-label="Choose a backdrop">' + tiles.join('') + '</div>'
+      + strip
+      + '<div class="cv-err sm" role="alert"' + (st.err ? '' : ' hidden') + '>' + esc(st.err || '') + '</div>'
+      + '<div class="cv-actions"><button class="btn gold block" type="button" data-action="cover-save"' + (st.busy ? ' disabled aria-busy="true"' : '') + '>' + (st.busy ? '<span class="cv-spin" aria-hidden="true"></span> Saving…' : 'Save cover') + '</button>'
+      + (parsedSaved.kind !== 'auto' || st.upload ? '<button class="btn block cv-reset" type="button" data-action="cover-reset"' + (st.busy ? ' disabled' : '') + '>Reset to Auto</button>' : '')
+      + '<button class="btn ghost block" type="button" data-action="close-sheet"' + (st.busy ? ' disabled' : '') + '>Cancel</button></div>'
+      + (dirty ? '' : '')
+      + '</div>';
+  }
+
+  { const rs = renderSheet; renderSheet = function (sh) {
+      if (sh && sh.key === 'cover-photo') return cvSheet();
+      let html = rs(sh);
+      try {
+        if (sh && sh.key === 'edit-profile' && typeof html === 'string' && S.me) {
+          const c = klCoverParse(S.me.coverUrl);
+          const desc = c.kind === 'preset' ? CV_PRESETS.find((p) => p[0] === c.key)[1] + ' backdrop' : c.kind === 'photo' ? 'Custom photo' : 'Auto · latest work photo or trade backdrop';
+          const row = '<div class="row cv-ep-row"><span class="cv-ep-ic" aria-hidden="true">' + cvIcon + '</span><div class="grow"><div class="sm" style="font-weight:700">Cover photo</div><div class="xs muted" style="margin:2px 0 0">' + esc(desc) + '</div></div><button class="btn small" type="button" data-action="cover-open" data-scope="passport">Change</button></div>';
+          const anchor = '<input type="hidden" name="kind"';
+          if (html.includes(anchor)) html = html.replace(anchor, row + anchor);
+        }
+        if (sh && sh.key === 'co-edit' && typeof html === 'string' && S.coPage?.isManager && S.coPage.company) {
+          const c = klCoverParse(S.coPage.company.cover_url);
+          const desc = c.kind === 'preset' ? CV_PRESETS.find((p) => p[0] === c.key)[1] + ' backdrop' : c.kind === 'photo' ? 'Custom photo' : 'Auto · latest work photo or trade backdrop';
+          const row = '<div class="row cv-ep-row"><span class="cv-ep-ic" aria-hidden="true">' + cvIcon + '</span><div class="grow"><div class="sm" style="font-weight:700">Cover photo</div><div class="xs muted" style="margin:2px 0 0">' + esc(desc) + '</div></div><button class="btn small" type="button" data-action="cover-open" data-scope="company" data-id="' + esc(S.coPage.company.id) + '">Change</button></div>';
+          const anchor = '<div class="field"><label for="co-name">';
+          if (html.includes(anchor)) html = html.replace(anchor, row + anchor);
+        }
+      } catch (e) { console.warn('cover row', e); }
+      return html;
+    }; }
+
+  async function cvSave(reset) {
+    const st = S.coverPick; if (!st || st.busy) return;
+    const ctx = cvContext(st.scope, st.id); if (!ctx) { toast('This cover can’t be edited right now.', true); return; }
+    st.busy = true; st.err = ''; rerenderSheet();
+    let uploaded = null;
+    try {
+      let value = reset ? null : (st.sel || null);
+      if (!reset && st.upload) {
+        if (LIVE) { uploaded = await KallusAPI.adapter.coverUpload(st.upload); value = uploaded; }
+        else value = st.upload;
+      }
+      if (value !== null && klCoverParse(value).kind === 'auto') throw new Error('That cover isn’t supported. Pick another.');
+      if (ctx.scope === 'company') {
+        await KallusAPI.adapter.coSetCover(ctx.id, meId(), value);
+        if (S.coPage?.company?.id === ctx.id) S.coPage.company.cover_url = value;
+      } else {
+        await KallusAPI.adapter.setCover(meId(), value);
+        if (S.me) S.me.coverUrl = value;
+        try { swrSaveBase(); } catch {}
+      }
+      const prev = ctx.saved;
+      if (LIVE && prev && prev !== value && /\/cover\//.test(prev)) await KallusAPI.adapter.coverRemove(prev);
+      st.busy = false; S.coverPick = null; S.sheet = null; render();
+      toast(reset || value === null ? 'Cover reset to Auto' : 'Cover photo saved');
+      if (ctx.scope === 'company' && S.route === 'company-page') { try { const P = await KallusAPI.coPage(S.params?.[0], meId()); if (P && P.company) S.coPage = P; render(); } catch {} }
+    } catch (e) {
+      if (uploaded && LIVE) await KallusAPI.adapter.coverRemove(uploaded);
+      st.busy = false; st.err = (e && e.message) || 'Couldn’t save the cover. Try again.';
+      rerenderSheet(); toast(st.err, true);
+    }
+  }
+
+  Object.assign(ACTIONS, {
+    'cover-open': (d) => cvOpen(d.scope === 'company' ? 'company' : 'passport', d.id),
+    'cover-pick': (d) => { const st = S.coverPick; if (!st || st.busy) return; const v = d.v || 'auto'; st.upload = null; st.sel = v === 'auto' ? null : v; st.err = ''; rerenderSheet(); },
+    'cover-save': () => cvSave(false),
+    'cover-reset': () => cvSave(true),
+  });
+
+  // CSP blocks inline onerror handlers, so cover images fall back through one capture-phase listener.
+  document.addEventListener('error', (e) => {
+    const t = e.target; if (!t || t.tagName !== 'IMG') return;
+    if (t.classList.contains('kl-pp-blur-img') || t.classList.contains('kl-sh-blur-img')) {
+      const box = t.parentElement; const hadTex = !!(box && box.querySelector('.kl-pp-blur-tex, .kl-sh-blur-tex'));
+      const share = t.classList.contains('kl-sh-blur-img');
+      t.remove();
+      if (box && !hadTex && !box.querySelector('img')) { const tex = document.createElement('img'); tex.className = share ? 'kl-sh-blur-tex' : 'kl-pp-blur-tex'; tex.alt = ''; tex.src = box.dataset.cvTex || '/layers/concrete-trade-v139.svg?v=139'; box.prepend(tex); }
+      return;
+    }
+    if (t.closest('.cv-cur')) { t.parentElement.remove(); return; }
+    if (t.closest('.cv-pin')) { t.closest('.cv-pin').hidden = true; return; }
+    if (t.closest('.cv-prev') || t.closest('.cv-th')) t.remove();
+  }, true);
+
+  document.addEventListener('change', async (e) => {
+    const inp = e.target; if (!inp || !inp.matches || !inp.matches('input[data-cv-file]')) return;
+    const file = inp.files && inp.files[0]; const st = S.coverPick;
+    try { inp.value = ''; } catch {}
+    if (!file || !st) return;
+    try { const src = await cvReadCover(file); if (S.coverPick === st) { st.upload = src; st.err = ''; rerenderSheet(); } }
+    catch (err) { if (S.coverPick === st) { st.err = err.message || 'Could not read that image'; rerenderSheet(); } toast(err.message || 'Could not read that image', true); }
+  });
+})();

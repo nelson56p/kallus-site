@@ -3315,3 +3315,68 @@ input[type="date"],.sheet input[type="date"],.co-form .field input[type="date"]{
 .lw-acts{grid-template-columns:minmax(0,1fr)}
 .lw-acts .btn{min-width:0;max-width:100%}
 @media (max-width: 374px){.lw-acts .btn{font-size:14px;padding-left:8px;padding-right:8px}}
+
+
+/* ===== v150: Cover photo picker (Passports + Company pages) ===== */
+.ppx-hero.kl-pp-hero.cv-own,.ppx-hero.kl-pp-hero{position:relative}
+.kl-cover-bar{position:relative;z-index:3;display:flex;justify-content:flex-end;margin:-6px 0 8px;pointer-events:none}
+.kl-cover-pill{pointer-events:auto;display:inline-flex;align-items:center;gap:6px;min-height:44px;min-width:44px;padding:0 14px 0 12px;border-radius:999px;
+  background:rgba(12,13,16,.66);border:1px solid rgba(255,255,255,.22);color:#fff;font:700 13.5px/1 inherit;font-weight:700;font-size:13.5px;letter-spacing:.01em;cursor:pointer;
+  box-shadow:0 6px 18px rgba(0,0,0,.28);-webkit-backdrop-filter:blur(14px) saturate(1.1);backdrop-filter:blur(14px) saturate(1.1)}
+.kl-cover-pill .i,.kl-cover-pill svg{width:17px;height:17px;flex:none}
+.kl-cover-pill:active{transform:scale(.97)}
+.kl-cover-pill:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.kl-pp-blur .kl-pp-blur-tex + .kl-pp-blur-img,.kl-sh-blur .kl-sh-blur-tex + .kl-sh-blur-img{position:absolute;left:0;top:0}
+.cv-co-btn svg,.cv-co-btn .i{width:17px;height:17px}
+
+.cv-sheet{display:flex;flex-direction:column;gap:12px;min-width:0;max-width:100%}
+.cv-intro{margin:0;line-height:1.45}
+.cv-prev{position:relative;height:168px;border-radius:18px;overflow:hidden;background:#1c1f24;isolation:isolate;box-shadow:0 10px 26px rgba(10,11,14,.18)}
+.cv-pv-media{position:absolute;inset:0}
+.cv-pv-media img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.cv-pv-img{object-position:center 42%}
+.cv-pv-fade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,11,14,.10) 0%,rgba(10,11,14,.05) 40%,rgba(242,243,245,.55) 86%,#f2f3f5 100%)}
+.cv-pv-card{position:absolute;left:14px;right:14px;bottom:12px;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;
+  background:linear-gradient(160deg,#23262c,#141619 70%);border:1px solid rgba(255,255,255,.10);box-shadow:0 8px 20px rgba(0,0,0,.35);color:#f4f1ea}
+.cv-pv-av{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:linear-gradient(160deg,#e9c77b,#b8893a);color:#1a1408;font-weight:800;font-size:14px;flex:none}
+.cv-pv-lines{display:flex;flex-direction:column;gap:6px;min-width:0}
+.cv-pv-lines b{font-size:14.5px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.cv-pv-lines i{display:block;width:96px;height:7px;border-radius:4px;background:rgba(255,255,255,.22)}
+.cv-pv-tag{position:absolute;top:10px;left:10px;padding:5px 10px;border-radius:999px;background:rgba(12,13,16,.66);border:1px solid rgba(255,255,255,.2);color:#fff;font-size:11.5px;font-weight:700;letter-spacing:.01em;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.cv-sheet label.cv-upload{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;height:48px;width:100%;border-radius:14px;background:#0f1115;color:#fff;border:1px solid #0f1115;font-weight:700;cursor:pointer}
+.cv-sheet label.cv-upload svg{width:19px;height:19px}
+.cv-sheet label.cv-upload:focus-within{outline:2px solid #b8893a;outline-offset:2px}
+.cv-hint{margin:-6px 2px 0;text-align:center}
+.cv-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:4px 2px -4px}
+.cv-h h3{margin:0;font-size:15px;font-weight:800;color:var(--ink)}
+.cv-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.cv-tile{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:0;border:0;background:none;color:var(--ink);cursor:pointer;min-width:0;min-height:44px;text-align:center;font:inherit}
+.cv-th{position:relative;display:block;aspect-ratio:4/3;border-radius:12px;overflow:hidden;background:#1c1f24;border:2px solid transparent;box-shadow:0 1px 3px rgba(10,11,14,.18)}
+.cv-th img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.cv-th img.under{z-index:-1}
+.cv-tile.on .cv-th,.cv-pin.on{border-color:#c9a24d;box-shadow:0 0 0 2px #141619,0 0 0 4px #c9a24d}
+.cv-ck{position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#c9a24d;color:#141619;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.cv-ck svg{width:14px;height:14px;stroke-width:3}
+.cv-lb{font-size:12.5px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
+.cv-sub{font-size:11px;color:var(--muted,#5b6270);line-height:1.2;margin-top:-3px}
+.cv-tile:focus-visible .cv-th,.cv-pin:focus-visible{outline:2px solid #141619;outline-offset:3px}
+.cv-strip{display:flex;gap:10px;overflow-x:auto;padding:4px 4px 6px;margin:0 -4px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+.cv-pin{position:relative;flex:0 0 auto;width:92px;height:70px;min-height:44px;padding:0;border-radius:12px;overflow:hidden;border:2px solid transparent;background:#1c1f24;cursor:pointer;scroll-snap-align:start}
+.cv-pin img{width:100%;height:100%;object-fit:cover;display:block}
+.cv-cur{display:flex;align-items:center;gap:12px;padding:8px;border:1px solid var(--line2,#e3e6ea);border-radius:14px}
+.cv-cur img{width:84px;height:60px;object-fit:cover;border-radius:10px;flex:none}
+.cv-cur span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cv-err{color:#a3261d;background:#fdf0ee;border:1px solid #f1c7c1;border-radius:12px;padding:10px 12px}
+.cv-actions{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.cv-actions .btn{min-height:48px}
+.cv-reset{background:#fff;border:1px solid #c9cfd8;color:var(--ink)}
+.cv-spin{display:inline-block;width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:cvspin .8s linear infinite;vertical-align:-3px;margin-right:6px}
+@keyframes cvspin{to{transform:rotate(360deg)}}
+.cv-ep-row{gap:12px;align-items:center;padding:10px 12px;border:1px solid var(--line2,#e3e6ea);border-radius:14px;background:#fafbfc}
+.cv-ep-row .btn{min-height:44px;height:44px;flex:none}
+.cv-ep-ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:#141619;color:#e9c77b;flex:none}
+.cv-ep-ic svg{width:22px;height:22px}
+@media (max-width:359px){.cv-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (prefers-reduced-motion:reduce){.cv-spin{animation-duration:1.6s}}
+/* v150: cover sheet close button meets the 44px touch target */
+dialog.sheet:has(.cv-sheet) .sheet-h .iconbtn{width:44px;height:44px}
