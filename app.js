@@ -12922,3 +12922,308 @@ function lwDispatchLicCue(d, co, manage) {
     catch (err) { if (S.coverPick === st) { st.err = err.message || 'Could not read that image'; rerenderSheet(); } toast(err.message || 'Could not read that image', true); }
   });
 })();
+
+
+// ===== v156: Account & Security in Me (email, private phone, password) =====
+(() => {
+  const AS = { phoneFor: null, phoneLoading: false, userFor: null, pw: null, em: null, ph: null, busy: false };
+  const DEMO_NOTE = 'Demo mode \u2014 sign in to a real Kallus account to update your email, phone, or password.';
+  const EYE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+  const LOCK = '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
+  const client = () => (LIVE ? (KallusAPI.adapter && KallusAPI.adapter.sb) || null : null);
+  const acctEmail = () => String(S.session?.user?.email || S.me?.email || '');
+  const pendingEmail = () => String(S.session?.user?.new_email || '');
+  const phoneNow = () => String(S.me?.phone || '').trim();
+  const demo = () => !LIVE;
+
+  // Load the private phone (profile_contacts is owner-only) and a fresh auth user (pending new_email) once per account on Me.
+  function asEnsureLoaded() {
+    const sb = client(); const id = S.me?.id;
+    if (!sb || !id || !S.session?.user) return;
+    if (AS.phoneFor !== id && !AS.phoneLoading) {
+      AS.phoneLoading = true;
+      sb.from('profile_contacts').select('phone').eq('user_id', id).maybeSingle().then(({ data, error }) => {
+        AS.phoneLoading = false;
+        if (error) return;
+        AS.phoneFor = id;
+        if (S.me?.id !== id) return;
+        const p = data?.phone || null;
+        if ((S.me.phone || null) !== p) { S.me.phone = p; if (S.route === 'me') render(); }
+      }, () => { AS.phoneLoading = false; });
+    }
+    if (AS.userFor !== id) {
+      AS.userFor = id;
+      sb.auth.getUser().then(({ data }) => {
+        if (!data?.user || data.user.id !== id || !S.session) return;
+        const before = (S.session.user?.email || '') + '|' + (S.session.user?.new_email || '');
+        S.session = { ...S.session, user: data.user };
+        if (before !== (data.user.email || '') + '|' + (data.user.new_email || '') && S.route === 'me') render();
+      }, () => {});
+    }
+  }
+
+  function asCard() {
+    if (!S.me) return '';
+    const email = acctEmail();
+    const pend = LIVE ? pendingEmail() : '';
+    const phone = phoneNow();
+    const row = (label, value, sub, action, sheet, btn, extra) =>
+      '<div class="as-row"><div class="as-main"><div class="as-lbl">' + label + '</div><div class="as-val' + (extra || '') + '">' + value + '</div>'
+      + (sub ? '<div class="as-sub">' + sub + '</div>' : '') + '</div>'
+      + '<button class="btn as-btn" type="button" data-action="' + action + '" data-sheet="' + sheet + '" aria-label="' + btn + ' ' + label.toLowerCase() + '">' + btn + '</button></div>';
+    return '<section class="card section as-card" id="me-account-security" aria-labelledby="me-as-h">'
+      + '<div class="as-head"><span class="cicon sm" aria-hidden="true">' + LOCK + '</span><div class="grow"><h3 id="me-as-h">Account &amp; Security</h3>'
+      + '<p class="xs muted as-lead">Your sign-in email, private phone and password.</p></div></div>'
+      + row('Email', email ? esc(email) : '<span class="muted">Not available</span>',
+          pend ? '<span class="as-pending">Pending confirmation: ' + esc(pend) + '</span>' : 'Used to sign in and recover your account',
+          'as-open', 'change-email', 'Change')
+      + row('Private phone', phone ? esc(phone) : '<span class="muted">Not added</span>', 'Private \u00b7 shared only if you choose',
+          'as-open', 'edit-phone', phone ? 'Edit' : 'Add')
+      + row('Password', '<span aria-hidden="true">\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022</span><span class="sr-only">Hidden</span>', 'Keep it private and unique to Kallus',
+          'as-open', 'change-password', 'Change', ' as-dots')
+      + '</section>';
+  }
+
+  const vmAS = viewMe;
+  viewMe = function () {
+    let h = vmAS.apply(this, arguments);
+    try {
+      if (!S.me || typeof h !== 'string' || h.includes('id="me-account-security"')) return h;
+      asEnsureLoaded();
+      const card = asCard();
+      const anchors = ['<h3>Account</h3>', '<h3>Demo mode</h3>'];
+      for (const a of anchors) {
+        const i = h.indexOf(a);
+        if (i >= 0) { const s = h.lastIndexOf('<section', i); if (s >= 0) return h.slice(0, s) + card + '\n  ' + h.slice(s); }
+      }
+      const end = h.lastIndexOf('</div>');
+      return h.startsWith('<div class="kl-me"') && end >= 0 ? h.slice(0, end) + card + h.slice(end) : h + card;
+    } catch (e) { console.warn('account security', e); return h; }
+  };
+  if (typeof VIEWS === 'object' && VIEWS) VIEWS.me = viewMe;
+
+  // ---- sheets ----
+  const pwField = (id, label, name, ac, hint) =>
+    '<div class="field"><label for="' + id + '">' + label + '</label><div class="as-pw"><input id="' + id + '" name="' + name + '" type="password" class="input" autocomplete="' + ac + '" maxlength="72" required' + (hint ? ' aria-describedby="' + id + '-h"' : '') + '>'
+    + '<button class="as-eye" type="button" data-action="as-eye" data-target="' + id + '" aria-label="Show ' + label.toLowerCase() + '" aria-pressed="false" aria-controls="' + id + '">' + EYE + '</button></div>'
+    + (hint ? '<div class="xs muted as-hint" id="' + id + '-h">' + hint + '</div>' : '') + '</div>';
+  const demoNotice = () => demo() ? '<div class="as-note" role="note">' + DEMO_NOTE + '</div>' : '';
+  const errBox = (id, msg) => '<div class="as-err" id="' + id + '" role="alert"' + (msg ? '' : ' hidden') + '>' + esc(msg || '') + '</div>';
+  const okBox = (msg) => '<div class="as-ok" role="status">' + msg + '</div>';
+  const submitBtn = (id, label, busyLabel) => '<button class="btn gold block as-submit" id="' + id + '" type="submit" data-label="' + label + '" data-busy="' + busyLabel + '"' + (demo() ? ' disabled aria-disabled="true"' : '') + '>' + label + '</button>';
+  const cancelBtn = (label) => '<button class="btn block as-cancel" type="button" data-action="close-sheet">' + (label || 'Cancel') + '</button>';
+
+  function changePasswordSheet() {
+    const st = AS.pw || {};
+    if (st.done) return sheetHead('Change password') + '<div class="as-sheet">' + okBox('<b>Password updated.</b> Use your new password the next time you sign in.') + '<button class="btn gold block" type="button" data-action="close-sheet">Done</button></div>';
+    return sheetHead('Change password') + '<div class="as-sheet">' + demoNotice()
+      + '<form data-form="as-password" class="stack as-form" novalidate>'
+      + pwField('as-pw-cur', 'Current password', 'current', 'current-password')
+      + pwField('as-pw-new', 'New password', 'password', 'new-password', '8+ characters, with at least one letter and one number.')
+      + pwField('as-pw-cfm', 'Confirm new password', 'confirm', 'new-password')
+      + errBox('as-pw-err', st.err)
+      + submitBtn('as-pw-save', 'Update password', 'Updating password\u2026')
+      + '</form>'
+      + '<button class="clink sm as-forgot" type="button" data-action="as-forgot"' + (st.resetSent ? ' disabled' : '') + '>' + (st.resetSent ? 'Reset link sent \u2014 check your email' : 'Forgot your current password?<br>Email a reset link') + '</button>'
+      + (st.resetMsg ? '<div class="xs as-reset-msg" role="status">' + esc(st.resetMsg) + '</div>' : '')
+      + cancelBtn() + '</div>';
+  }
+  function changeEmailSheet() {
+    const st = AS.em || {};
+    const cur = acctEmail();
+    if (st.done) return sheetHead('Change email') + '<div class="as-sheet">' + okBox('<b>Check your email to confirm the change.</b> We sent a confirmation link to <b>' + esc(st.done) + '</b>. If Kallus also asks you to confirm from <b>' + esc(st.from || cur) + '</b>, open that link too. Your current email stays active until the change is confirmed.')
+      + '<button class="btn gold block" type="button" data-action="close-sheet">Done</button></div>';
+    const pend = LIVE ? pendingEmail() : '';
+    return sheetHead('Change email') + '<div class="as-sheet">' + demoNotice()
+      + '<div class="as-cur"><div class="as-lbl">Current email</div><div class="as-val">' + (cur ? esc(cur) : '<span class="muted">Not available</span>') + '</div>'
+      + (pend ? '<div class="as-sub"><span class="as-pending">Pending confirmation: ' + esc(pend) + '</span></div>' : '') + '</div>'
+      + '<form data-form="as-email" class="stack as-form" novalidate>'
+      + '<div class="field"><label for="as-em-new">New email address</label><input id="as-em-new" name="email" type="email" class="input" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="254" required></div>'
+      + pwField('as-em-pw', 'Current password', 'password', 'current-password')
+      + errBox('as-em-err', st.err)
+      + submitBtn('as-em-save', 'Send confirmation', 'Sending\u2026')
+      + '</form>'
+      + '<p class="xs muted as-foot">We\u2019ll email a confirmation link. Your sign-in email changes only after it\u2019s confirmed.</p>'
+      + cancelBtn() + '</div>';
+  }
+  function editPhoneSheet() {
+    const st = AS.ph || {};
+    const phone = phoneNow();
+    if (st.done) return sheetHead('Private phone') + '<div class="as-sheet">' + okBox(st.done === 'removed' ? '<b>Phone removed.</b>' : '<b>Phone saved.</b>') + '<button class="btn gold block" type="button" data-action="close-sheet">Done</button></div>';
+    return sheetHead('Private phone') + '<div class="as-sheet">' + demoNotice()
+      + '<form data-form="as-phone" class="stack as-form" novalidate>'
+      + '<div class="field"><label for="as-ph">Phone number</label><input id="as-ph" name="phone" type="tel" class="input" autocomplete="tel" inputmode="tel" maxlength="30" placeholder="(406) 555-0100" value="' + esc(st.draft ?? phone) + '"></div>'
+      + '<p class="xs muted as-foot">Private \u2014 never shown publicly unless you choose to include contact info on a share link.</p>'
+      + errBox('as-ph-err', st.err)
+      + submitBtn('as-ph-save', 'Save phone', 'Saving\u2026')
+      + '</form>'
+      + (phone ? '<button class="btn block as-remove" id="as-ph-remove" type="button" data-action="as-phone-remove"' + (demo() ? ' disabled aria-disabled="true"' : '') + '>Remove phone</button>' : '')
+      + cancelBtn() + '</div>';
+  }
+  const rsAS = renderSheet;
+  renderSheet = function (sh) {
+    const k = sh?.key;
+    if (k === 'change-password') return changePasswordSheet();
+    if (k === 'change-email') return changeEmailSheet();
+    if (k === 'edit-phone') return editPhoneSheet();
+    return rsAS.apply(this, arguments);
+  };
+
+  // ---- helpers ----
+  function setErr(state, boxId, inputId, msg) {
+    state.err = msg || '';
+    const box = document.getElementById(boxId);
+    if (box) { box.textContent = msg || ''; box.hidden = !msg; }
+    document.querySelectorAll('.as-sheet [aria-invalid="true"]').forEach((el) => el.removeAttribute('aria-invalid'));
+    if (msg && inputId) { const el = document.getElementById(inputId); if (el) { el.setAttribute('aria-invalid', 'true'); el.focus(); } }
+    if (msg && box) { try { box.scrollIntoView({ block: 'nearest' }); } catch {} }
+  }
+  function setBusy(btnId, on) {
+    const b = document.getElementById(btnId); if (!b) return;
+    AS.busy = on;
+    b.disabled = on || demo();
+    if (on) { b.setAttribute('aria-busy', 'true'); b.innerHTML = '<span class="as-spin" aria-hidden="true"></span><span>' + esc(b.dataset.busy || 'Saving\u2026') + '</span>'; }
+    else { b.removeAttribute('aria-busy'); b.textContent = b.dataset.label || 'Save'; }
+    const form = b.closest('form'); if (form) form.querySelectorAll('input').forEach((i) => { i.readOnly = on; });
+  }
+  const strongPw = (p) => p.length >= 8 && /[A-Za-z]/.test(p) && /[0-9]/.test(p);
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  function authMsg(e, fallback) {
+    const m = String(e?.message || e || '');
+    if (/invalid login credentials/i.test(m)) return 'Your current password isn\u2019t right. Try again, or email yourself a reset link below.';
+    if (/rate limit|too many|429/i.test(m) || e?.status === 429) return 'Too many attempts. Wait a few minutes and try again.';
+    if (/different from the old|should be different/i.test(m)) return 'Choose a new password that\u2019s different from your current one.';
+    if (/weak|at least|characters|letter|digit/i.test(m) && /password/i.test(m)) return 'Choose a stronger password: 8+ characters with at least one letter and one number.';
+    if (/already.*registered|already been registered|already in use|email_exists/i.test(m)) return 'That email is already used by another Kallus account.';
+    if (/invalid.*email|unable to validate email/i.test(m)) return 'Enter a valid email address.';
+    if (/reauth|nonce/i.test(m)) return 'For security, please sign out and sign back in, then try again.';
+    if (/fetch|network|offline/i.test(m)) return 'Couldn\u2019t reach Kallus. Check your connection and try again.';
+    return m || fallback;
+  }
+  // Re-authenticate with the current password before a sensitive change. Uses the signed-in email.
+  async function reauth(sb, password) {
+    const email = acctEmail();
+    if (!email) throw new Error('Couldn\u2019t read your account email. Sign out and sign back in, then try again.');
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    if (data?.user && S.me && data.user.id !== S.me.id) throw new Error('That password belongs to a different account.');
+    return true;
+  }
+
+  Object.assign(ACTIONS, {
+    'as-open': (d) => {
+      AS.pw = {}; AS.em = {}; AS.ph = {}; AS.busy = false;
+      sheetKey = null;
+      setState((s) => { s.sheet = { key: d.sheet }; });
+    },
+    'as-eye': (d) => {
+      const inp = document.getElementById(d.target); if (!inp) return;
+      const el = document.querySelector('.as-eye[data-target="' + d.target + '"]'); if (!el) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      const label = (inp.closest('.field')?.querySelector('label')?.textContent || 'password').toLowerCase();
+      el.innerHTML = show ? EYE_OFF : EYE;
+      el.setAttribute('aria-pressed', show ? 'true' : 'false');
+      el.setAttribute('aria-label', (show ? 'Hide ' : 'Show ') + label);
+    },
+    'as-forgot': async () => {
+      const el = document.querySelector('.as-forgot');
+      AS.pw = AS.pw || {};
+      if (demo()) { AS.pw.resetMsg = DEMO_NOTE; rerenderSheet(); return; }
+      const sb = client(); const email = acctEmail();
+      if (!sb || !email) { AS.pw.resetMsg = 'Couldn\u2019t read your account email. Sign out and use Forgot password on the sign-in screen.'; rerenderSheet(); return; }
+      if (el) el.disabled = true;
+      try { await KallusAPI.sendReset(email); AS.pw.resetSent = true; AS.pw.resetMsg = 'If this account can reset its password, we sent a link to ' + email + '. Open it on this device to choose a new password.'; }
+      catch (e) { AS.pw.resetMsg = authMsg(e, 'Couldn\u2019t send the reset link. Try again in a few minutes.'); }
+      if (S.sheet?.key === 'change-password') rerenderSheet();
+    },
+    'as-phone-remove': async () => {
+      AS.ph = AS.ph || {};
+      if (demo()) return;
+      const sb = client(); const id = S.me?.id; if (!sb || !id || AS.busy) return;
+      const btn = document.getElementById('as-ph-remove');
+      AS.busy = true; if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.innerHTML = '<span class="as-spin dark" aria-hidden="true"></span><span>Removing\u2026</span>'; }
+      try {
+        const { error } = await sb.from('profile_contacts').upsert({ user_id: id, phone: null }, { onConflict: 'user_id' });
+        if (error) throw error;
+        S.me.phone = null; AS.phoneFor = id; AS.ph = { done: 'removed' };
+        if (S.sheet?.key === 'edit-phone') rerenderSheet();
+      } catch (e) { setErr(AS.ph, 'as-ph-err', null, authMsg(e, 'Couldn\u2019t remove your phone. Try again.')); }
+      finally { AS.busy = false; const b = document.getElementById('as-ph-remove'); if (b) { b.disabled = false; b.removeAttribute('aria-busy'); b.textContent = 'Remove phone'; } }
+    },
+  });
+
+  Object.assign(FORMS, {
+    'as-password': async (fd) => {
+      AS.pw = AS.pw || {};
+      if (demo() || AS.busy) return;
+      const cur = String(fd.get('current') || ''), nw = String(fd.get('password') || ''), cf = String(fd.get('confirm') || '');
+      const bad = (msg, id) => setErr(AS.pw, 'as-pw-err', id, msg);
+      if (!cur) return bad('Enter your current password.', 'as-pw-cur');
+      if (!nw) return bad('Enter a new password.', 'as-pw-new');
+      if (!strongPw(nw)) return bad('Use 8+ characters with at least one letter and one number.', 'as-pw-new');
+      if (nw === cur) return bad('Your new password must be different from your current password.', 'as-pw-new');
+      if (nw !== cf) return bad('The new passwords don\u2019t match.', 'as-pw-cfm');
+      const sb = client(); if (!sb) return bad('Sign in to change your password.');
+      setErr(AS.pw, 'as-pw-err', null, '');
+      setBusy('as-pw-save', true);
+      try {
+        try { await reauth(sb, cur); }
+        catch (e) { setBusy('as-pw-save', false); return bad(authMsg(e, 'Couldn\u2019t check your current password.'), 'as-pw-cur'); }
+        const { error } = await sb.auth.updateUser({ password: nw });
+        if (error) throw error;
+        AS.pw = { done: true };
+        if (S.sheet?.key === 'change-password') rerenderSheet(); else render();
+      } catch (e) { setBusy('as-pw-save', false); bad(authMsg(e, 'Couldn\u2019t update your password. Try again.'), 'as-pw-new'); }
+    },
+    'as-email': async (fd) => {
+      AS.em = AS.em || {};
+      if (demo() || AS.busy) return;
+      const next = String(fd.get('email') || '').trim().toLowerCase();
+      const pw = String(fd.get('password') || '');
+      const cur = acctEmail().trim().toLowerCase();
+      const bad = (msg, id) => setErr(AS.em, 'as-em-err', id, msg);
+      if (!next) return bad('Enter your new email address.', 'as-em-new');
+      if (!EMAIL_RE.test(next) || next.length > 254) return bad('Enter a valid email address.', 'as-em-new');
+      if (next === cur) return bad('That\u2019s already your current email. Enter a different address.', 'as-em-new');
+      if (!pw) return bad('Enter your current password to confirm it\u2019s you.', 'as-em-pw');
+      const sb = client(); if (!sb) return bad('Sign in to change your email.');
+      setErr(AS.em, 'as-em-err', null, '');
+      setBusy('as-em-save', true);
+      try {
+        try { await reauth(sb, pw); }
+        catch (e) { setBusy('as-em-save', false); return bad(authMsg(e, 'Couldn\u2019t check your current password.'), 'as-em-pw'); }
+        const { data, error } = await sb.auth.updateUser({ email: next }, { emailRedirectTo: location.origin + '/' });
+        if (error) throw error;
+        if (data?.user && S.session) S.session = { ...S.session, user: { ...data.user, new_email: data.user.new_email || next } };
+        AS.em = { done: next, from: cur };
+        if (S.sheet?.key === 'change-email') rerenderSheet(); else render();
+      } catch (e) { setBusy('as-em-save', false); bad(authMsg(e, 'Couldn\u2019t start the email change. Try again.'), 'as-em-new'); }
+    },
+    'as-phone': async (fd) => {
+      AS.ph = AS.ph || {};
+      if (demo() || AS.busy) return;
+      const raw = String(fd.get('phone') || '').trim().replace(/\s+/g, ' ');
+      AS.ph.draft = raw;
+      const bad = (msg) => setErr(AS.ph, 'as-ph-err', 'as-ph', msg);
+      if (!raw) return bad(phoneNow() ? 'Enter a phone number, or tap Remove phone to clear it.' : 'Enter a phone number.');
+      if (raw.length > 30) return bad('Use 30 characters or fewer.');
+      if (!/^[+()\d][\d\s().+-]*$/.test(raw) || (raw.match(/\d/g) || []).length < 7) return bad('Enter a valid phone number, like (406) 555-0100.');
+      if (raw === phoneNow()) { S.sheet = null; render(); return; }
+      const sb = client(); const id = S.me?.id; if (!sb || !id) return bad('Sign in to save your phone.');
+      setErr(AS.ph, 'as-ph-err', null, '');
+      setBusy('as-ph-save', true);
+      try {
+        const { data, error } = await sb.from('profile_contacts').upsert({ user_id: id, phone: raw }, { onConflict: 'user_id' }).select('phone').maybeSingle();
+        if (error) throw error;
+        S.me.phone = data?.phone ?? raw; AS.phoneFor = id; AS.ph = { done: 'saved' };
+        toast('Phone saved');
+        S.sheet = null; render();
+      } catch (e) { setBusy('as-ph-save', false); bad(authMsg(e, 'Couldn\u2019t save your phone. Try again.')); }
+    },
+  });
+
+  // Clear cached private contact state when the signed-in account changes.
+  if (LIVE) { try { KallusAPI.onAuth((evt, session) => { const id = session?.user?.id || null; if (AS.phoneFor && AS.phoneFor !== id) { AS.phoneFor = null; AS.userFor = null; } }); } catch {} }
+})();
