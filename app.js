@@ -1939,7 +1939,7 @@ const LIVE = CONFIG.adapter === 'supabase';
 // /api/telemetry/error, which stores them in a private Supabase table. Never sends query strings, tokens or emails;
 // never runs on localhost or in Demo Mode; deduplicated per session and capped at 5 reports per page load;
 // fully silent, so it can never slow the app down or cause a feedback loop.
-const KALLUS_RELEASE = 'v158';
+const KALLUS_RELEASE = 'v159';
 (() => {
   try {
     const h = location.hostname;
@@ -11762,7 +11762,9 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
       sec.querySelectorAll('.pcreds').forEach((e) => e.remove());
       hl?.remove(); tl?.remove();
       if (reel) reel.replaceWith(wrap); else sec.appendChild(wrap);
-      root.querySelectorAll('#hl-sec, #tl-sec').forEach((e) => e.remove());
+      // v159: keep the Tools section (and Highlights strip) that were moved INTO the tab panel; only drop leftovers outside it.
+      // Removing them unconditionally emptied the visitor profile's Tools tab (the tab still counted the tools).
+      root.querySelectorAll('#hl-sec, #tl-sec').forEach((e) => { if (!wrap.contains(e)) e.remove(); });
     }
     return root.innerHTML;
   }
