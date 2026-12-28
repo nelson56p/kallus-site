@@ -1939,7 +1939,7 @@ const LIVE = CONFIG.adapter === 'supabase';
 // /api/telemetry/error, which stores them in a private Supabase table. Never sends query strings, tokens or emails;
 // never runs on localhost or in Demo Mode; deduplicated per session and capped at 5 reports per page load;
 // fully silent, so it can never slow the app down or cause a feedback loop.
-const KALLUS_RELEASE = 'v157';
+const KALLUS_RELEASE = 'v158';
 (() => {
   try {
     const h = location.hostname;
@@ -2987,7 +2987,7 @@ function viewUser() {
       <span class="kl-reg bl" aria-hidden="true"></span><span class="kl-reg br" aria-hidden="true"></span>
       <div class="kl-tbar"><span>${u.kind === 'worker' ? 'KALLUS · WORK PASSPORT' : 'KALLUS · MEMBER'}</span><div class="kl-tbar-r">${bd.verified ? '<span class="kl-tbadge ok">VERIFIED</span>' : ''}${!mine && meId() ? `<button class="iconbtn kl-umenu" type="button" data-action="user-menu" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}" aria-label="More options for ${esc(u.displayName)}">${icon('i-more')}</button>` : ''}</div></div>
       <div class="kl-trow">
-        <div class="kl-med${avUrl ? ' has-img' : ''}">${avUrl ? `<img class="av-img" data-ini="${esc(ini)}" src="${esc(avUrl)}" alt="${esc(u.displayName)}">` : esc(ini)}</div>
+        ${avUrl ? `<button type="button" class="kl-med has-img kl-av-zoom" data-avatar-zoom data-av-src="${esc(avUrl)}" data-av-name="${esc(u.displayName)}" data-av-handle="${esc(u.handle || '')}" aria-label="Enlarge profile photo"><img class="av-img" data-ini="${esc(ini)}" src="${esc(avUrl)}" alt=""></button>` : `<div class="kl-med">${esc(ini)}</div>`}
         <div class="kl-tid">
           <h2 class="kl-tname">${esc(u.displayName)}${seal(bd.verified)}</h2>
           ${(u.handle || roleLine) ? `<div class="kl-tsub">${[u.handle ? `@${esc(u.handle)}` : '', esc(roleLine)].filter(Boolean).join(' · ')}</div>` : ''}
@@ -3291,7 +3291,7 @@ function viewPassport() {   // passport trim (v30)
       <div class="kl-tbar"><span>KALLUS · WORK PASSPORT</span>${b.verified ? '<span class="kl-tbadge ok">VERIFIED</span>' : `<span class="kl-tbadge">${pct}% VERIFIED</span>`}</div>
       <div class="kl-trow">
         <div class="av-hero kl-pp-av">
-          <div class="kl-med${avUrl ? ' has-img' : ''}">${avUrl ? `<img class="av-img" data-ini="${esc(ini)}" src="${esc(avUrl)}" alt="${esc(me.displayName)}">` : esc(ini)}</div>
+          ${avUrl ? `<button type="button" class="kl-med has-img kl-av-zoom" data-avatar-zoom data-av-own="1" data-av-src="${esc(avUrl)}" data-av-name="${esc(me.displayName)}" data-av-handle="${esc(me.handle || '')}" aria-label="Enlarge profile photo"><img class="av-img" data-ini="${esc(ini)}" src="${esc(avUrl)}" alt=""></button>` : `<div class="kl-med">${esc(ini)}</div>`}
           <label class="av-edit" title="${me.avatarUrl ? 'Change photo' : 'Add a photo'}">${icon('i-camera')}<span class="sr-only">${me.avatarUrl ? 'Change profile photo' : 'Add a profile photo'}</span><input type="file" accept="image/*" class="sr-only" data-action="pick-avatar"></label>
         </div>
         <div class="kl-tid">
@@ -4490,6 +4490,96 @@ function openPhotoFull(a) {
   const close = () => { box.remove(); document.removeEventListener('keydown', esc_); }; const esc_ = (e) => { if (e.key === 'Escape') close(); };
   box.addEventListener('click', close); document.addEventListener('keydown', esc_); document.body.append(box); box.focus();
 }
+
+/** v158: tap an uploaded profile or company photo to see it enlarged. Monograms stay inert. */
+function openAvatarLightbox(src, name, handle, own) {
+  if (!src || document.querySelector('.lb-avatar')) return;
+  const box = document.createElement('div');
+  box.className = 'lightbox lb-avatar';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-label', name ? name + ' profile photo' : 'Profile photo');
+  box.tabIndex = -1;
+  const fig = document.createElement('figure');
+  fig.className = 'lb-av-fig';
+  const big = document.createElement('img');
+  big.src = src;
+  big.alt = name ? name + ' profile photo' : 'Profile photo';
+  fig.append(big);
+  const cap = document.createElement('figcaption');
+  cap.className = 'lb-av-cap';
+  const nm = document.createElement('b');
+  nm.textContent = name || '';
+  cap.append(nm);
+  if (handle) {
+    const hd = document.createElement('span');
+    hd.textContent = '@' + String(handle).replace(/^@/, '');
+    cap.append(hd);
+  }
+  fig.append(cap);
+  if (own) {
+    const ch = document.createElement('button');
+    ch.type = 'button';
+    ch.className = 'lb-av-change';
+    ch.textContent = 'Change photo';
+    ch.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const input = document.querySelector('.kl-pp-av input[data-action="pick-avatar"]');
+      close();
+      if (input) input.click();
+    });
+    fig.append(ch);
+  }
+  const x = document.createElement('button');
+  x.type = 'button';
+  x.className = 'lb-x';
+  x.setAttribute('aria-label', 'Close');
+  x.innerHTML = icon('i-x');
+  box.append(fig, x);
+  const prevOverflow = document.body.style.overflow;
+  const prevHtml = document.documentElement.style.overflow;
+  const prevFocus = document.activeElement;
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    box.remove();
+    document.removeEventListener('keydown', onKey);
+    document.body.style.overflow = prevOverflow;
+    document.documentElement.style.overflow = prevHtml;
+    if (prevFocus && prevFocus.focus) try { prevFocus.focus({ preventScroll: true }); } catch { prevFocus.focus(); }
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if (e.key === 'Tab') {
+      const f = [...box.querySelectorAll('button')];
+      if (!f.length) return;
+      const i = f.indexOf(document.activeElement);
+      e.preventDefault();
+      const n = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i === f.length - 1 || i < 0 ? 0 : i + 1);
+      f[n].focus();
+    }
+  };
+  box.addEventListener('click', (e) => { if (e.target === box || e.target === fig) close(); });
+  x.addEventListener('click', (e) => { e.stopPropagation(); close(); });
+  document.addEventListener('keydown', onKey);
+  document.body.style.overflow = 'hidden';
+  document.documentElement.style.overflow = 'hidden';
+  document.body.append(box);
+  x.focus();
+}
+document.addEventListener('click', (e) => {
+  const t = e.target.closest?.('[data-avatar-zoom]');
+  if (!t) return;
+  if (e.target.closest?.('.av-edit')) return;
+  const img = t.querySelector('img');
+  const src = t.dataset.avSrc || (img && (img.currentSrc || img.src)) || '';
+  if (!src || (img && img.complete && img.naturalWidth === 0)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  openAvatarLightbox(src, t.dataset.avName || '', t.dataset.avHandle || '', t.dataset.avOwn === '1');
+});
+
 let photoTap = null;
 document.addEventListener('click', (e) => {
   const a = e.target.closest?.('a[data-post-photo]'); if (!a) return;
@@ -10575,6 +10665,7 @@ async function refreshCrewShareCard(crew, explicitPhotoSrc) {
   // ---- Views ----
   function coLogo(c, cls = '') {
     const src = c?.logo_url ? coPhotoSrc(c.logo_url) : null; const ok = src && coImg(src);
+    if (ok && /\bkl-logo\b/.test(cls)) return '<button type="button" class="co-logo ' + cls + ' kl-av-zoom" data-avatar-zoom data-av-src="' + esc(ok) + '" data-av-name="' + esc(c?.name || '') + '" aria-label="Enlarge company photo"><img src="' + ok + '" alt="" loading="lazy"></button>';
     return '<span class="co-logo ' + cls + '" aria-hidden="true">' + (ok ? '<img src="' + ok + '" alt="" loading="lazy">' : '<span>' + esc(coInitials(c?.name)) + '</span>') + '</span>';
   }
   function coCompanyRow(c) {

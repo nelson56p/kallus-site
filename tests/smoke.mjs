@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Kallus smoke test (v157). Headless Chromium checks at 360px, 390px and 1280px.
+// Kallus smoke test (v158). Headless Chromium checks at 360px, 390px and 1280px.
 //   BASE_URL=https://kallus.app node tests/smoke.mjs     test a live / staging deployment
 //   node tests/smoke.mjs                                 auto-start a local Cloudflare-Pages-like static server
 // Playwright is resolved from the PLAYWRIGHT_MODULE env var, a local install, or the box's shared copy.
@@ -176,7 +176,98 @@ try {
       }
       await ctx.close();
     }
+    // v158: Profile overflow + avatar lightbox
+    for (const [route, kind] of [['/?demo=1#/u/u_jess', 'photo'], ['/?demo=1#/u/u_cody', 'monogram'], ['/?demo=1#/u/u_ray', 'member'], ['/?demo=1#/passport', 'passport']]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: mobile ? 2 : 1, isMobile: mobile, hasTouch: mobile, serviceWorkers: 'block' });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
+      page.on('console', (m) => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
+      const label = w + 'px ' + route;
+      try {
+        await page.goto(BASE + route, { waitUntil: 'networkidle', timeout: 45000 });
+        await page.waitForSelector('.kl-tcard', { timeout: 15000 });
+        await page.waitForTimeout(500);
+        const info = await page.evaluate(() => {
+          const card = document.querySelector('.kl-tcard');
+          const cr = card.getBoundingClientRect();
+          const stats = [...document.querySelectorAll('.kl-tstats > *')].map((e) => {
+            const r = e.getBoundingClientRect();
+            return { t: (e.innerText || '').replace(/\s+/g, ' ').trim(), left: r.left, right: r.right };
+          });
+          const acts = [...document.querySelectorAll('.kl-pp-acts > *')].map((e) => {
+            const r = e.getBoundingClientRect();
+            return { t: (e.innerText || '').trim(), left: r.left, right: r.right };
+          });
+          const back = document.querySelector('.top .iconbtn');
+          return {
+            sw: document.documentElement.scrollWidth,
+            iw: window.innerWidth,
+            cardLeft: cr.left,
+            cardRight: cr.right,
+            stats,
+            acts,
+            backLeft: back ? back.getBoundingClientRect().left : null,
+            zoom: document.querySelectorAll('[data-avatar-zoom]').length,
+            medTag: document.querySelector('.kl-pp-hero .kl-med')?.tagName || '',
+          };
+        });
+        const statsFit = info.stats.length >= 3 && info.stats.every((s) => s.left >= -1 && s.right <= info.iw + 1);
+        const actsFit = info.acts.every((s) => s.left >= -1 && s.right <= info.iw + 1);
+        const labels = info.stats.map((s) => s.t).join(' | ');
+        check(info.sw <= info.iw + 1, label + ' zero horizontal overflow', 'sw=' + info.sw + ' iw=' + info.iw);
+        check(info.cardLeft >= 0 && info.cardRight <= info.iw + 1, label + ' titanium card fully inside viewport', 'card=' + Math.round(info.cardLeft) + '-' + Math.round(info.cardRight));
+        check(statsFit, label + ' all stat columns fit inside viewport', labels);
+        check(actsFit, label + ' profile action buttons fit inside viewport', info.acts.map((a) => a.t + '@' + Math.round(a.right)).join(', '));
+        if (info.backLeft != null) check(info.backLeft >= 0, label + ' back button not clipped on the left', 'left=' + info.backLeft);
+        if (kind === 'photo') check(info.zoom >= 1 && info.medTag === 'BUTTON', label + ' uploaded profile photo is an enlarge button');
+        if (kind === 'monogram' || kind === 'passport') check(info.zoom === 0 && info.medTag === 'DIV', label + ' monogram avatar is not an enlarge button', 'zoom=' + info.zoom + ' tag=' + info.medTag);
+        check(errs.length === 0, label + ' zero console / page errors', errs.slice(0, 3).join(' | '));
+
+        if (kind === 'photo' && (w === 360 || w === 390)) {
+          await page.locator('[data-avatar-zoom]').first().click();
+          await page.waitForSelector('.lb-avatar', { timeout: 5000 });
+          await page.waitForTimeout(250);
+          const lb = await page.evaluate(() => {
+            const b = document.querySelector('.lb-avatar');
+            const img = b && b.querySelector('img');
+            const x = b && b.querySelector('.lb-x');
+            const xr = x && x.getBoundingClientRect();
+            return { open: !!b, nw: img ? img.naturalWidth : 0, cap: b ? (b.querySelector('.lb-av-cap')?.innerText || '') : '', xw: xr ? xr.width : 0, xh: xr ? xr.height : 0, locked: document.body.style.overflow === 'hidden' };
+          });
+          check(lb.open && lb.nw > 0, label + ' tapping uploaded profile photo opens lightbox with loaded image', 'nw=' + lb.nw);
+          check(/Jess Whitaker/.test(lb.cap) && /@jesswhit/.test(lb.cap), label + ' lightbox caption shows name and handle', lb.cap.replace(/\n/g, ' '));
+          check(lb.xw >= 44 && lb.xh >= 44, label + ' lightbox close button is at least 44px', lb.xw + 'x' + lb.xh);
+          check(lb.locked, label + ' lightbox locks body scroll');
+          await page.keyboard.press('Escape');
+          await page.waitForTimeout(150);
+          check(await page.locator('.lb-avatar').count() === 0, label + ' Escape closes avatar lightbox');
+          check(await page.evaluate(() => document.body.style.overflow !== 'hidden'), label + ' body scroll lock restored after Escape');
+
+          await page.locator('[data-avatar-zoom]').first().click();
+          await page.waitForSelector('.lb-avatar');
+          await page.locator('.lb-avatar .lb-x').click();
+          await page.waitForTimeout(150);
+          check(await page.locator('.lb-avatar').count() === 0, label + ' close button closes avatar lightbox');
+
+          await page.locator('[data-avatar-zoom]').first().click();
+          await page.waitForSelector('.lb-avatar');
+          await page.mouse.click(6, 6);
+          await page.waitForTimeout(150);
+          check(await page.locator('.lb-avatar').count() === 0, label + ' backdrop tap closes avatar lightbox');
+        }
+        if ((kind === 'monogram' || kind === 'passport') && (w === 360 || w === 390)) {
+          await page.locator('.kl-pp-hero .kl-med').first().click();
+          await page.waitForTimeout(200);
+          check(await page.locator('.lb-avatar').count() === 0, label + ' tapping monogram avatar does not open a lightbox');
+        }
+      } catch (e) {
+        check(false, label + ' profile checks ran', String(e.message || e).slice(0, 220));
+      }
+      await ctx.close();
+    }
   }
+
 } finally {
   await browser.close();
   if (server) server.close();

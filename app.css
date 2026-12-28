@@ -3465,3 +3465,31 @@ dialog.sheet:has(.cv-sheet) .sheet-h .iconbtn{width:44px;height:44px}
 @keyframes as-rot{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.as-spin{animation-duration:1.6s}}
 @media (max-width:359px){.as-btn{min-width:68px;padding:0 10px}}
+
+/* v158: profile photo lightbox + keep Profile cards inside the phone viewport */
+button.kl-av-zoom{appearance:none;-webkit-appearance:none;padding:0;border:0;font:inherit;cursor:zoom-in;color:inherit}
+button.kl-med.kl-av-zoom{display:flex;align-items:center;justify-content:center}
+button.co-logo.kl-av-zoom{display:inline-flex;align-items:center;justify-content:center}
+.kl-av-zoom:focus-visible{outline:2px solid #f0dec0;outline-offset:3px}
+.lightbox.lb-avatar{background:rgba(0,0,0,.94);cursor:zoom-out;padding:calc(18px + env(safe-area-inset-top)) 16px calc(18px + env(safe-area-inset-bottom));flex-direction:column;gap:14px}
+.lb-av-fig{margin:0;display:flex;flex-direction:column;align-items:center;gap:12px;max-width:min(88vw,480px);cursor:default}
+.lb-avatar img{display:block;width:min(88vw,480px);height:min(88vw,480px,78vh);max-width:min(88vw,480px);max-height:min(78vh,78dvh);object-fit:contain;border-radius:18px;box-shadow:0 24px 60px rgba(0,0,0,.55);background:#111214}
+.lb-av-cap{display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;color:#f4f5f7;max-width:min(88vw,480px)}
+.lb-av-cap b{font-size:17px;font-weight:800;letter-spacing:-.01em;line-height:1.25;overflow-wrap:anywhere}
+.lb-av-cap span{font-size:13.5px;color:#cfc7b6;font-weight:600}
+.lb-av-change{min-height:44px;padding:0 18px;border-radius:999px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.12);color:#fff;font-weight:700;font-size:14px;cursor:pointer}
+.lb-av-change:focus-visible,.lb-avatar .lb-x:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.lightbox .lb-x{width:44px;height:44px}
+
+/* Keep the titanium Profile / Passport card and its 3 stats inside the viewport.
+   Flex/grid min-width:auto lets nowrap stat labels and action buttons force the card wider than the phone,
+   and .kl-pp-hero{overflow:hidden} then clips the right edge (Followers, Follow) without growing scrollWidth. */
+.igp.kl-pp-hero,.ppx-hero.kl-pp-hero{min-width:0;box-sizing:border-box}
+.kl-pp-hero .kl-tcard,.kl-pp-ti{max-width:100%;min-width:0;box-sizing:border-box}
+.kl-pp-ti .kl-trow,.kl-pp-ti .kl-tid{min-width:0;max-width:100%}
+.kl-pp-ti .kl-tstats{grid-template-columns:repeat(3,minmax(0,1fr));max-width:100%;min-width:0}
+.kl-pp-ti .kl-tstats > *{min-width:0}
+.kl-pp-acts{max-width:100%;min-width:0}
+.kl-pp-acts > *{min-width:0;flex:1 1 0}
+.kl-pp-acts .follow{flex:1 1 0;min-width:0}
+.kl-pp-acts .btn,.kl-pp-acts .follow{overflow:hidden;text-overflow:ellipsis}
