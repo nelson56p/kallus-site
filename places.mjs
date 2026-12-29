@@ -231,7 +231,7 @@ export function placeMatches(q, extra = [], limit = 8) {
   const out = [], seen = new Set();
   for (const p of [...PLACES, ...extra]) {
     if (!norm(p.city).startsWith(s)) continue;
-    const key = `${norm(p.city)}|${p.region || ''}|${p.country || ''}`; if (seen.has(key)) continue;
+    const key = `${norm(p.city)}|${normRegion(p.region || '')}|${normCountry(p.country || '') || 'US'}`; if (seen.has(key)) continue;
     seen.add(key); out.push(p); if (out.length >= limit) break;
   }
   return out;

@@ -5,7 +5,7 @@
             → store → views → sheets → events → router → PWA → boot
    ========================================================================== */
 
-import { resolvePlace, placeMatches, placeLabel, nearEnough, normRegion } from '/places.mjs?v=65969f86e3';
+import { resolvePlace, placeMatches, placeLabel, nearEnough, normRegion } from '/places.mjs?v=95403a5ffb';
 import qrcode from '/vendor/qrcode.mjs?v=e3793ea824';   // qrcode-generator 1.4.4 (MIT), vendored: CSP is script-src 'self'
 
 // Pretty links (/c/:token confirm, /p/:token share, /post/:id, /crews/:id) are served as this page.
@@ -699,6 +699,9 @@ class MockAdapter {
   async getSession() { return null; }
   onAuth() {}
   async signUp() { throw new Error('Sign-up is off in demo mode'); }
+  async verifySignupOtp() { throw new Error('Sign-up is off in demo mode'); }
+  async resendSignupOtp() { throw new Error('Sign-up is off in demo mode'); }
+  async verifyLoginOtp() { throw new Error('Sign-in is off in demo mode'); }
   async signIn() { throw new Error('Sign-in is off in demo mode'); }
   async sendMagicLink() { throw new Error('Not available in demo mode'); }
   async sendReset() { throw new Error('Not available in demo mode'); }
@@ -1449,6 +1452,9 @@ class SupabaseAdapter {
   _redirect() { return location.origin + location.pathname; }
   async signUp({ email, password, displayName, kind, agreed, ageBracket = '18+', cohortInviteToken = null }) { if (agreed !== true) throw new Error(ageBracket === '16-17' ? 'Please confirm parent/guardian agreement and agree to the Terms of Service, Liability Waiver, and Privacy Policy.' : 'Please confirm you’re 18 or older and agree to the Terms of Service, Liability Waiver, and Privacy Policy.'); const meta = { display_name: displayName, kind, age_confirmed: true, age_bracket: ageBracket === '16-17' ? '16-17' : '18+', terms_version: TERMS_VERSION }; if (ageBracket === '16-17' && cohortInviteToken) meta.cohort_invite_token = cohortInviteToken; const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: meta } }); if (error) throw error; return { needsConfirm: !data.session }; }
   async signIn({ email, password }) { const { error } = await this.sb.auth.signInWithPassword({ email, password }); if (error) throw error; }
+  async verifySignupOtp({ email, token }) { const { data, error } = await this.sb.auth.verifyOtp({ email, token: String(token || '').replace(/\D+/g, ''), type: 'signup' }); if (error) throw error; return data; }
+  async resendSignupOtp(email) { const { error } = await this.sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: this._redirect() } }); if (error) throw error; return true; }
+  async verifyLoginOtp({ email, token }) { const clean = String(token || '').replace(/\D+/g, ''); const r = await this.sb.auth.verifyOtp({ email, token: clean, type: 'email' }); if (!r.error) return r.data; const r2 = await this.sb.auth.verifyOtp({ email, token: clean, type: 'magiclink' }); if (r2.error) throw r.error; return r2.data; }
   async sendMagicLink(email) { const { error } = await this.sb.auth.signInWithOtp({ email, options: { emailRedirectTo: this._redirect(), shouldCreateUser: false } }); if (error) throw error; }
   // password reset (v50): email links to kallus.app/auth/confirm?type=recovery, which signs in and asks for a new password
   async sendReset(email) { const { error } = await this.sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/' }); if (error) throw error; }
@@ -1886,7 +1892,7 @@ async function createAdapter() {
 const API_METHODS = ['setCrewMemberRole', 'crewChatInbox', 'crewChatMute', 'crewChatMuteMember', 'dmInbox', 'dmUnread', 'dmOpen', 'dmThread', 'dmSend', 'dmMarkRead', 'dmRespond', 'dmDelete', 'dmSubscribe', 'dmSubscribeInbox', 'listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'requestCrewJoin', 'cancelCrewJoinRequest', 'respondCrewJoinRequest', 'listCrewJoinRequests', 'myCrewJoinStatus', 'listLeaderPendingRequests', 'getOrCreateCrewInvite', 'revokeCrewInvite', 'joinCrewWithInvite', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
   'updatePost', 'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'getStarted', 'onboardingMark', 'submitFeedback', 'adminFeedback', 'profileCredentials', 'userConnections', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'updatePostLocation', 'setOnlyMe', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'searchCompanies', 'setWorkCompany', 'respondWorkCompany', 'companyRequests', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'removePastShareLinks', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
-  'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'sendReset', 'setPassword', 'signOut', 'completeOnboarding', 'createCompany', 'setHiring', 'joinCompany', 'getCompanyCode', 'docUrl'];
+  'getSession', 'onAuth', 'signUp', 'verifySignupOtp', 'resendSignupOtp', 'verifyLoginOtp', 'signIn', 'sendMagicLink', 'sendReset', 'setPassword', 'signOut', 'completeOnboarding', 'createCompany', 'setHiring', 'joinCompany', 'getCompanyCode', 'docUrl'];
 const KallusAPI = {
   adapter: null,
   async init() { this.adapter = await createAdapter(); for (const m of API_METHODS) this[m] = (...a) => this.adapter[m](...a); return this; },
@@ -1957,7 +1963,7 @@ const LIVE = CONFIG.adapter === 'supabase';
 // /api/telemetry/error, which stores them in a private Supabase table. Never sends query strings, tokens or emails;
 // never runs on localhost or in Demo Mode; deduplicated per session and capped at 5 reports per page load;
 // fully silent, so it can never slow the app down or cause a feedback loop.
-const KALLUS_RELEASE = 'v163';
+const KALLUS_RELEASE = 'v164';
 (() => {
   try {
     const h = location.hostname;
@@ -3741,7 +3747,78 @@ function maybePromptHandle() {   // existing users: ask once
 }
 
 // 16b. Auth & onboarding (live) ----------------------------------------------------------
-// v162: Age eligibility & consent (18+ public signup; 16-17 allowed ONLY via a valid school cohort invite token).
+// v164: Instagram-style stepped signup with 6-digit email OTP, sessionStorage persistence (never password),
+// 18+ public / 16-17 school cohort age gate, friendly inline errors, and streamlined Trade + Home town setup.
+const SU_STORE_KEY = 'kallus.su.v164';
+let _suPwMem = '';
+let _suResendTimer = null;
+
+function suLoad() {
+  const def = { step: 1, displayName: '', email: '', ageBracket: '18+', agreed: false, showPw: false, busy: false, errs: {}, alreadyExists: false, resendUntil: 0 };
+  if (S.su) return S.su;
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(SU_STORE_KEY) || 'null'); } catch {}
+  if (saved && typeof saved === 'object') {
+    const step = [1, 2, 3, 4].includes(saved.step) ? saved.step : 1;
+    S.su = {
+      ...def,
+      step: step === 4 && !saved.email ? 1 : (step === 3 && !_suPwMem ? 2 : step),
+      displayName: String(saved.displayName || '').slice(0, 80),
+      email: String(saved.email || '').slice(0, 160),
+      ageBracket: saved.ageBracket === '16-17' ? '16-17' : '18+',
+      agreed: !!saved.agreed,
+      resendUntil: Number(saved.resendUntil || 0),
+    };
+  } else {
+    S.su = def;
+  }
+  S.signupAge = S.su.ageBracket;
+  return S.su;
+}
+
+function suSave() {
+  const u = suLoad();
+  try {
+    sessionStorage.setItem(SU_STORE_KEY, JSON.stringify({
+      step: u.step,
+      displayName: u.displayName,
+      email: u.email,
+      ageBracket: u.ageBracket,
+      agreed: u.agreed,
+      resendUntil: u.resendUntil,
+    }));
+  } catch {}
+}
+
+function suClear() {
+  _suPwMem = '';
+  if (_suResendTimer) { clearInterval(_suResendTimer); _suResendTimer = null; }
+  S.su = null;
+  S.signupAge = '18+';
+  try { sessionStorage.removeItem(SU_STORE_KEY); } catch {}
+}
+
+function suStartCooldown(sec = 60) {
+  const u = suLoad();
+  u.resendUntil = Date.now() + sec * 1000;
+  suSave();
+  if (_suResendTimer) clearInterval(_suResendTimer);
+  _suResendTimer = setInterval(() => {
+    const left = Math.max(0, Math.ceil((u.resendUntil - Date.now()) / 1000));
+    const btn = document.getElementById('su-resend-btn');
+    if (btn) {
+      btn.disabled = left > 0;
+      btn.textContent = left > 0 ? 'Resend code (' + left + 's)' : 'Resend code';
+    }
+    if (left <= 0) { clearInterval(_suResendTimer); _suResendTimer = null; }
+  }, 500);
+}
+
+function pwRulesCheck(pw) {
+  const s = String(pw || '');
+  return { len: s.length >= 8, letter: /[A-Za-z]/.test(s), num: /[0-9]/.test(s) };
+}
+
 function cohortInviteCtx() {
   const inv = S.invite;
   if (!inv || !inv.is_school_cohort || inv.invite_valid !== true) return null;
@@ -3750,18 +3827,21 @@ function cohortInviteCtx() {
   if (!tok || !/^[A-Za-z0-9_-]{16,48}$/.test(tok)) return null;
   return { crewId: inv.id, name: inv.school_name || inv.name || 'your school cohort', token: tok };
 }
+
 const agreeRow = (id, opts = {}) => {
   const minor = !!opts.cohortMinor;
+  const checked = opts.checked ? ' checked' : '';
+  const errMsg = opts.errMsg || (minor
+    ? 'Please tick this box to confirm parent or legal guardian agreement to the Terms and Privacy Policy.'
+    : 'Please tick this box to continue. Kallus is 18+ for public signup.');
   const text = minor
     ? 'I’m 16–17, joining through my school’s cohort invite, and my parent or legal guardian has reviewed and agreed to the <a href="/terms" data-legal="terms">Terms of Service</a>, <a href="/terms" data-legal="terms">Liability Waiver</a>, and <a href="/privacy" data-legal="privacy">Privacy Policy</a>'
     : 'I’m 18 or older and I agree to the <a href="/terms" data-legal="terms">Terms of Service</a>, <a href="/terms" data-legal="terms">Liability Waiver</a>, and <a href="/privacy" data-legal="privacy">Privacy Policy</a>';
-  const err = minor
-    ? 'Please tick this box to confirm parent or legal guardian agreement to the Terms and Privacy Policy.'
-    : 'Please tick this box to continue. Kallus is 18+ for public signup.';
-  return '<label class="agree-row" for="' + id + '"><input id="' + id + '" name="agree" type="checkbox" aria-describedby="' + id + '-err"><span>' + text + '</span></label><p id="' + id + '-err" class="agree-err" role="alert" hidden>' + err + '</p>';
+  return '<label class="agree-row" for="' + id + '"><span class="agree-hit"><input id="' + id + '" name="agree" type="checkbox"' + checked + (opts.showErr ? ' aria-invalid="true"' : '') + ' aria-describedby="' + id + '-err"></span><span>' + text + '</span></label><p id="' + id + '-err" class="agree-err" role="alert"' + (opts.showErr ? '' : ' hidden') + '>' + esc(errMsg) + '</p>';
 };
-function agePickerRow(cohort) {
-  const sel = S.signupAge === '16-17' ? '16-17' : '18+';
+
+function agePickerRow(cohort, selVal) {
+  const sel = (selVal || S.signupAge) === '16-17' ? '16-17' : '18+';
   const blocked = sel === '16-17' && !cohort;
   const badge = cohort ? '<span class="age-cohort-pill">School cohort invite verified</span>' : '';
   const note = blocked
@@ -3775,6 +3855,7 @@ function agePickerRow(cohort) {
     + '<label class="age-opt' + (sel === '16-17' ? ' on' : '') + '"><input type="radio" name="ageBracket" value="16-17"' + (sel === '16-17' ? ' checked' : '') + '><span>16–17</span></label>'
     + '</div>' + note + '</fieldset>';
 }
+
 function agreeCheck(form) {
   const ab = form.querySelector('input[name="ageBracket"]:checked')?.value || '18+';
   if (ab === '16-17' && !cohortInviteCtx()) {
@@ -3786,74 +3867,210 @@ function agreeCheck(form) {
   if (cb?.checked) { if (er) er.hidden = true; cb.removeAttribute('aria-invalid'); return true; }
   if (er) er.hidden = false; if (cb) { cb.setAttribute('aria-invalid', 'true'); cb.focus(); } return false;
 }
-document.addEventListener('change', (e) => {
-  if (e.target?.name === 'agree' && e.target.checked) { const er = e.target.closest('form')?.querySelector('.agree-err'); if (er) er.hidden = true; e.target.removeAttribute('aria-invalid'); }
-  if (e.target?.name === 'ageBracket') {
-    S.signupAge = e.target.value === '16-17' ? '16-17' : '18+';
-    const form = e.target.closest('form');
-    if (form) {
-      const snap = { n: form.querySelector('#su-name')?.value || '', e: form.querySelector('#su-email')?.value || '', p: form.querySelector('#su-pw')?.value || '' };
-      render();
-      const nf = document.querySelector('form[data-form="sign-up"]');
-      if (nf) {
-        if (nf.querySelector('#su-name')) nf.querySelector('#su-name').value = snap.n;
-        if (nf.querySelector('#su-email')) nf.querySelector('#su-email').value = snap.e;
-        if (nf.querySelector('#su-pw')) nf.querySelector('#su-pw').value = snap.p;
-      }
-    }
+
+document.addEventListener('input', (e) => {
+  const id = e.target?.id;
+  if (id === 'su-name') {
+    const u = suLoad(); u.displayName = e.target.value; u.errs.displayName = ''; suSave();
+    const er = document.getElementById('su-name-err'); if (er) er.hidden = true;
+    e.target.removeAttribute('aria-invalid');
+  } else if (id === 'su-email') {
+    const u = suLoad(); u.email = e.target.value; u.errs.email = ''; u.alreadyExists = false; suSave();
+    const er = document.getElementById('su-email-err'); if (er) er.hidden = true;
+    e.target.removeAttribute('aria-invalid');
+  } else if (id === 'su-pw') {
+    _suPwMem = e.target.value;
+    const u = suLoad(); u.errs.password = '';
+    const er = document.getElementById('su-pw-err'); if (er) er.hidden = true;
+    e.target.removeAttribute('aria-invalid');
+    const r = pwRulesCheck(_suPwMem);
+    const setR = (k, ok) => { const el = document.getElementById('pwr-' + k); if (el) el.classList.toggle('ok', ok); };
+    setR('len', r.len); setR('letter', r.letter); setR('num', r.num);
+  } else if (id === 'su-otp') {
+    const clean = e.target.value.replace(/\D+/g, '').slice(0, 6);
+    if (e.target.value !== clean) e.target.value = clean;
+    const u = suLoad(); u.errs.otp = '';
+    const er = document.getElementById('su-otp-err'); if (er) er.hidden = true;
+    e.target.removeAttribute('aria-invalid');
+  } else if (id === 'si-email') {
+    S.siEmail = e.target.value;
+  } else if (id === 'si-otp') {
+    const clean = e.target.value.replace(/\D+/g, '').slice(0, 6);
+    if (e.target.value !== clean) e.target.value = clean;
+  } else if (id === 'ob-c') {
+    const er = document.getElementById('ob-c-err'); if (er) er.hidden = true;
+    e.target.removeAttribute('aria-invalid');
   }
 });
-function viewAuth() {
-  const tab = S.authTab, msg = S.authMsg;
-  return `<div style="max-width:420px;margin:0 auto;padding-top:24px">
-    <div class="au-head"><svg width="40" height="40" aria-hidden="true"><use href="#i-logo"/></svg><div class="wordmark" style="font-size:24px;margin-top:4px">KALLUS</div><p class="sm muted" style="margin:4px 0 0">Where the trades connect.</p></div>
-    ${S.invite ? `<div class="card crew-hero section invite-card" style="--cc:${crewColor(S.invite)}"><div class="row" style="gap:12px">${crewIcon(S.invite, 'md')}<div class="grow" style="min-width:0"><div class="xs muted">You’re invited to join</div><b style="font-size:16px">${esc(S.invite.name)}</b><div class="xs muted">${crewKind(S.invite)}${S.invite.region ? ` · ${esc(S.invite.region)}` : ''} · ${S.invite.memberCount} member${S.invite.memberCount === 1 ? '' : 's'}</div></div></div>${S.invite.description ? `<p class="sm crew-tagline" style="margin:8px 0 0">${esc(S.invite.description)}</p>` : ''}<p class="xs muted" style="margin:8px 0 0">Create an account or sign in and we’ll take you straight to the crew.</p></div>` : ''}
-    <div class="au-pitch" role="group" aria-label="Why Kallus"><ul><li><span class="hp-ic" aria-hidden="true">${icon('i-camera')}</span><span><b>Show your work.</b><span class="xs muted">Post photos of the jobs you’ve done.</span></span></li><li><span class="hp-ic" aria-hidden="true">${icon('i-passport')}</span><span><b>Build your Passport.</b><span class="xs muted">A work record that’s yours to keep.</span></span></li><li><span class="hp-ic" aria-hidden="true">${icon('i-search')}</span><span><b>Get found.</b><span class="xs muted">Crews and companies can find you.</span></span></li></ul><a class="au-how" href="#/help">How Kallus works <span aria-hidden="true">›</span></a><a class="au-schools" href="#/schools">For trade schools <span aria-hidden="true">→</span></a></div>
-    <p class="au-line">Your reputation should travel as far as your skills do.</p>
-    <div class="seg" role="group" aria-label="Account"><button type="button" data-action="auth-tab" data-tab="signin" aria-pressed="${tab === 'signin'}">Sign in</button><button type="button" data-action="auth-tab" data-tab="signup" aria-pressed="${tab === 'signup'}">Create account</button></div>
-    <div class="au-demo" style="display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding:10px 12px;border:1px dashed var(--line);border-radius:14px"><button class="btn small" type="button" data-action="try-demo">Try the demo</button><span class="xs muted" style="flex:1 1 150px;min-width:0;line-height:1.35">Just looking? The demo uses invented people and data and stays in this browser.</span></div>
-    ${msg ? `<div class="card section" role="status" style="border-color:${msg.err ? 'var(--bad-b)' : 'var(--ok-b)'}"><div class="sm">${esc(msg.text)}</div></div>` : ''}
-    ${tab === 'signin' ? `<form data-form="sign-in" class="stack section">
-      <div class="field"><label for="si-email">Email</label><input id="si-email" name="email" type="email" class="input" autocomplete="email" required></div>
-      <div class="field"><label for="si-pw">Password</label><input id="si-pw" name="password" type="password" class="input" autocomplete="current-password" required minlength="8"></div>
-      <button class="btn gold block" type="submit">Sign in</button>
-      <button class="btn ghost block" type="button" data-action="magic-link">Email me a sign-in link instead</button>
-      <button class="clink xs au-forgot" type="button" data-action="forgot-pw" style="align-self:center">Forgot password?</button></form>`
-    : `<form data-form="sign-up" class="stack section">
-      <p class="xs muted su-co-hint" style="margin:0">Running a crew or shop? Add your Company page anytime inside your Passport.</p>
-      <div class="field"><label for="su-name">Full name (real names only)</label><input id="su-name" name="displayName" class="input" autocomplete="name" required minlength="2" maxlength="80"></div>
-      <div class="field"><label for="su-email">Email</label><input id="su-email" name="email" type="email" class="input" autocomplete="email" required></div>
-      <div class="field"><label for="su-pw">Password (8+ characters, with a letter and a number)</label><input id="su-pw" name="password" type="password" class="input" autocomplete="new-password" required minlength="8"></div>
-      ${(() => { const coh = cohortInviteCtx(), isMinor = S.signupAge === '16-17', blk = isMinor && !coh; return agePickerRow(coh) + (blk ? '' : '<div class="agree-box">' + agreeRow('su-agree', { cohortMinor: isMinor && !!coh }) + '</div>') + '<button class="btn gold block" type="submit"' + (blk ? ' disabled aria-disabled="true"' : '') + '>Create account</button>'; })()}
-      <p class="xs muted" style="margin:0">We’ll email you a link to confirm your address.</p></form>`}
-</div>`;
+
+document.addEventListener('change', (e) => {
+  if (e.target?.name === 'agree') {
+    const u = suLoad();
+    if (e.target.closest('form[data-form="sign-up"]')) { u.agreed = !!e.target.checked; u.errs.agree = ''; suSave(); }
+    if (e.target.checked) { const er = e.target.closest('form')?.querySelector('.agree-err'); if (er) er.hidden = true; e.target.removeAttribute('aria-invalid'); }
+  }
+  if (e.target?.name === 'ageBracket') {
+    const u = suLoad();
+    u.ageBracket = e.target.value === '16-17' ? '16-17' : '18+';
+    S.signupAge = u.ageBracket;
+    u.errs = {}; S.authMsg = null;
+    suSave();
+    render();
+  }
+  if (e.target?.id === 'ob-t') {
+    const er = document.getElementById('ob-t-err'); if (er) er.hidden = true;
+    e.target.removeAttribute('aria-invalid');
+  }
+});
+
+function suProgress(step) {
+  const bars = [1, 2, 3, 4].map((n) => '<i class="' + (n <= step ? 'on' : '') + '"></i>').join('');
+  return '<div class="su-prog" aria-label="Step ' + step + ' of 4">'
+    + '<div class="su-prog-top">'
+    + (step > 1 ? '<button class="su-back" type="button" data-action="su-back" aria-label="Back to previous step"><span aria-hidden="true">‹</span> Back</button>' : '<span></span>')
+    + '<span class="xs muted su-step-n">Step ' + step + ' of 4</span></div>'
+    + '<div class="su-bars" aria-hidden="true">' + bars + '</div></div>';
 }
+
+function viewSignupSteps() {
+  const u = suLoad();
+  const coh = cohortInviteCtx();
+  const errs = u.errs || {};
+
+  if (u.alreadyExists) {
+    return '<div class="card su-card su-exists" role="status">'
+      + '<h2 class="su-h">You already have an account</h2>'
+      + '<p class="sm muted" style="margin:4px 0 14px"><b>' + esc(u.email) + '</b> is already registered on Kallus. Sign in to open your Passport, or reset your password if you forgot it.</p>'
+      + '<div class="stack" style="gap:10px">'
+      + '<button class="btn gold block" type="button" data-action="su-go-signin">Sign in with this email</button>'
+      + '<button class="btn block" type="button" data-action="su-go-reset">Reset password</button>'
+      + '<button class="btn ghost block" type="button" data-action="su-change-email">Use a different email</button>'
+      + '</div></div>';
+  }
+
+  if (u.step === 1) {
+    return '<form data-form="sign-up" data-step="1" class="card su-card stack" novalidate>'
+      + suProgress(1)
+      + '<div><h2 class="su-h">Create your Passport</h2><p class="xs muted" style="margin:2px 0 0">Takes under a minute. Free for tradespeople.</p></div>'
+      + '<div class="field"><label for="su-name">Full name <span class="xs muted">· real names only</span></label>'
+      + '<input id="su-name" name="displayName" class="input" autocomplete="name" value="' + esc(u.displayName) + '" placeholder="e.g. Cody Larsen" minlength="2" maxlength="80"' + (errs.displayName ? ' aria-invalid="true"' : '') + ' aria-describedby="su-name-err">'
+      + '<p id="su-name-err" class="f-err" role="alert"' + (errs.displayName ? '' : ' hidden') + '>' + esc(errs.displayName || '') + '</p></div>'
+      + '<div class="field"><label for="su-email">Email</label>'
+      + '<input id="su-email" name="email" type="email" inputmode="email" class="input" autocomplete="email" value="' + esc(u.email) + '" placeholder="you@example.com"' + (errs.email ? ' aria-invalid="true"' : '') + ' aria-describedby="su-email-err">'
+      + '<p id="su-email-err" class="f-err" role="alert"' + (errs.email ? '' : ' hidden') + '>' + esc(errs.email || '') + '</p></div>'
+      + '<button class="btn gold block" type="submit">Continue</button>'
+      + '<p class="xs muted su-co-hint" style="margin:0;text-align:center">Running a crew or shop? Add your Company page anytime inside your Passport.</p>'
+      + '</form>';
+  }
+
+  if (u.step === 2) {
+    const r = pwRulesCheck(_suPwMem);
+    return '<form data-form="sign-up" data-step="2" class="card su-card stack" novalidate>'
+      + suProgress(2)
+      + '<div><h2 class="su-h">Create a password</h2><p class="xs muted" style="margin:2px 0 0">For ' + esc(u.email) + '</p></div>'
+      + '<div class="field"><label for="su-pw">Password</label>'
+      + '<div class="pw-wrap"><input id="su-pw" name="password" type="' + (u.showPw ? 'text' : 'password') + '" class="input" autocomplete="new-password" value="' + esc(_suPwMem) + '" minlength="8" maxlength="72"' + (errs.password ? ' aria-invalid="true"' : '') + ' aria-describedby="su-pw-err">'
+      + '<button class="pw-eye" type="button" data-action="su-toggle-pw" aria-pressed="' + (u.showPw ? 'true' : 'false') + '" aria-label="' + (u.showPw ? 'Hide password' : 'Show password') + '">' + (u.showPw ? 'Hide' : 'Show') + '</button></div>'
+      + '<p id="su-pw-err" class="f-err" role="alert"' + (errs.password ? '' : ' hidden') + '>' + esc(errs.password || '') + '</p>'
+      + '<ul class="pw-rules" aria-label="Password requirements">'
+      + '<li id="pwr-len" class="pw-rule' + (r.len ? ' ok' : '') + '"><span class="pw-dot" aria-hidden="true"></span>8+ characters</li>'
+      + '<li id="pwr-letter" class="pw-rule' + (r.letter ? ' ok' : '') + '"><span class="pw-dot" aria-hidden="true"></span>At least one letter</li>'
+      + '<li id="pwr-num" class="pw-rule' + (r.num ? ' ok' : '') + '"><span class="pw-dot" aria-hidden="true"></span>At least one number</li>'
+      + '</ul></div>'
+      + '<button class="btn gold block" type="submit">Continue</button>'
+      + '</form>';
+  }
+
+  if (u.step === 3) {
+    const isMinor = u.ageBracket === '16-17';
+    const blk = isMinor && !coh;
+    return '<form data-form="sign-up" data-step="3" class="card su-card stack" novalidate>'
+      + suProgress(3)
+      + '<div><h2 class="su-h">Confirm age &amp; terms</h2><p class="xs muted" style="margin:2px 0 0">One quick step before we send your 6-digit code.</p></div>'
+      + agePickerRow(coh, u.ageBracket)
+      + (blk ? '' : '<div class="agree-box">' + agreeRow('su-agree', { cohortMinor: isMinor && !!coh, checked: u.agreed, showErr: !!errs.agree, errMsg: errs.agree }) + '</div>')
+      + (errs.form ? '<p class="f-err" role="alert">' + esc(errs.form) + '</p>' : '')
+      + (blk ? '' : '<button class="btn gold block" type="submit"' + (u.busy ? ' disabled' : '') + '>' + (u.busy ? 'Sending 6-digit code…' : 'Send 6-digit code') + '</button>')
+      + '</form>';
+  }
+
+  const left = Math.max(0, Math.ceil((u.resendUntil - Date.now()) / 1000));
+  if (left > 0 && !_suResendTimer) suStartCooldown(left);
+  return '<form data-form="sign-up" data-step="4" class="card su-card stack" novalidate>'
+    + suProgress(4)
+    + '<div><h2 class="su-h">Enter your 6-digit code</h2>'
+    + '<p class="sm muted" style="margin:4px 0 0">We emailed a 6-digit code to <b>' + esc(u.email) + '</b>. Works right here in the app and on any device.</p></div>'
+    + '<div class="field"><label for="su-otp">6-digit code</label>'
+    + '<input id="su-otp" name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" maxlength="6" placeholder="000000" class="input otp-in"' + (errs.otp ? ' aria-invalid="true"' : '') + ' aria-describedby="su-otp-err">'
+    + '<p id="su-otp-err" class="f-err" role="alert"' + (errs.otp ? '' : ' hidden') + '>' + esc(errs.otp || '') + '</p></div>'
+    + '<button class="btn gold block" type="submit"' + (u.busy ? ' disabled' : '') + '>' + (u.busy ? 'Verifying…' : 'Verify &amp; continue') + '</button>'
+    + '<div class="su-otp-acts">'
+    + '<button id="su-resend-btn" class="btn small ghost" type="button" data-action="su-resend"' + (left > 0 ? ' disabled' : '') + '>' + (left > 0 ? 'Resend code (' + left + 's)' : 'Resend code') + '</button>'
+    + '<button class="btn small ghost" type="button" data-action="su-change-email">Wrong email? Change it</button>'
+    + '</div>'
+    + '<p class="xs muted" style="margin:0;text-align:center">Check spam or junk if it doesn’t show up in a minute. The email also has a one-tap link.</p>'
+    + '</form>';
+}
+
+function viewAuth() {
+  if (!S._suTabInit) { S._suTabInit = true; try { const sv = JSON.parse(sessionStorage.getItem(SU_STORE_KEY) || 'null'); if (sv && (sv.step > 1 || sv.email || sv.displayName)) S.authTab = 'signup'; } catch {} }
+  const tab = S.authTab, msg = S.authMsg;
+  const siEmail = S.siEmail != null ? S.siEmail : (S.su?.email || '');
+  const siOtpSent = !!S.siOtpSent;
+  const invHtml = S.invite
+    ? '<div class="card crew-hero invite-card au-inv-compact" style="--cc:' + crewColor(S.invite) + '"><div class="row" style="gap:10px">' + crewIcon(S.invite, 'sm') + '<div class="grow" style="min-width:0"><div class="xs muted">Invited to join</div><b style="font-size:15px">' + esc(S.invite.name) + '</b><div class="xs muted">' + crewKind(S.invite) + (S.invite.region ? ' · ' + esc(S.invite.region) : '') + ' · ' + S.invite.memberCount + ' member' + (S.invite.memberCount === 1 ? '' : 's') + '</div></div></div></div>'
+    : '';
+  const signInHtml = '<form data-form="sign-in" class="card su-card stack section" novalidate>'
+    + '<div class="field"><label for="si-email">Email</label><input id="si-email" name="email" type="email" inputmode="email" class="input" autocomplete="email" value="' + esc(siEmail) + '" placeholder="you@example.com" required></div>'
+    + (siOtpSent
+      ? '<div class="field"><label for="si-otp">6-digit sign-in code</label><input id="si-otp" name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" maxlength="6" placeholder="000000" class="input otp-in"><p class="xs muted" style="margin:6px 0 0">Enter the 6-digit code sent to <b>' + esc(siEmail) + '</b>, or tap the link in the email.</p></div>'
+        + '<button class="btn gold block" type="submit">Verify &amp; sign in</button>'
+        + '<div class="su-otp-acts"><button class="btn small ghost" type="button" data-action="magic-link">Resend code</button><button class="btn small ghost" type="button" data-action="si-cancel-otp">Use password instead</button></div>'
+      : '<div class="field"><label for="si-pw">Password</label><div class="pw-wrap"><input id="si-pw" name="password" type="' + (S.siShowPw ? 'text' : 'password') + '" class="input" autocomplete="current-password" required minlength="8"><button class="pw-eye" type="button" data-action="si-toggle-pw" aria-pressed="' + (S.siShowPw ? 'true' : 'false') + '" aria-label="' + (S.siShowPw ? 'Hide password' : 'Show password') + '">' + (S.siShowPw ? 'Hide' : 'Show') + '</button></div></div>'
+        + '<button class="btn gold block" type="submit">Sign in</button>'
+        + '<button class="btn ghost block" type="button" data-action="magic-link">Email me a 6-digit sign-in code</button>'
+        + '<button class="clink xs au-forgot" type="button" data-action="forgot-pw" style="align-self:center;min-height:44px">Forgot password?</button>')
+    + '</form>';
+  return '<div class="au-wrap">'
+    + '<div class="au-head au-head-compact"><svg width="32" height="32" aria-hidden="true"><use href="#i-logo"/></svg><div class="wordmark" style="font-size:21px;margin-top:2px">KALLUS</div></div>'
+    + invHtml
+    + '<div class="seg au-seg" role="group" aria-label="Account"><button type="button" data-action="auth-tab" data-tab="signup" aria-pressed="' + (tab === 'signup') + '">Create account</button><button type="button" data-action="auth-tab" data-tab="signin" aria-pressed="' + (tab === 'signin') + '">Sign in</button></div>'
+    + (msg ? '<div class="card section au-msg" role="status" style="border-color:' + (msg.err ? 'var(--bad-b)' : 'var(--ok-b)') + '"><div class="sm">' + esc(msg.text) + '</div></div>' : '')
+    + (tab === 'signin' ? signInHtml : '<div class="section">' + viewSignupSteps() + '</div>')
+    + '<div class="au-demo" style="display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding:10px 12px;border:1px dashed var(--line);border-radius:14px"><button class="btn small" type="button" data-action="try-demo">Try the demo</button><span class="xs muted" style="flex:1 1 150px;min-width:0;line-height:1.35">Just looking? The demo uses invented people and data and stays in this browser.</span></div>'
+    + '<div class="au-links"><a href="#/help">How Kallus works ›</a><span aria-hidden="true">·</span><a href="#/schools">For trade schools →</a></div>'
+    + '</div>';
+}
+
 function viewOnboard() {
   const me = S.me; if (!me) return skel(1);
   const kind = me.kind, needCo = kind === 'employer' && !me.employerId;
-  return `<div style="max-width:480px;margin:0 auto;padding-top:12px">
-    <div class="kicker">Welcome to Kallus</div><h2 style="margin:6px 0 4px">Set up your profile</h2><p class="sm muted" style="margin:0 0 14px">Takes a minute. You can change it later.</p>
-    <form data-form="onboard" class="stack">
-      <div class="card av-nudge"><div class="row" style="gap:12px">${avBox(me.displayName, me.color, me.avatarUrl, 'lg', true)}<div class="grow"><div class="sm" style="font-weight:700">Profile photo <span class="xs muted" style="font-weight:400">· optional</span></div><div class="xs muted" style="margin:2px 0 8px">Add a photo so crews and employers know who they’re working with.</div>${avPickBtn(me.avatarUrl ? 'Change photo' : 'Add photo')}</div></div></div>
-      <input type="hidden" name="kind" value="${kind === 'employer' ? 'employer' : 'worker'}">
-      <div class="field"><label for="ob-n">Full name</label><input id="ob-n" name="displayName" class="input" value="${esc(me.displayName)}" required minlength="2" maxlength="80"></div>
-      <div class="card handle-card">${handleField(me, 'ob-h', '<div class="xs muted" style="margin:-2px 0 6px">How people find and mention you. Pick one or make your own.</div>')}</div>
-      <div class="ob-worker" ${kind === 'worker' ? '' : 'hidden'}><div class="field"><label for="ob-t">Trade</label><select id="ob-t" name="trade" class="input">${tradeOptions(me.trade, 'Pick your trade')}</select>${tradeCustomField('ob-t', me.trade)}</div></div>
-      <div class="g2"><div class="field"><label for="ob-ti">Title</label><input id="ob-ti" name="title" class="input" maxlength="80" value="${esc(me.title || '')}" placeholder="${kind === 'worker' ? 'Journeyman Electrician' : 'Hiring Manager'}"></div>
-        <div class="field"><label for="ob-c">Home town</label><input id="ob-c" name="city" class="input" data-place="ob" value="${esc(me.city || '')}" placeholder="Start typing your town" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="done" maxlength="80" required></div></div>
-      <div class="g2"><div class="field"><label for="ob-r">State / province</label><input id="ob-r" name="region" class="input" value="${esc(me.region || '')}" placeholder="MT" autocomplete="off" maxlength="40"></div>
-        <div class="field"><label for="ob-k">Country (optional)</label><input id="ob-k" name="country" class="input" value="${esc(me.country && me.country !== 'US' ? me.country : '')}" placeholder="US" autocomplete="off" maxlength="56"></div></div>
-      <datalist id="place-list">${placeMatches(me.city || '', S.placeKnown, 6).map((m) => `<option value="${esc(placeLabel(m))}"></option>`).join('')}</datalist>
-      <div class="ob-employer" ${kind === 'employer' ? '' : 'hidden'}>${needCo || kind !== 'employer' ? `<fieldset class="card" style="padding:12px;margin:0"><legend class="lbl">Your company</legend>
-        <label class="check-row" style="border:0"><input type="radio" name="companyMode" value="create" checked> Create a new company</label>
-        <div class="field"><label for="ob-co" class="sr-only">Company name</label><input id="ob-co" name="companyName" class="input" maxlength="120" placeholder="Company name"></div>
-        <label class="check-row"><input type="radio" name="companyMode" value="join"> Join my team with a company code</label>
-        <div class="field"><label for="ob-code" class="sr-only">Company code</label><input id="ob-code" name="joinCode" class="input" maxlength="12" placeholder="e.g. 7F3A9C21" autocapitalize="characters"></div></fieldset>` : `<div class="xs muted">Company linked ✓</div>`}</div>
-      <div class="field"><label for="ob-b">Short bio (optional)</label><textarea id="ob-b" name="bio" class="input" maxlength="400" placeholder="What you build, where you work">${esc(me.bio || '')}</textarea></div>
-      <div class="ob-worker" ${kind === 'worker' ? '' : 'hidden'}><div class="field"><label for="ob-p">Passions (optional, comma-separated)</label><input id="ob-p" name="passions" class="input" maxlength="160" placeholder="elk hunting, fly fishing, diesel trucks" value="${esc((me.passions || []).join(', '))}"></div></div>
-      <div class="field"><label for="ob-ph">Phone (optional, private: shared only if you choose)</label><input id="ob-ph" name="phone" type="tel" class="input" maxlength="30" autocomplete="tel"></div>
-      <button class="btn gold block" type="submit">Finish setup</button>
-      <button class="btn ghost block" type="button" data-action="sign-out">Sign out</button></form></div>`;
+  const obErr = S.obErr || {};
+  const empHtml = needCo || kind !== 'employer'
+    ? '<fieldset class="card" style="padding:12px;margin:0"><legend class="lbl">Your company</legend><label class="check-row" style="border:0"><input type="radio" name="companyMode" value="create" checked> Create a new company</label><div class="field"><label for="ob-co" class="sr-only">Company name</label><input id="ob-co" name="companyName" class="input" maxlength="120" placeholder="Company name"></div><label class="check-row"><input type="radio" name="companyMode" value="join"> Join my team with a company code</label><div class="field"><label for="ob-code" class="sr-only">Company code</label><input id="ob-code" name="joinCode" class="input" maxlength="12" placeholder="e.g. 7F3A9C21" autocapitalize="characters"></div></fieldset>'
+    : '<div class="xs muted">Company linked ✓</div>';
+  return '<div class="au-wrap"><div class="card su-card">'
+    + '<div class="kicker">Almost there</div>'
+    + '<h2 class="su-h" style="margin:4px 0 4px">Set your trade &amp; town</h2>'
+    + '<p class="sm muted" style="margin:0 0 14px">You can add a photo, title, bio, and work status anytime on your Passport.</p>'
+    + '<form data-form="onboard" class="stack" novalidate>'
+    + '<input type="hidden" name="kind" value="' + (kind === 'employer' ? 'employer' : 'worker') + '">'
+    + '<input type="hidden" name="displayName" value="' + esc(me.displayName || '') + '">'
+    + '<div class="ob-worker"' + (kind === 'worker' ? '' : ' hidden') + '><div class="field"><label for="ob-t">Trade</label>'
+    + '<select id="ob-t" name="trade" class="input"' + (obErr.trade ? ' aria-invalid="true"' : '') + ' aria-describedby="ob-t-err">' + tradeOptions(me.trade, 'Pick your trade') + '</select>'
+    + tradeCustomField('ob-t', me.trade)
+    + '<p id="ob-t-err" class="f-err" role="alert"' + (obErr.trade ? '' : ' hidden') + '>' + esc(obErr.trade || '') + '</p></div></div>'
+    + '<div class="field"><label for="ob-c">Home town</label>'
+    + '<input id="ob-c" name="city" class="input" data-place="ob" value="' + esc(me.city || '') + '" placeholder="Start typing your town (e.g. Bozeman, MT)" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" enterkeyhint="done" maxlength="80"' + (obErr.city ? ' aria-invalid="true"' : '') + ' aria-describedby="ob-c-err">'
+    + '<p id="ob-c-err" class="f-err" role="alert"' + (obErr.city ? '' : ' hidden') + '>' + esc(obErr.city || '') + '</p></div>'
+    + '<div class="field"><label for="ob-r">State / province <span class="xs muted">· auto-filled when you pick a town</span></label>'
+    + '<input id="ob-r" name="region" class="input" value="' + esc(me.region || '') + '" placeholder="e.g. MT" autocomplete="off" maxlength="40">'
+    + '<input id="ob-k" name="country" type="hidden" value="' + esc(me.country && me.country !== 'US' ? me.country : '') + '"></div>'
+    + '<datalist id="place-list">' + placeMatches(me.city || '', S.placeKnown, 6).map((m) => '<option value="' + esc(placeLabel(m)) + '"></option>').join('') + '</datalist>'
+    + '<div class="ob-employer"' + (kind === 'employer' ? '' : ' hidden') + '>' + empHtml + '</div>'
+    + '<button class="btn gold block" type="submit">Finish &amp; open Kallus</button>'
+    + '<button class="btn ghost block" type="button" data-action="sign-out">Sign out</button>'
+    + '</form></div></div>';
 }
 
 // 16. sheets ----------------------------------------------------------------------------
@@ -3876,7 +4093,7 @@ function renderSheet(sh) {
       ${gs.length ? gs.map(notifRow).join('') : `<div class="empty" style="padding:26px 10px">${icon('i-bell')}<p class="sm" style="margin:8px 0 0">Nothing yet. Likes, comments, connection requests and vouches land here.</p></div>`}</div>${nmToggle()}`;
   }
   if (k === 'get-started') return `${sheetHead(S.gs && S.gs.done >= 4 ? 'You’re set 🎉' : 'Get started')}${gsProgress()}${gsList()}<button class="btn gold block" type="button" data-action="close-sheet" style="margin-top:12px">Done</button><button class="btn small ghost block" type="button" data-action="go-help" style="margin-top:6px">How Kallus works</button>`;
-  if (k === 'intro') return introSheet();
+  if (k === 'welcome' || k === 'intro') return welcomeSheet();
   if (k === 'a2hs') return a2hsSheet();
   if (k === 'set-password') return `${sheetHead('Choose a new password')}<form data-form="set-password" class="stack">
       <div class="field"><label for="np-1">New password</label><input id="np-1" name="password" type="password" class="input" autocomplete="new-password" required minlength="8" maxlength="72"></div>
@@ -4309,7 +4526,7 @@ async function deliverLwPacketPreviewPdf(btn) {
     if (btn && btn.isConnected) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
   }
 }
-const closeSheet = () => { if (S.sheet?.key === 'edit-post') { if (S.editPost?.saving) return; S.editPost = null; } if (S.sheet?.key === 'lw-packet-preview') revokeLwPacketPreview(); if (S.sheet?.key === 'intro') { setState((s) => { s.sheet = (s.nearYou || []).length ? { key: 'near-you' } : null; }); return; } setState((s) => { s.sheet = null; }); };
+const closeSheet = () => { if (S.sheet?.key === 'edit-post') { if (S.editPost?.saving) return; S.editPost = null; } if (S.sheet?.key === 'lw-packet-preview') revokeLwPacketPreview(); setState((s) => { s.sheet = null; }); };
 
 // 18. loaders --------------------------------------------------------------------------------
 async function loadBase({ force = false } = {}) {
@@ -4445,7 +4662,7 @@ async function loadRoute() {
     await gsP; Object.assign(S, { feed, pymk, newMembers: nm }); S.feedHasMore = feed.length >= lim && lim < 100;
     swrSet(fKey, { feed: feed.slice(0, 20), pymk, newMembers: nm }, { persist: true });
     scheduleIdlePrefetch();
-    if (S.nearAfter) { S.nearAfter = false; await loadBeta(); const nl = await KallusAPI.peopleNearMe(meId(), S.beta ? 40 : 8).catch(() => []); S.nearYou = nl; S.sheet = { key: 'intro' }; Promise.resolve(KallusAPI.onboardingMark('intro')).catch(() => {}); }
+    if (S.nearAfter) { S.nearAfter = false; if (S.a2hsTimer) { clearTimeout(S.a2hsTimer); S.a2hsTimer = null; } S.a2hsShown = true; try { localStorage.setItem('kallus.a2hs', '1'); } catch {} await loadBeta(); const nl = await KallusAPI.peopleNearMe(meId(), S.beta ? 40 : 8).catch(() => []); S.nearYou = nl; S.sheet = { key: 'welcome' }; Promise.resolve(KallusAPI.onboardingMark('intro')).catch(() => {}); Promise.resolve(KallusAPI.onboardingMark('a2hs')).catch(() => {}); }
   }
   else if (r === 'crews' && p0 !== 'new') {
     if (!p0) { Object.assign(S, { crewPage: null, crewPosts: null, crewMiss: null }); return; }   // v81: directory, no single crew to load
@@ -5202,20 +5419,79 @@ const ACTIONS = {
   'auth-next': () => { rememberNext(location.hash); S.authTab = 'signin'; go('#/auth'); },
   'confirm-dispute': (d) => setState((s) => { s.confirmDispute = d.on === '1'; }),
   install: async () => { const e = S.installEvt; if (!e) return; e.prompt(); await e.userChoice.catch(() => {}); S.installEvt = null; render(); },
-  'auth-tab': (d) => setState((s) => { s.authTab = d.tab; s.authMsg = null; }),
+  'auth-tab': (d) => setState((s) => {
+    const curEmail = document.getElementById('si-email')?.value?.trim() || document.getElementById('su-email')?.value?.trim() || '';
+    if (curEmail) { s.siEmail = curEmail; const u = suLoad(); if (!u.email) { u.email = curEmail; suSave(); } }
+    s.authTab = d.tab; s.authMsg = null; s.siOtpSent = false;
+  }),
+  'su-back': () => setState(() => {
+    const u = suLoad();
+    u.alreadyExists = false;
+    u.errs = {};
+    u.step = Math.max(1, u.step - 1);
+    suSave();
+  }),
+  'su-change-email': () => setState(() => {
+    const u = suLoad();
+    u.alreadyExists = false;
+    u.errs = {};
+    u.step = 1;
+    suSave();
+    setTimeout(() => document.getElementById('su-email')?.focus(), 40);
+  }),
+  'su-toggle-pw': () => setState(() => { const u = suLoad(); u.showPw = !u.showPw; }),
+  'si-toggle-pw': () => setState((s) => { s.siShowPw = !s.siShowPw; }),
+  'si-cancel-otp': () => setState((s) => { s.siOtpSent = false; s.authMsg = null; }),
+  'su-go-signin': () => setState((s) => {
+    const u = suLoad();
+    s.siEmail = u.email;
+    u.alreadyExists = false;
+    s.authTab = 'signin';
+    s.siOtpSent = false;
+    s.authMsg = { text: 'Enter your password, or tap Email me a 6-digit sign-in code.' };
+    setTimeout(() => document.getElementById('si-pw')?.focus(), 40);
+  }),
+  'su-go-reset': async () => {
+    const u = suLoad();
+    const email = (u.email || '').trim();
+    if (!email) return;
+    try {
+      await KallusAPI.sendReset(email);
+      u.alreadyExists = false;
+      setState((s) => { s.siEmail = email; s.authTab = 'signin'; s.authMsg = { text: 'We sent a password reset link to ' + email + '.' }; });
+    } catch (e) {
+      setState((s) => { s.authMsg = { err: true, text: authErr(e) }; });
+    }
+  },
+  'su-resend': async () => {
+    const u = suLoad();
+    if (Date.now() < u.resendUntil) return;
+    if (!u.email) return;
+    try {
+      await KallusAPI.resendSignupOtp(u.email);
+      suStartCooldown(60);
+      setState((s) => { s.authMsg = { text: 'Sent a new 6-digit code to ' + u.email + '.' }; });
+    } catch (e) {
+      setState((s) => { s.authMsg = { err: true, text: authErr(e) }; });
+    }
+  },
   'try-demo': () => { localStorage.setItem(DEMO_KEY, 'demo'); location.hash = '#/proof'; location.reload(); },
   'exit-demo': () => { swrPurgeAll(); localStorage.removeItem(DEMO_KEY); location.hash = '#/auth'; location.reload(); },
-  'sign-out': async () => { swrPurgeAll(); await KallusAPI.signOut(); },
+  'sign-out': async () => { suClear(); swrPurgeAll(); await KallusAPI.signOut(); },
   'magic-link': async () => {
-    const email = document.getElementById('si-email')?.value.trim();
-    if (!email) return setState((s) => { s.authMsg = { err: true, text: 'Enter your email first.' }; });
-    try { await KallusAPI.sendMagicLink(email); setState((s) => { s.authMsg = { text: `Check ${email} for a sign-in link.` }; }); }
-    catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); }
+    const email = (document.getElementById('si-email')?.value || S.siEmail || '').trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setState((s) => { s.authMsg = { err: true, text: 'Enter a valid email first.' }; });
+    S.siEmail = email;
+    try {
+      await KallusAPI.sendMagicLink(email);
+      setState((s) => { s.siOtpSent = true; s.authMsg = { text: 'We sent a 6-digit sign-in code to ' + email + '.' }; });
+      setTimeout(() => document.getElementById('si-otp')?.focus(), 40);
+    } catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); }
   },
   'forgot-pw': async () => {
-    const email = document.getElementById('si-email')?.value.trim();
+    const email = (document.getElementById('si-email')?.value || S.siEmail || '').trim();
     if (!email) return setState((s) => { s.authMsg = { err: true, text: 'Enter your email above, then tap Forgot password.' }; });
-    try { await KallusAPI.sendReset(email); setState((s) => { s.authMsg = { text: `If ${email} has a Kallus account, we sent a link to reset your password.` }; }); }
+    try { await KallusAPI.sendReset(email); setState((s) => { s.authMsg = { text: 'If ' + email + ' has a Kallus account, we sent a link to reset your password.' }; }); }
     catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); }
   },
   'open-doc': async (d) => { const w = window.open('', '_blank'); try { const url = await KallusAPI.docUrl(d.path); if (w) w.location = url; else location.href = url; } catch (e) { w?.close(); toast(e.message, true); } },
@@ -5363,33 +5639,151 @@ const FORMS = {
     await refreshThread({ markRead: false });
   },
   'set-password': async (fd) => { const a = String(fd.get('password') || ''), b = String(fd.get('password2') || ''); if (a.length < 8 || !/[A-Za-z]/.test(a) || !/[0-9]/.test(a)) return toast('Use 8+ characters with at least one letter and one number.', true); if (a !== b) return toast('The two passwords don’t match.', true); try { await KallusAPI.setPassword(a); toast('Password updated'); localStorage.removeItem('kallus-set-pw'); setState((s) => { s.sheet = null; }); } catch (e) { toast(authErr(e), true); } },
-  'sign-in': async (fd) => { try { await KallusAPI.signIn({ email: fd.get('email').trim(), password: fd.get('password') }); S.authMsg = null; } catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); } },
-  'sign-up': async (fd, form) => {
-    if (!agreeCheck(form)) return;   // consent & age gate
-    const coh = cohortInviteCtx();
-    const ageBracket = (fd.get('ageBracket') === '16-17' && coh) ? '16-17' : '18+';
-    const cohortInviteToken = ageBracket === '16-17' ? coh.token : null;
-    try { const r = await KallusAPI.signUp({ agreed: true, email: fd.get('email').trim(), password: fd.get('password'), displayName: fd.get('displayName').trim(), kind: 'worker', ageBracket, cohortInviteToken });
-      if (!r.needsConfirm) recordTos('signup', { ageBracket, cohortInviteToken });
-      S.signupAge = '18+';
-      setState((s) => { s.authTab = 'signin'; s.authMsg = { text: r.needsConfirm ? `Almost there! We sent a confirmation link to ${fd.get('email').trim()}. Open it on this device to finish.` : 'Account created.' }; }); }
+  'sign-in': async (fd) => {
+    const email = String(fd.get('email') || S.siEmail || '').trim();
+    S.siEmail = email;
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setState((s) => { s.authMsg = { err: true, text: 'Enter a valid email address.' }; });
+    if (S.siOtpSent) {
+      const token = String(fd.get('otp') || '').replace(/\D+/g, '');
+      if (token.length !== 6) return setState((s) => { s.authMsg = { err: true, text: 'Enter the 6-digit code from your email.' }; });
+      try { await KallusAPI.verifyLoginOtp({ email, token }); S.authMsg = null; S.siOtpSent = false; }
+      catch (e) { setState((s) => { s.authMsg = { err: true, text: /expired|invalid|token/i.test(e?.message || '') ? 'That code didn’t work or expired. Tap Resend code for a fresh one.' : authErr(e) }; }); }
+      return;
+    }
+    const password = String(fd.get('password') || '');
+    if (!password) return setState((s) => { s.authMsg = { err: true, text: 'Enter your password.' }; });
+    try { await KallusAPI.signIn({ email, password }); S.authMsg = null; }
     catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); }
+  },
+  'sign-up': async (fd, form) => {
+    const u = suLoad();
+    const step = Number(form?.dataset?.step || u.step || 1);
+    S.authMsg = null;
+    if (step === 1) {
+      const name = String(fd.get('displayName') || '').trim();
+      const email = String(fd.get('email') || '').trim();
+      u.displayName = name; u.email = email; u.errs = {};
+      if (name.length < 2) u.errs.displayName = 'Enter your full name (at least 2 characters).';
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) u.errs.email = 'Enter a valid email address.';
+      suSave();
+      if (u.errs.displayName || u.errs.email) { render(); document.getElementById(u.errs.displayName ? 'su-name' : 'su-email')?.focus(); return; }
+      u.step = 2; suSave(); render();
+      setTimeout(() => document.getElementById('su-pw')?.focus(), 40);
+      return;
+    }
+    if (step === 2) {
+      const pw = String(fd.get('password') || '');
+      _suPwMem = pw; u.errs = {};
+      const r = pwRulesCheck(pw);
+      if (!r.len || !r.letter || !r.num) {
+        u.errs.password = 'Use at least 8 characters with one letter and one number.';
+        render(); document.getElementById('su-pw')?.focus(); return;
+      }
+      u.step = 3; suSave(); render();
+      return;
+    }
+    if (step === 3) {
+      if (u.busy) return;
+      const coh = cohortInviteCtx();
+      const ab = (fd.get('ageBracket') || u.ageBracket) === '16-17' ? '16-17' : '18+';
+      u.ageBracket = ab; S.signupAge = ab;
+      if (ab === '16-17' && !coh) {
+        const blk = form?.querySelector('.age-block-note');
+        if (blk) blk.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      const checked = !!form?.querySelector('input[name="agree"]')?.checked;
+      u.agreed = checked; u.errs = {}; suSave();
+      if (!checked) {
+        u.errs.agree = ab === '16-17'
+          ? 'Please tick this box to confirm parent or legal guardian agreement to the Terms and Privacy Policy.'
+          : 'Please tick this box to continue. Kallus is 18+ for public signup.';
+        render(); document.getElementById('su-agree')?.focus(); return;
+      }
+      if (!_suPwMem || !pwRulesCheck(_suPwMem).len) {
+        u.step = 2; u.errs.password = 'Re-enter your password to continue.'; suSave(); render();
+        setTimeout(() => document.getElementById('su-pw')?.focus(), 40);
+        return;
+      }
+      const cohortInviteToken = ab === '16-17' && coh ? coh.token : null;
+      u.busy = true; render();
+      try {
+        const r = await KallusAPI.signUp({ agreed: true, email: u.email.trim(), password: _suPwMem, displayName: u.displayName.trim(), kind: 'worker', ageBracket: ab, cohortInviteToken });
+        u.busy = false;
+        if (r.alreadyExists) {
+          u.alreadyExists = true; suSave(); render(); return;
+        }
+        if (!r.needsConfirm) {
+          recordTos('signup', { ageBracket: ab, cohortInviteToken });
+          suClear();
+          return;
+        }
+        u.step = 4; u.errs = {};
+        suStartCooldown(60);
+        render();
+        setTimeout(() => document.getElementById('su-otp')?.focus(), 40);
+      } catch (e) {
+        u.busy = false;
+        const msg = authErr(e);
+        if (/breach|password|weak|characters|letter|number/i.test(msg)) {
+          u.step = 2; u.errs = { password: msg }; suSave(); render();
+          setTimeout(() => document.getElementById('su-pw')?.focus(), 40);
+        } else if (/already registered|already exists/i.test(e?.message || '')) {
+          u.alreadyExists = true; suSave(); render();
+        } else {
+          u.errs = { form: msg }; suSave(); render();
+        }
+      }
+      return;
+    }
+    if (step === 4) {
+      if (u.busy) return;
+      const code = String(fd.get('otp') || '').replace(/\D+/g, '');
+      u.errs = {};
+      if (code.length !== 6) {
+        u.errs.otp = 'Enter the 6-digit code from your email.';
+        render(); document.getElementById('su-otp')?.focus(); return;
+      }
+      u.busy = true; render();
+      try {
+        await KallusAPI.verifySignupOtp({ email: u.email.trim(), token: code });
+        const coh = cohortInviteCtx();
+        const ab = u.ageBracket === '16-17' && coh ? '16-17' : '18+';
+        const tok = ab === '16-17' ? coh.token : null;
+        recordTos('signup', { ageBracket: ab, cohortInviteToken: tok });
+        suClear();
+      } catch (e) {
+        u.busy = false;
+        const m = e?.message || '';
+        u.errs.otp = /expired|invalid|token|otp/i.test(m) ? 'That code didn’t work or expired. Check the email or tap Resend code.' : authErr(e);
+        render(); document.getElementById('su-otp')?.focus();
+      }
+    }
   },
   onboard: async (fd) => {
     const d = Object.fromEntries(fd);
-    if (!d.kind) d.kind = S.me?.kind === 'employer' ? 'employer' : 'worker';   // v155: onboarding has no account-type picker
+    if (!d.kind) d.kind = S.me?.kind === 'employer' ? 'employer' : 'worker';
     if (companySoon(S.me?.kind)) d.kind = 'worker';
-    const pl = resolvePlace(d, S.placeKnown); if (pl.error) return toast(pl.error, true); Object.assign(d, pl);
-    { const sel = document.getElementById('ob-t'); if (sel && sel.value === TRADE_OTHER) { const terr = tradeChoiceError(sel.form, sel); if (d.kind === 'worker' && terr) { toast(terr, true); document.getElementById('ob-t-custom')?.focus(); return; } d.trade = tradeFromForm(sel.form, sel); } }
-    if (d.kind === 'worker' && !d.trade) return toast('Pick your trade', true);
+    if (!d.displayName) d.displayName = S.me?.displayName || 'Kallus member';
+    S.obErr = {};
+    { const sel = document.getElementById('ob-t'); if (sel && sel.value === TRADE_OTHER) { const terr = tradeChoiceError(sel.form, sel); if (d.kind === 'worker' && terr) { S.obErr.trade = terr; render(); document.getElementById('ob-t-custom')?.focus(); return; } d.trade = tradeFromForm(sel.form, sel); } }
+    if (d.kind === 'worker' && !d.trade) S.obErr.trade = 'Pick your trade to continue.';
+    const pl = resolvePlace(d, S.placeKnown);
+    if (pl.error) S.obErr.city = pl.error === 'Enter your town' ? 'Enter your home town (for example, Bozeman, MT).' : pl.error;
+    if (S.obErr.trade || S.obErr.city) {
+      render();
+      document.getElementById(S.obErr.trade ? 'ob-t' : 'ob-c')?.focus();
+      return;
+    }
+    Object.assign(d, pl);
     if (d.kind === 'employer' && !S.me.employerId && (d.companyMode === 'join' ? !d.joinCode?.trim() : !d.companyName?.trim())) return toast(d.companyMode === 'join' ? 'Enter your company code' : 'Enter your company name', true);
-    if (!(await saveHandle(d))) return;
+    if (document.getElementById('ob-h') && !(await saveHandle(d))) return;
     const ok = await run(async () => {
       await KallusAPI.completeOnboarding(meId(), d, { finish: false });
       if (d.kind === 'employer' && !S.me.employerId) { if (d.companyMode === 'join') await KallusAPI.joinCompany(d.joinCode.trim()); else await KallusAPI.createCompany({ name: d.companyName.trim(), city: d.city, region: d.region, country: d.country, lat: d.lat, lng: d.lng }); }
       await KallusAPI.completeOnboarding(meId(), d, { finish: true });
     }, 'You’re all set. Welcome to Kallus!');
-    if (ok) { S.me = null; const nx = takeNext(); if (!nx && d.kind === 'worker') S.nearAfter = true; go(nx || '#/proof'); }
+    if (ok) { S.obErr = null; S.me = null; const nx = takeNext(); if (!nx && d.kind === 'worker') S.nearAfter = true; go(nx || '#/proof'); }
   },
   'crew-save': async (fd, form) => {
     syncCrewForm(form);
@@ -6806,6 +7200,28 @@ function getStartedRow() {
 }
 // "What's on Kallus": three swipeable cards, once, right after onboarding
 const INTRO = [['i-crew', 'Proof', 'Post photos and videos up to 3 minutes of your work. Like, comment and join crews.'], ['i-passport', 'Passport', 'Your finished jobs and licenses in one profile you own.'], ['i-search', 'Connect', 'Find and message tradespeople anywhere.']];
+function welcomeSheet() {
+  const list = (S.nearYou || []).filter((x) => x.user && connState(x.user.id) !== 'connected').slice(0, 5);
+  const showA2hs = isIosSafari() && !isStandalone() && !isInstalledApp();
+  const pplHtml = list.length
+    ? '<div class="wel-sec"><div class="xs muted" style="font-weight:700;margin-bottom:8px">People to connect with</div><div class="wel-ppl">'
+      + list.map((x) => '<div class="prow-item">' + av(x.user, 'sm') + '<div class="grow" style="min-width:0"><div class="sm">' + nameB(x.user) + '</div><div class="xs muted ell">' + esc([tradeLabel(x.user.trade) || x.user.title, nmPlace(x.user)].filter(Boolean).join(' · ')) + '</div></div>' + connectBtn(x.user, 'xs') + '</div>').join('')
+      + '</div></div>'
+    : '';
+  const a2hsHtml = showA2hs
+    ? '<div class="wel-a2hs"><div class="xs" style="font-weight:700;margin-bottom:4px">Tip: Add Kallus to your Home Screen</div><p class="xs muted" style="margin:0">In Safari, tap <b>Share</b> then <b>Add to Home Screen</b> so Kallus opens like a normal app.</p></div>'
+    : '';
+  return '<div class="grab" aria-hidden="true"></div><div class="wel">'
+    + '<div class="wel-top"><div><div class="kicker">Welcome to Kallus</div><h2 class="wel-h">Your Work Passport is ready</h2></div><button class="btn small ghost" type="button" data-action="close-sheet">Skip</button></div>'
+    + '<ul class="wel-pts">'
+    + '<li><span class="wel-ic" aria-hidden="true">' + icon('i-camera') + '</span><span><b>Post real work</b><span class="xs muted">Share photos or clips on Proof and join local crews.</span></span></li>'
+    + '<li><span class="wel-ic" aria-hidden="true">' + icon('i-passport') + '</span><span><b>Keep your Passport</b><span class="xs muted">Your builds, tools, and endorsements stay with you.</span></span></li>'
+    + '</ul>'
+    + pplHtml
+    + a2hsHtml
+    + '<button class="btn gold block" type="button" data-action="close-sheet">Start exploring</button>'
+    + '</div>';
+}
 function introSheet() {
   return `<div class="grab" aria-hidden="true"></div><div class="intro"><div class="intro-top"><b class="sm">What’s on Kallus</b><button class="btn small ghost" type="button" data-action="close-sheet">Skip</button></div>
     <div class="intro-track" role="group" aria-roledescription="carousel" aria-label="What’s on Kallus" tabindex="0">${INTRO.map(([ic, t, p], i) => `<section class="intro-s" aria-label="${i + 1} of ${INTRO.length}"><span class="intro-ic">${icon(ic)}</span><h2>${t}</h2><p>${p}</p></section>`).join('')}</div>
@@ -6834,10 +7250,10 @@ function a2hsSheet() {
     <p class="sm">Tap <b>Share</b>, then <b>Add to Home Screen</b> so Kallus works like a normal app.</p><button class="btn gold block" type="button" data-action="close-sheet">Got it</button></div>`;
 }
 function maybeA2HS() {
-  if (S.a2hsTimer || !LIVE || !meId() || !S.gs || S.gs.a2hs_seen || !isIosSafari() || isStandalone()) return;
+  if (S.a2hsTimer || !LIVE || !meId() || !S.gs || S.gs.a2hs_seen || S.gs.intro_seen || !isIosSafari() || isStandalone() || isInstalledApp()) return;
   try { if (localStorage.getItem('kallus.a2hs')) return; } catch {}
   S.a2hsTimer = setTimeout(() => {
-    S.a2hsTimer = null; if (S.sheet || S.route !== 'crew' || S.nearAfter || S.a2hsShown) return;
+    S.a2hsTimer = null; try { if (localStorage.getItem('kallus.a2hs')) return; } catch {} if (S.sheet || S.route !== 'crew' || S.nearAfter || S.a2hsShown || S.gs?.a2hs_seen || S.gs?.intro_seen) return;
     S.a2hsShown = true; try { localStorage.setItem('kallus.a2hs', '1'); } catch {}
     if (S.gs) S.gs.a2hs_seen = true; Promise.resolve(KallusAPI.onboardingMark('a2hs')).catch(() => {});
     setState((x) => { x.sheet = { key: 'a2hs' }; });
@@ -7637,7 +8053,9 @@ Object.assign(ACTIONS, {
     const meta = { display_name: displayName, kind, age_confirmed: true, age_bracket: ab, terms_version: TERMS_VERSION, tos_user_agent: tosUA() };
     if (ab === '16-17' && cohortInviteToken) meta.cohort_invite_token = cohortInviteToken;
     const ref = refGet(); if (ref) { meta.ref = ref; if (refSrc()) meta.ref_src = refSrc(); }
-    const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: meta } }); if (error) throw error; return { needsConfirm: !data.session };
+    const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: meta } }); if (error) throw error;
+    const alreadyExists = !!(data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0);
+    return { user: data.user, session: data.session, needsConfirm: !data.session && !alreadyExists, alreadyExists };
   };
 
   // sign-up screen: "<name> invited you to Kallus"
@@ -8128,9 +8546,7 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
     if (t.photo) h = h.replace('<div class="sm rep-body">', '<img class="rep-img" src="' + esc(pubUrl(t.photo)) + '" alt="Reported tool photo" loading="lazy"><div class="sm rep-body">');
     return h.replace('<div class="row wrap rep-acts">', '<div class="row wrap rep-acts"><button class="btn small danger" type="button" data-action="adm-tool-remove" data-kind="tool" data-id="' + esc(r.id) + '" data-target="' + esc(t.id || '') + '">Remove tool</button>'); }; }
   Object.assign(ACTIONS, { 'adm-tool-remove': (d) => { if (!confirm('Remove this tool from their Passport? This can’t be undone.')) return; return admDo(async () => { await sbCall((sb) => sb.rpc('admin_remove_tool', { p_tool: d.target })); }, 'Tool removed'); } });
-  // sign-up: 8+ characters with a letter and a number
-  document.addEventListener('submit', (e) => { const f = e.target.closest?.('form[data-form="sign-up"]'); if (!f) return; const pw = String(new FormData(f).get('password') || '');
-    if (pw.length >= 8 && !(/[A-Za-z]/.test(pw) && /[0-9]/.test(pw))) { e.preventDefault(); e.stopImmediatePropagation(); toast('Use at least one letter and one number in your password.', true); f.querySelector('#su-pw')?.focus(); } }, true);
+  // v164: sign-up password rules handled inline on Step 2
 }
 
 // v71: private media. Photos and clips load through /api/m (see _worker.js). When one isn't visible to everyone (a hidden post or tool),
@@ -9469,7 +9885,8 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   const LP_LOGO = '<svg class="lp-logo-i" aria-hidden="true"><use href="#i-emblem"/></svg>';
   const lpIc = (n) => '<svg class="lp-i" aria-hidden="true"><use href="#i-' + n + '"/></svg>';
   const LP_APPLE = '<svg class="lp-apple" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.37 12.63c.02 2.6 2.28 3.47 2.3 3.48-.02.06-.36 1.23-1.19 2.44-.72 1.05-1.46 2.09-2.64 2.11-1.15.02-1.52-.68-2.84-.68-1.31 0-1.72.66-2.81.7-1.13.04-1.99-1.13-2.71-2.17-1.48-2.14-2.61-6.05-1.09-8.69.75-1.31 2.1-2.14 3.56-2.16 1.11-.02 2.16.75 2.84.75.68 0 1.96-.93 3.3-.79.56.02 2.14.23 3.15 1.71-.08.05-1.88 1.1-1.87 3.3zM14.2 5.36c.6-.73 1.01-1.74.9-2.75-.87.04-1.92.58-2.54 1.31-.56.64-1.05 1.67-.92 2.66.97.07 1.96-.49 2.56-1.22z"/></svg>';
-  const lpStore = (cls) => '<a class="lp-btn lp-btn-gold ' + cls + '" href="' + LP_STORE + '" target="_blank" rel="noopener noreferrer">' + LP_APPLE + '<span>Get Kallus on the App Store</span></a>';
+  const lpIsNative = () => { try { const C = window.Capacitor; if (C && ((typeof C.isNativePlatform === 'function' && C.isNativePlatform()) || (C.platform && C.platform !== 'web'))) return true; if (navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)) return true; const ua = navigator.userAgent || ''; if (/iPhone|iPad|iPod/.test(ua) && /AppleWebKit/.test(ua) && !/Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\//.test(ua)) return true; } catch {} return false; };
+  const lpStore = (cls) => lpIsNative() ? '' : '<a class="lp-btn lx-btn-store ' + cls + '" href="' + LP_STORE + '" target="_blank" rel="noopener noreferrer">' + LP_APPLE + '<span>Get Kallus on the App Store</span></a>';
   const glyph = (k) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (CREW_ICONS[k] || '') + '</svg>';
   const grad = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 9.5 12 5l9.5 4.5L12 14z"/><path d="M6.5 11.6V16c0 1.4 2.5 2.6 5.5 2.6s5.5-1.2 5.5-2.6v-4.4"/><path d="M21.5 9.5v5"/></svg>';
   const seal = '<svg class="lp-seal" aria-hidden="true"><use href="#i-seal"/></svg>';
@@ -9549,8 +9966,9 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
       +   '<p class="lx-kicker"><span class="lx-kicker-d" aria-hidden="true"></span>Kallus · The Work Passport for the trades</p>'
       +   '<h1 class="lx-h1"><span>For the ones</span> <em>who build it.</em></h1>'
       +   '<p class="lx-motto">Your reputation should travel as far as your skills do.</p>'
-      +   '<div class="lx-cta">' + lpStore('lx-cta-main')
-      +     '<div class="lx-cta-2"><a class="lp-btn lx-btn-glass" href="#/auth" data-action="lp-join">Sign in / Join free</a><a class="lx-demo" href="/?demo=1">Explore live demo <span aria-hidden="true">→</span></a></div>'
+      +   '<div class="lx-cta"><a class="lp-btn lp-btn-gold lx-cta-main" href="#/auth" data-action="lp-join">Join free</a>'
+      +     '<div class="lx-cta-2"><a class="lp-btn lx-btn-glass" href="#/auth" data-action="lp-signin">Sign in</a><a class="lx-demo" href="/?demo=1">Explore live demo <span aria-hidden="true">→</span></a></div>'
+      +     lpStore('lx-cta-store')
       +   '</div>'
       + '</div>'
       + '<a class="lx-scroll" href="#showcase" aria-label="Scroll to the showcase"><span></span></a>'
@@ -9579,7 +9997,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
     const close = '<section class="lx-close">' + img('crane-truss.webp', '', 1152, 864, 'lx-close-bg') + '<div class="lx-close-scrim" aria-hidden="true"></div>'
       + '<div class="lx-wrap lx-close-in">'
       + '<p class="lx-kicker lx-kicker-c">Start today</p><h2 class="lx-h2 lx-close-h">Let your work <em>speak for you.</em></h2><p class="lx-close-m">Your reputation should travel as far as your skills do.</p>'
-      + '<div class="lx-cta lx-cta-c">' + lpStore('') + '<div class="lx-cta-2"><a class="lp-btn lx-btn-glass" href="#/auth" data-action="lp-join">Sign in / Create your Passport</a><a class="lx-demo" href="/?demo=1">Explore live demo <span aria-hidden="true">→</span></a></div></div>'
+      + '<div class="lx-cta lx-cta-c"><a class="lp-btn lp-btn-gold lx-cta-main" href="#/auth" data-action="lp-join">Join free</a><div class="lx-cta-2"><a class="lp-btn lx-btn-glass" href="#/auth" data-action="lp-signin">Sign in</a><a class="lx-demo" href="/?demo=1">Explore live demo <span aria-hidden="true">→</span></a></div>' + lpStore('lx-cta-store') + '</div>'
       + '</div></section>';
 
     const foot = '<footer class="lp-foot lx-foot"><div class="lp-wrap lp-foot-in">'
@@ -9613,8 +10031,8 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   };
 
   Object.assign(ACTIONS, {
-    'lp-signin': () => { S.authTab = 'signin'; S.authMsg = null; go('#/auth'); },
-    'lp-join': () => { S.authTab = 'signup'; S.authMsg = null; go('#/auth'); },
+    'lp-signin': () => { S.authTab = 'signin'; S.siOtpSent = false; S.authMsg = null; go('#/auth'); },
+    'lp-join': () => { S.authTab = 'signup'; S.authMsg = null; const u = suLoad(); u.alreadyExists = false; go('#/auth'); },
   });
 
   // Signed-out auth screen: a way back to the landing page (not on invite screens, which should stay focused on the crew).
