@@ -112,7 +112,7 @@ const crewSlugify = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, 
 const crewHref = (c) => `#/crews/${encodeURIComponent(c?.slug || c?.id || '')}`;
 const HANDLE_OK = /^[A-Za-z0-9._]{3,20}$/;
 const profileLink = (id, handle) => (handle && HANDLE_OK.test(handle) ? `${CONFIG.publicBase}/@${handle}` : `${CONFIG.publicBase}/u/${encodeURIComponent(id || '')}`);   // kallus.app/@name when there is a handle (same page as /u/<id>), the id link only without one
-const crewInvite = (c) => `${CONFIG.publicBase}/crews/${encodeURIComponent(c?.slug || c?.id || '')}`;
+const crewInvite = (c, token) => `${CONFIG.publicBase}/crews/${encodeURIComponent(c?.slug || c?.id || '')}${token ? `?invite=${encodeURIComponent(token)}` : ''}`;
 const isSystemCrew = (c) => (c?.is_system ?? !c?.created_by);
 // usernames (migration 011 §9): same rules the database enforces
 const HANDLE_RESERVED = new Set('admin administrator root system sysadmin kallus kallusapp support help helpdesk staff team mod moderator moderation official security abuse privacy terms legal about contact press jobs job crews crew passport passports search place places post posts vibe proof me u p c api auth login logout signin signup register settings account connections notifications share confirm company compose onboard everyone www mail email null undefined anonymous test tests billing status app apps blog news'.split(' '));
@@ -820,7 +820,16 @@ class MockAdapter {
     if (c.created_by !== ownerId && this._crewRoleOf(c, userId) !== 'member') throw new Error(userId === c.created_by ? 'Only the crew owner can remove the owner' : 'Only the crew owner can remove a leader');
     this.db.crewMembers = this.db.crewMembers.filter((m) => !(m.crewId === crewId && m.userId === userId)); (this.db.crewBlocks ||= []).push({ crewId, userId });
   }); }
-  crewPreview(key) { return this._io(() => { const c = this.db.crews.find((x) => x.id === key || x.slug === key); return c ? { ...c, description: c.description ?? c.about, memberCount: this.db.crewMembers.filter((m) => m.crewId === c.id).length } : null; }); }
+  crewPreview(key, token) { return this._io(() => { const c = this.db.crews.find((x) => x.id === key || x.slug === key); if (!c) return null; const toks = this.db.crewInvites || []; return { ...c, description: c.description ?? c.about, memberCount: this.db.crewMembers.filter((m) => m.crewId === c.id).length, invite_valid: token ? toks.some((t) => t.crewId === c.id && t.token === token && !t.revokedAt) : null }; }); }
+  requestCrewJoin(crewId, note) { return this._io(() => { const me = this.db.me; const c = this.db.crews.find((x) => x.id === crewId); if (!c) throw new Error('Crew not found'); if ((this.db.crewBlocks || []).some((b) => b.crewId === crewId && b.userId === me)) throw new Error('The crew owner removed you from this crew.'); if (this.db.crewMembers.some((m) => m.crewId === crewId && m.userId === me)) return { status: 'member', crew_id: crewId }; if (!c.crew_only) { this.db.crewMembers.push({ crewId, userId: me }); return { status: 'member', crew_id: crewId }; } this.db.crewReqs = this.db.crewReqs || []; let r = this.db.crewReqs.find((x) => x.crewId === crewId && x.userId === me); if (r && r.status === 'declined' && r.cooldownUntil && Date.parse(r.cooldownUntil) > Date.now()) throw new Error('You can request to join this crew again in 7 days.'); if (r) { r.status = 'pending'; r.note = note || null; r.createdAt = new Date().toISOString(); r.cooldownUntil = null; } else { r = { id: uid('crq'), crewId, userId: me, status: 'pending', note: note || null, createdAt: new Date().toISOString(), cooldownUntil: null }; this.db.crewReqs.push(r); } if (c.created_by) this._notify(c.created_by, me, 'crew_join_request', { crewId, snippet: c.name }); return { status: 'pending', request_id: r.id, created_at: r.createdAt }; }); }
+  cancelCrewJoinRequest(crewId) { return this._io(() => { const me = this.db.me; (this.db.crewReqs || []).forEach((r) => { if (r.crewId === crewId && r.userId === me && r.status === 'pending') r.status = 'cancelled'; }); return { status: 'cancelled', crew_id: crewId }; }); }
+  respondCrewJoinRequest(requestId, approve) { return this._io(() => { const me = this.db.me; const r = (this.db.crewReqs || []).find((x) => x.id === requestId); if (!r) throw new Error('Join request not found'); this._leadCrew(r.crewId, me); if (r.status !== 'pending') return { status: r.status, already_handled: true }; const c = this.db.crews.find((x) => x.id === r.crewId); if (approve) { r.status = 'approved'; if (!this.db.crewMembers.some((m) => m.crewId === r.crewId && m.userId === r.userId)) this.db.crewMembers.push({ crewId: r.crewId, userId: r.userId }); this._notify(r.userId, me, 'crew_join_approved', { crewId: r.crewId, snippet: c?.name || '' }); } else { r.status = 'declined'; r.cooldownUntil = new Date(Date.now() + 7 * 864e5).toISOString(); } return { status: r.status, crew_id: r.crewId, user_id: r.userId }; }); }
+  listCrewJoinRequests(crewId) { return this._io(() => (this.db.crewReqs || []).filter((r) => r.crewId === crewId && r.status === 'pending').map((r) => { const p = this._lite(r.userId) || {}; return { id: r.id, crew_id: r.crewId, user_id: r.userId, note: r.note, created_at: r.createdAt, display_name: p.displayName, handle: p.handle, trade: p.trade, city: p.city, avatar_url: p.avatarUrl, color: p.color }; })); }
+  myCrewJoinStatus(crewId) { return this._io(() => { const me = this.db.me; const all = (this.db.crewReqs || []).filter((r) => r.userId === me); if (crewId) { const r = all.find((x) => x.crewId === crewId); return r ? { status: r.status, request_id: r.id, created_at: r.createdAt, cooldown_until: r.cooldownUntil } : { status: 'none' }; } return all.filter((r) => r.status === 'pending' || (r.status === 'declined' && r.cooldownUntil && Date.parse(r.cooldownUntil) > Date.now())).map((r) => ({ crew_id: r.crewId, status: r.status, request_id: r.id, created_at: r.createdAt, cooldown_until: r.cooldownUntil })); }); }
+  listLeaderPendingRequests() { return this._io(() => (this.db.crewReqs || []).filter((r) => r.status === 'pending' && this._leadsCrew(r.crewId, this.db.me)).map((r) => ({ id: r.id, crew_id: r.crewId, user_id: r.userId }))); }
+  getOrCreateCrewInvite(crewId, rotate) { return this._io(() => { this.db.crewInvites = this.db.crewInvites || []; if (rotate) this.db.crewInvites.forEach((t) => { if (t.crewId === crewId && !t.revokedAt) t.revokedAt = new Date().toISOString(); }); let t = !rotate && this.db.crewInvites.find((x) => x.crewId === crewId && !x.revokedAt); if (!t) { t = { id: uid('cinv'), crewId, token: 'demo_' + Math.random().toString(36).slice(2, 16) + Math.random().toString(36).slice(2, 10), createdAt: new Date().toISOString(), expiresAt: null, revokedAt: null, usesCount: 0 }; this.db.crewInvites.push(t); } return { id: t.id, crew_id: t.crewId, token: t.token, created_at: t.createdAt, expires_at: t.expiresAt, uses_count: t.usesCount }; }); }
+  revokeCrewInvite(crewId) { return this._io(() => { let n = 0; (this.db.crewInvites || []).forEach((t) => { if (t.crewId === crewId && !t.revokedAt) { t.revokedAt = new Date().toISOString(); n++; } }); return { revoked: n, crew_id: crewId }; }); }
+  joinCrewWithInvite(token) { return this._io(() => { const me = this.db.me; const t = (this.db.crewInvites || []).find((x) => x.token === token && !x.revokedAt); if (!t) throw new Error('This invite link is no longer valid. Ask the crew owner for a new link.'); const c = this.db.crews.find((x) => x.id === t.crewId); if (!c) throw new Error('Crew not found'); if (!this.db.crewMembers.some((m) => m.crewId === c.id && m.userId === me)) { this.db.crewMembers.push({ crewId: c.id, userId: me }); t.usesCount++; } return { status: 'joined', crew_id: c.id, slug: c.slug, name: c.name }; }); }
   setAvatar(userId, src) { return this._io(() => { const p = this._p(userId); if (!p) throw new Error('Profile not found'); p.avatarUrl = src || null; return { avatarUrl: p.avatarUrl }; }); }
   handleAvailable(userId, raw) { return this._io(() => { const h = normHandle(raw); const why = handleProblem(h) || (this.db.profiles.some((p) => p.id !== userId && String(p.handle).toLowerCase() === h) ? 'Taken' : null); return { handle: h, ok: !why, reason: why }; }); }
   suggestHandles(userId, name) { return this._io(() => {
@@ -1525,7 +1534,16 @@ class SupabaseAdapter {
   async setCrewMemberRole(crewId, ownerId, userId, role) { return this._q(this.sb.rpc('set_crew_member_role', { p_crew: crewId, p_user: userId, p_role: role })); }
   async deleteCrew(id) { const rows = await this._q(this.sb.from('crews').delete().eq('id', id).select('id')); if (!rows.length) throw new Error('Only the crew owner can delete it'); }
   async removeCrewMember(crewId, ownerId, userId) { await this._q(this.sb.rpc('remove_crew_member', { p_crew: crewId, p_user: userId })); }
-  async crewPreview(key) { return this._q(this.sb.rpc('crew_invite_preview', { p_key: String(key) })); }
+  async crewPreview(key, token) { return this._q(this.sb.rpc('crew_invite_preview', { p_key: String(key), p_token: token ? String(token) : null })); }
+  async requestCrewJoin(crewId, note) { return this._q(this.sb.rpc('request_crew_join', { p_crew: crewId, p_note: note || null })); }
+  async cancelCrewJoinRequest(crewId) { return this._q(this.sb.rpc('cancel_crew_join_request', { p_crew: crewId })); }
+  async respondCrewJoinRequest(requestId, approve) { return this._q(this.sb.rpc('respond_crew_join_request', { p_request: requestId, p_approve: !!approve })); }
+  async listCrewJoinRequests(crewId) { return (await this._q(this.sb.rpc('list_crew_join_requests', { p_crew: crewId }))) || []; }
+  async myCrewJoinStatus(crewId) { return this._q(this.sb.rpc('my_crew_join_status', { p_crew: crewId || null })); }
+  async listLeaderPendingRequests() { return (await this._q(this.sb.from('crew_join_requests').select('id, crew_id, user_id').eq('status', 'pending'))) || []; }
+  async getOrCreateCrewInvite(crewId, rotate, expiresDays) { return this._q(this.sb.rpc('get_or_create_crew_invite', { p_crew: crewId, p_rotate: !!rotate, p_expires_days: expiresDays ?? null })); }
+  async revokeCrewInvite(crewId) { return this._q(this.sb.rpc('revoke_crew_invite', { p_crew: crewId })); }
+  async joinCrewWithInvite(token) { return this._q(this.sb.rpc('join_crew_with_invite', { p_token: String(token || '').trim() })); }
   /** Profile photo: upload a square JPEG to post-photos/<uid>/avatar/, point profiles.avatar_url at it, then drop the old file. */
   async setAvatar(userId, src) {
     const { data: { user } } = await this.sb.auth.getUser(); if (!user || user.id !== userId) throw new Error('Sign in to change your photo');
@@ -1865,7 +1883,7 @@ async function createAdapter() {
   }
   return new MockAdapter({ latency: CONFIG.mockLatencyMs, storageKey: PREVIEW ? PREVIEW_DB_KEY : CONFIG.storageKey });   // v78: preview keeps its own demo data, apart from the signed-out demo
 }
-const API_METHODS = ['setCrewMemberRole', 'crewChatInbox', 'crewChatMute', 'crewChatMuteMember', 'dmInbox', 'dmUnread', 'dmOpen', 'dmThread', 'dmSend', 'dmMarkRead', 'dmRespond', 'dmDelete', 'dmSubscribe', 'dmSubscribeInbox', 'listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
+const API_METHODS = ['setCrewMemberRole', 'crewChatInbox', 'crewChatMute', 'crewChatMuteMember', 'dmInbox', 'dmUnread', 'dmOpen', 'dmThread', 'dmSend', 'dmMarkRead', 'dmRespond', 'dmDelete', 'dmSubscribe', 'dmSubscribeInbox', 'listProfiles', 'getProfile', 'listEmployers', 'listCrews', 'suggestPlaces', 'getCrew', 'listCrewPosts', 'joinCrew', 'leaveCrew', 'createCrew', 'updateCrew', 'deleteCrew', 'removeCrewMember', 'crewPreview', 'requestCrewJoin', 'cancelCrewJoinRequest', 'respondCrewJoinRequest', 'listCrewJoinRequests', 'myCrewJoinStatus', 'listLeaderPendingRequests', 'getOrCreateCrewInvite', 'revokeCrewInvite', 'joinCrewWithInvite', 'updateProfile', 'handleAvailable', 'suggestHandles', 'setHandle', 'profileByHandle', 'listFollows', 'follow', 'unfollow', 'listFeed', 'listUserPosts', 'getPost', 'listComments', 'addComment', 'toggleLike', 'createPost', 'deletePost', 'reportPost',
   'updatePost', 'setAvatar', 'listConnections', 'connectionState', 'connect', 'respondConnection', 'removeConnection', 'peopleYouMayKnow', 'newMembers', 'peopleNearMe', 'getNewMemberAlerts', 'setNewMemberAlerts', 'betaStatus', 'everyoneOnKallus', 'getStarted', 'onboardingMark', 'submitFeedback', 'adminFeedback', 'profileCredentials', 'userConnections', 'blockUser', 'listBlocks', 'reportUser', 'listComments', 'addComment', 'deleteComment', 'toggleCommentLike', 'listNotifications', 'markNotificationsRead', 'subscribeNotifications', 'searchPeople', 'peopleTowns', 'searchProjects', 'searchPlaces', 'placeSummary', 'listWorkEntries', 'updatePostLocation', 'setOnlyMe', 'addWorkEntry', 'deleteWorkEntry', 'vouchWorkEntry', 'searchCompanies', 'setWorkCompany', 'respondWorkCompany', 'companyRequests', 'listEngagements', 'listHourEntries', 'logHours', 'resendConfirm', 'getConfirmRequest', 'respondToConfirm', 'listCredentials', 'addCredential', 'removeCredential', 'updateCredential', 'getVisibility', 'updateVisibility', 'listShareGrants', 'createShareGrant', 'revokeShareGrant', 'removePastShareLinks', 'getSharedPassport',
   'listJobs', 'getJob', 'createJob', 'closeJob', 'listApplications', 'applyWithPassport', 'getSeeker', 'upsertSeeker', 'listSeekers', 'reachOut', 'listReachOuts', 'respondReachOut',
   'getSession', 'onAuth', 'signUp', 'signIn', 'sendMagicLink', 'sendReset', 'setPassword', 'signOut', 'completeOnboarding', 'createCompany', 'setHiring', 'joinCompany', 'getCompanyCode', 'docUrl'];
@@ -1939,7 +1957,7 @@ const LIVE = CONFIG.adapter === 'supabase';
 // /api/telemetry/error, which stores them in a private Supabase table. Never sends query strings, tokens or emails;
 // never runs on localhost or in Demo Mode; deduplicated per session and capped at 5 reports per page load;
 // fully silent, so it can never slow the app down or cause a feedback loop.
-const KALLUS_RELEASE = 'v160';
+const KALLUS_RELEASE = 'v161';
 (() => {
   try {
     const h = location.hostname;
@@ -2180,7 +2198,21 @@ const crewRef = (id) => (S.crewPage?.id === id ? S.crewPage : null) || (S.crews 
 const leadsCrew = (id) => { const c = crewRef(id), me = meId(); if (!c || !me || isSystemCrew(c)) return false; if (c.created_by === me || c.isLeader) return true; return Array.isArray(c.leaderIds) && c.leaderIds.includes(me); };
 const c0 = (t) => t?.crew?.created_by || null;
 const ownsCrew = (id) => { const c = (S.crews || []).find((x) => x.id === id) || (S.crewPage?.id === id ? S.crewPage : null); return !!(c && meId() && c.created_by === meId()); };
-const joinBtn = (id) => ownsCrew(id) ? '<span class="follow owner" title="You started this crew">Owner</span>' : `<button class="follow" type="button" data-action="crew-join" data-id="${esc(id)}" aria-pressed="${inCrew(id)}">${inCrew(id) ? 'Joined' : 'Join'}</button>`;
+const crewReqOf = (id) => (S.myCrewReqs && S.myCrewReqs[id]) || null;
+const crewCooldownDays = (r) => { if (!r || r.status !== 'declined' || !r.cooldown_until) return 0; const ms = Date.parse(r.cooldown_until) - Date.now(); return ms > 0 ? Math.max(1, Math.ceil(ms / 864e5)) : 0; };
+const joinBtn = (id) => {
+  if (ownsCrew(id)) return '<span class="follow owner" title="You started this crew">Owner</span>';
+  if (inCrew(id)) return `<button class="follow" type="button" data-action="crew-join" data-id="${esc(id)}" aria-pressed="true">Joined</button>`;
+  const c = (S.crews || []).find((x) => x.id === id);
+  if (c?.crew_only) {
+    const r = crewReqOf(id), busy = !!(S.crewReqBusy && S.crewReqBusy[id]);
+    if (r?.status === 'pending') return `<button class="follow req-pending" type="button" data-action="crew-cancel-req" data-id="${esc(id)}" aria-pressed="true" ${busy ? 'disabled' : ''}>${busy ? 'Cancelling…' : 'Requested'}</button>`;
+    const cd = crewCooldownDays(r);
+    if (cd > 0) return `<button class="follow req-cool" type="button" disabled title="Try again in ${cd} day${cd === 1 ? '' : 's'}">Wait ${cd}d</button>`;
+    return `<button class="follow" type="button" data-action="crew-join" data-id="${esc(id)}" aria-pressed="false" ${busy ? 'disabled' : ''}>${busy ? 'Sending…' : 'Request'}</button>`;
+  }
+  return `<button class="follow" type="button" data-action="crew-join" data-id="${esc(id)}" aria-pressed="false">Join</button>`;
+};
 const byOrder = (a, b) => (a.sort_order ?? a.sortOrder ?? 1e6) - (b.sort_order ?? b.sortOrder ?? 1e6) || String(a.name).localeCompare(String(b.name));
 /** Town / state / country inputs with typeahead. Type "Boise, ID" or pick a suggestion; anything else works too. */
 function placeFields(p, pre, { required = true } = {}) {
@@ -2526,21 +2558,25 @@ function notifText(g, plain = false) {
     case 'new_member': return `${first} just joined${g.snippet ? ` from ${plain ? g.snippet : esc(g.snippet)}` : ''} · say hi`;
     case 'new_member_batch': { const raw = String(g.snippet || ''), glob = raw.startsWith('g:'); const n = Math.max(1, Number(glob ? raw.slice(2) : raw) || 1); return `${plain ? n : `<b>${n}</b>`} new ${n === 1 ? 'person' : 'people'} ${glob ? 'joined Kallus' : 'near you joined'}`; }
     case 'crew_join': return `${people} joined your crew ${b(g.crew?.name || g.snippet || '')}`;
+    case 'crew_join_request': return `${people} requested to join ${b(g.crew?.name || g.snippet || 'your crew')}`;
+    case 'crew_join_approved': return `You’re in! Your request to join ${b(g.crew?.name || g.snippet || 'the crew')} was approved`;
     case 'company_confirm': return `${people} tagged ${b(g.snippet || 'your company')} on a job. Did they work with you?`;
     case 'company_confirmed': return `${b(g.snippet || 'A company')} confirmed your work`;
     case 'vouch': return g.workEntryId ? `${people} vouched for your work${q}` : `${people} vouched for your hours${g.snippet ? (plain ? `: ${g.snippet}` : ` <span class="muted">${esc(g.snippet)}</span>`) : ''}`;
     default: return people;
   }
 }
-const NOTIF_ICON = { like: 'i-heart', comment_like: 'i-heart', comment: 'i-comment', reply: 'i-comment', connect_request: 'i-crew', connect_accept: 'i-check', crew_join: 'i-crew', vouch: 'i-shield', company_confirm: 'i-shield', company_confirmed: 'i-shield', new_member: 'i-crew', new_member_batch: 'i-crew' };
+const NOTIF_ICON = { like: 'i-heart', comment_like: 'i-heart', comment: 'i-comment', reply: 'i-comment', connect_request: 'i-crew', connect_accept: 'i-check', crew_join: 'i-crew', crew_join_request: 'i-crew', crew_join_approved: 'i-check', vouch: 'i-shield', company_confirm: 'i-shield', company_confirmed: 'i-shield', new_member: 'i-crew', new_member_batch: 'i-crew' };
 function notifRow(g) {
   const a = g.items[0].actor, inc = g.kind === 'connect_request' && a && connState(a.id) === 'incoming', creq = g.kind === 'company_confirm' && (S.coReq || []).some((x) => x.id === g.workEntryId);
+  const cjr = g.kind === 'crew_join_request' && a && g.crewId ? (S.leaderCrewReqs || []).find((x) => x.crew_id === g.crewId && x.user_id === a.id) : null;
   return `<div class="nrow${g.unread ? ' unread' : ''}"><button class="nmain" type="button" data-action="notif-open" data-ids="${esc(g.items.map((x) => x.id).join(','))}">
       <span class="nav-av">${a ? avBox(a.displayName, a.color, a.avatarUrl, 'sm') : `<span class="av sm sys">${icon(g.kind === 'new_member_batch' ? 'i-crew' : 'i-shield')}</span>`}<span class="nk ${esc(g.kind)}">${icon(NOTIF_ICON[g.kind] || 'i-bell')}</span></span>
       <span class="ntext sm">${notifText(g)} <span class="xs muted">· ${ago(g.createdAt)}</span></span>
       ${g.thumb ? `<span class="nthumb">${photoHtml(g.thumb, false)}</span>` : ''}</button>
     ${inc ? `<div class="nreq"><button class="btn small gold" type="button" data-action="conn-accept" data-id="${esc(a.id)}" data-name="${esc(a.displayName)}">Accept</button><button class="btn small ghost" type="button" data-action="conn-decline" data-id="${esc(a.id)}" data-name="${esc(a.displayName)}">Decline</button></div>` : ''}
     ${creq ? `<div class="nreq"><button class="btn small gold" type="button" data-action="co-confirm" data-id="${esc(g.workEntryId)}">Confirm</button><button class="btn small ghost" type="button" data-action="co-decline" data-id="${esc(g.workEntryId)}">Not us</button></div>` : ''}
+    ${cjr ? `<div class="nreq"><button class="btn small gold" type="button" data-action="crew-req-approve" data-id="${esc(cjr.id)}" data-crew="${esc(cjr.crew_id)}" data-name="${esc(a.displayName)}">Approve</button><button class="btn small ghost" type="button" data-action="crew-req-decline" data-id="${esc(cjr.id)}" data-crew="${esc(cjr.crew_id)}" data-name="${esc(a.displayName)}">Decline</button></div>` : ''}
     ${g.unread ? `<button class="ndot" type="button" data-action="notif-read" data-ids="${esc(g.items.map((x) => x.id).join(','))}" aria-label="Mark as read"></button>` : ''}</div>`;
 }
 function notifTarget(n) {
@@ -2548,7 +2584,7 @@ function notifTarget(n) {
   if (n.kind === 'new_member' && n.actorId) return `#/u/${n.actorId}`;
   if (n.kind === 'new_member_batch') return '#/everyone';
   if (n.kind === 'connect_accept' && n.actorId) return `#/u/${n.actorId}`;
-  if (n.kind === 'crew_join' && n.crew) return crewHref(n.crew);
+  if ((n.kind === 'crew_join' || n.kind === 'crew_join_request' || n.kind === 'crew_join_approved') && (n.crew || n.crewId)) return n.crew ? crewHref(n.crew) : `#/crews/${encodeURIComponent(n.crewId)}`;
   if (n.postId) return `#/post/${n.postId}${n.commentId ? `/${n.commentId}` : ''}`;
   if (n.workEntryId) return '#/passport';
   if (n.kind === 'vouch') return '#/passport';
@@ -2915,20 +2951,36 @@ function viewCrewPage() {
         ${isSch ? '<p class="xs kl-cohort-note">Cohort membership · not a license check.</p>' : ''}
         ${c.owner ? `<div class="xs kl-serves">Started by <a href="#/u/${esc(c.owner.id)}">${esc(c.owner.displayName || 'a member')}</a>${own ? ' (you)' : ''}</div>` : ''}
         ${c.description ? `<p class="sm co-bio crew-tagline">${esc(c.description)}</p>` : ''}
-        ${c.membersHidden ? `<p class="xs muted crew-lock" style="margin:12px 0 0">${icon('i-lock')} Members are visible to the crew${meId() ? '. Join to see who’s in it.' : '. Sign in and join to see who’s in it.'}</p>` : ''}
-        ${c.members?.length ? `<div class="row crew-members" style="margin-top:12px" aria-label="Members">${c.members.slice(0, 10).map((m) => av(m, 'sm')).join('')}${c.memberCount > 10 ? `<span class="xs muted">+${c.memberCount - 10}</span>` : ''}</div>` : ''}
-        <div class="row wrap kl-crew-acts" style="margin-top:14px;gap:8px">
-          ${c.isMember ? `<a class="btn gold small" href="#/compose" data-action="compose-crew" data-id="${esc(c.id)}">${icon('i-plus')} Post to this crew</a>${own ? '' : `<button class="btn small ghost" type="button" data-action="crew-join" data-id="${esc(c.id)}">Leave crew</button>`}`
-            : `<button class="btn gold small" type="button" data-action="crew-join" data-id="${esc(c.id)}">${icon('i-plus')} Join crew</button>`}
-          ${c.isMember || own ? `<a class="btn small gold cg-btn" href="#/messages/g.${esc(c.id)}">${MSG_SVG} Chat</a>` : ''}
-          <button class="btn small" type="button" data-action="open-sheet" data-sheet="crew-invite" data-id="${esc(c.id)}">Invite</button>
-          <button class="btn small ghost" type="button" data-action="copy" data-text="${esc(url)}">${icon('i-link')} Copy invite</button>
-          ${leads || (S.isAdmin && meId() && own) ? `<a class="btn small ghost" href="${crewHref(c)}/edit">Edit</a>` : ''}${c.isMember || own ? `<button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="crew-members" data-id="${esc(c.id)}">Members</button>` : ''}</div>
+        ${(() => {
+          const myReq = crewReqOf(c.id), cd = crewCooldownDays(myReq), reqPending = !c.isMember && c.crew_only && myReq?.status === 'pending', busy = !!(S.crewReqBusy && S.crewReqBusy[c.id]);
+          const lockNote = c.membersHidden ? `<p class="xs muted crew-lock" style="margin:12px 0 0">${icon('i-lock')} Members are visible to the crew${c.crew_only ? (meId() ? '. Request to join to see who’s in it.' : '. Sign in and request to join to see who’s in it.') : (meId() ? '. Join to see who’s in it.' : '. Sign in and join to see who’s in it.')}</p>` : '';
+          const memRow = c.members?.length ? `<div class="row crew-members" style="margin-top:12px" aria-label="Members">${c.members.slice(0, 10).map((m) => av(m, 'sm')).join('')}${c.memberCount > 10 ? `<span class="xs muted">+${c.memberCount - 10}</span>` : ''}</div>` : '';
+          const reqBanner = reqPending ? `<div class="cjr-status" role="status">${icon('i-clock')} <span>Request sent. The crew owner or a leader will review it.</span></div>`
+            : (!c.isMember && c.crew_only && cd > 0 ? `<div class="cjr-status muted" role="status">You can request to join this crew again in ${cd} day${cd === 1 ? '' : 's'}.</div>` : '');
+          const primaryAct = c.isMember
+            ? `<a class="btn gold small" href="#/compose" data-action="compose-crew" data-id="${esc(c.id)}">${icon('i-plus')} Post to this crew</a>${own ? '' : `<button class="btn small ghost" type="button" data-action="crew-join" data-id="${esc(c.id)}">Leave crew</button>`}`
+            : c.crew_only
+              ? (reqPending
+                  ? `<button class="btn small ghost cjr-requested-btn" type="button" data-action="crew-cancel-req" data-id="${esc(c.id)}" ${busy ? 'disabled' : ''}>${icon('i-check')} ${busy ? 'Cancelling…' : 'Requested · Cancel'}</button>`
+                  : cd > 0
+                    ? `<button class="btn small ghost" type="button" disabled>Request unavailable</button>`
+                    : `<button class="btn gold small" type="button" data-action="crew-join" data-id="${esc(c.id)}" ${busy ? 'disabled' : ''}>${icon('i-lock')} ${busy ? 'Sending request…' : 'Request to join'}</button>`)
+              : `<button class="btn gold small" type="button" data-action="crew-join" data-id="${esc(c.id)}">${icon('i-plus')} Join crew</button>`;
+          const pendingCnt = (leads || S.isAdmin) && Array.isArray(S.crewReqs) ? S.crewReqs.length : 0;
+          const invBtn = !c.crew_only || leads || S.isAdmin
+            ? `<button class="btn small" type="button" data-action="open-sheet" data-sheet="crew-invite" data-id="${esc(c.id)}">Invite</button>`
+            : `<button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="crew-invite" data-id="${esc(c.id)}">Share link</button>`;
+          const copyBtn = c.crew_only && !(leads || S.isAdmin)
+            ? `<button class="btn small ghost" type="button" data-action="copy" data-text="${esc(url)}">${icon('i-link')} Copy link</button>`
+            : (c.crew_only ? '' : `<button class="btn small ghost" type="button" data-action="copy" data-text="${esc(url)}">${icon('i-link')} Copy invite</button>`);
+          return `${lockNote}${memRow}${reqBanner}<div class="row wrap kl-crew-acts" style="margin-top:14px;gap:8px">${primaryAct}${c.isMember || own ? `<a class="btn small gold cg-btn" href="#/messages/g.${esc(c.id)}">${MSG_SVG} Chat</a>` : ''}${pendingCnt > 0 ? `<a class="btn small cjr-jump" href="#cjr-card" data-action="crew-reqs-jump">Requests <span class="cjr-badge">${pendingCnt}</span></a>` : ''}${invBtn}${copyBtn}${leads || (S.isAdmin && meId() && own) ? `<a class="btn small ghost" href="${crewHref(c)}/edit">Edit</a>` : ''}${c.isMember || own ? `<button class="btn small ghost" type="button" data-action="open-sheet" data-sheet="crew-members" data-id="${esc(c.id)}">Members</button>` : ''}</div>`;
+        })()}
       </section>
     </div>
     <div class="kl-crew-body">
+      ${crewJoinReqsCard(c, leads || S.isAdmin)}
       ${crewVisCard(c, leads)}
-      ${crewPostsLocked(c, own) ? '<div class="sec-h"><h3>Posts</h3></div><div class="empty crew-posts-lock">' + icon('i-lock') + '<b>Posts are visible to the crew</b><span class="xs muted">Join to see what the crew shares.</span></div>' : ''}
+      ${crewPostsLocked(c, own) ? '<div class="sec-h"><h3>Posts</h3></div><div class="empty crew-posts-lock">' + icon('i-lock') + '<b>Posts are visible to the crew</b><span class="xs muted">' + (c.crew_only ? 'Request to join to see what the crew shares.' : 'Join to see what the crew shares.') + '</span></div>' : ''}
       <div class="sec-h"${crewPostsLocked(c, own) ? ' hidden' : ''}><h3>Posts${c.crew_only ? ' <span class="pill cv-pill">' + icon('i-lock') + ' Crew only</span>' : ''}</h3><span class="xs muted">${S.crewPosts ? S.crewPosts.length : ''}</span></div>
       <div class="stack"${crewPostsLocked(c, own) ? ' hidden' : ''}>${!S.crewPosts ? skel(1) : S.crewPosts.some((p) => !p.onlyMe) ? S.crewPosts.filter((p) => !p.onlyMe).map((p) => postCard(p)).join('') : empty(c.isMember ? 'No posts yet. Be the first to post to this crew.' : 'No posts yet. Join and be the first.')}</div>
       <p class="xs muted kl-crew-foot">Each member owns their own Kallus Passport.</p>
@@ -3905,12 +3957,42 @@ function renderSheet(sh) {
       ${mine ? `<button class="opt bad" type="button" data-action="delete-post" data-id="${esc(sh.id)}">${icon('i-x')} Delete post</button>` : `<button class="opt bad" type="button" data-action="open-sheet" data-sheet="report" data-id="${esc(sh.id)}">${icon('i-flag')} Report post</button>${p?.author ? `<button class="opt bad" type="button" data-action="block-user" data-id="${esc(p.author.id)}" data-name="${esc(p.author.displayName)}">${icon('i-shield')} Block ${esc(p.author.displayName)}</button>` : ''}`}</div>`;
   }
   if (k === 'crew-invite' && S.crewPage) {
-    const c = S.crewPage, url = crewInvite(c);
-    return `${sheetHead(sh.fresh ? 'Your crew is live' : `Invite to ${esc(c.name)}`)}<div class="stack" style="align-items:center;text-align:center">
+    const c = S.crewPage;
+    const isLead = !!(meId() && (c.created_by === meId() || leadsCrew(c.id) || (c.isLeader && c.isMember) || S.isAdmin));
+    if (c.crew_only && isLead) {
+      const st = S.crewInviteTok && S.crewInviteTok.crewId === c.id ? S.crewInviteTok : null;
+      if (!st && !S.crewInviteBusy) { loadCrewInviteTok(c.id, false); }
+      const url = st?.token ? crewInvite(c, st.token) : null;
+      const pubUrl = crewInvite(c);
+      return `${sheetHead(sh.fresh ? 'Your crew is live' : `Invite to ${esc(c.name)}`)}<div class="stack" style="align-items:center;text-align:center">
+        <span class="pill cv-pill">${icon('i-lock')} Private invite link</span>
+        ${st?.revoked
+          ? `<p class="sm" style="margin:4px 0">Private invite links are currently disabled for <b>${esc(c.name)}</b>. New members must request to join.</p>
+             <button class="btn gold" type="button" data-action="crew-invite-rotate" data-id="${esc(c.id)}" ${S.crewInviteBusy ? 'disabled' : ''}>${S.crewInviteBusy ? 'Creating…' : 'Create private invite link'}</button>`
+          : !url
+            ? `<p class="sm muted" style="margin:12px 0">Loading your private invite link…</p>`
+            : `<p class="sm" style="margin:0">People with this private link join <b>${esc(c.name)}</b> right away without waiting for approval.</p>
+               <div style="display:flex;justify-content:center">${qr(url, `Private QR invite for ${c.name}`, 'share-qr big')}</div>
+               <div class="xs cjr-url" style="font-family:var(--mono);word-break:break-all">${esc(url)}</div>
+               <div class="row wrap" style="justify-content:center;gap:8px">
+                 <button class="btn gold small" type="button" data-action="copy" data-text="${esc(url)}">${icon('i-link')} Copy private invite</button>
+                 ${navigator.share ? `<button class="btn small" type="button" data-action="share-crew" data-url="${esc(url)}" data-title="${esc(c.name)}">Share…</button>` : ''}
+               </div>
+               <div class="row wrap" style="justify-content:center;gap:8px;margin-top:4px">
+                 <button class="btn small ghost" type="button" data-action="crew-invite-rotate" data-id="${esc(c.id)}" ${S.crewInviteBusy ? 'disabled' : ''}>${S.crewInviteBusy ? 'Updating…' : 'Reset link'}</button>
+                 <button class="btn small ghost bad" type="button" data-action="crew-invite-revoke" data-id="${esc(c.id)}" ${S.crewInviteBusy ? 'disabled' : ''}>Disable link</button>
+               </div>
+               <p class="xs muted" style="margin:4px 0 0">Resetting or disabling invalidates older links immediately. The plain crew page (${esc(pubUrl)}) still requires your approval.</p>`}
+      </div>`;
+    }
+    const url = crewInvite(c);
+    return `${sheetHead(sh.fresh ? 'Your crew is live' : (c.crew_only ? `Share ${esc(c.name)}` : `Invite to ${esc(c.name)}`))}
+      <div class="stack" style="align-items:center;text-align:center">
       ${sh.fresh ? `<p class="sm" style="margin:0">Send this link to your people. Anyone with it can find <b>${esc(c.name)}</b> and join.</p>` : ''}
+      ${c.crew_only ? `<p class="sm" style="margin:0">Posts in <b>${esc(c.name)}</b> are crew only. People who open this link will request to join until the owner or a leader approves them.</p>` : ''}
       <div style="display:flex;justify-content:center">${qr(url, `QR code that opens the ${c.name} crew`, 'share-qr big')}</div>
       <div class="xs" style="font-family:var(--mono);word-break:break-all">${esc(url)}</div>
-      <div class="row wrap" style="justify-content:center;gap:8px"><button class="btn gold small" type="button" data-action="copy" data-text="${esc(url)}">${icon('i-link')} Copy invite</button>${navigator.share ? `<button class="btn small" type="button" data-action="share-crew" data-url="${esc(url)}" data-title="${esc(c.name)}">Share…</button>` : ''}</div>
+      <div class="row wrap" style="justify-content:center;gap:8px"><button class="btn gold small" type="button" data-action="copy" data-text="${esc(url)}">${icon('i-link')} ${c.crew_only ? 'Copy link' : 'Copy invite'}</button>${navigator.share ? `<button class="btn small" type="button" data-action="share-crew" data-url="${esc(url)}" data-title="${esc(c.name)}">Share…</button>` : ''}</div>
       <p class="xs muted" style="margin:0">New to Kallus? They sign up first and land right back on this crew.</p></div>`;
   }
   if (k === 'crew-members' && S.crewPage) {
@@ -3938,7 +4020,7 @@ function renderSheet(sh) {
   }
   if (k === 'crew-public' && S.crewPage) {
     const c = S.crewPage;
-    return `${sheetHead('Make crew posts public?')}<div class="stack"><p class="sm" style="margin:0">Posts already shared to <b>${esc(c.name)}</b> will become public. Everyone on Kallus will see them on Proof and on each author’s profile.</p>
+    return `${sheetHead('Make crew posts public?')}<div class="stack"><p class="sm" style="margin:0">Posts already shared to <b>${esc(c.name)}</b> will become public. Everyone on Kallus will see them on Proof and on each author’s profile. Any pending join requests will also be approved.</p>
       <div class="row" style="gap:8px"><button class="btn gold" type="button" data-action="crew-vis-go" data-id="${esc(c.id)}">Make them public</button><button class="btn ghost" type="button" data-action="close-sheet">Keep crew only</button></div></div>`;
   }
   if (k === 'crew-delete' && S.crewPage) {
@@ -4193,6 +4275,8 @@ async function loadBase({ force = false } = {}) {
     ]);
     if (meId() !== id) return;
     Object.assign(S, { me, follows, crews: sortCrews(crews), employers, dmUnread, crewsReady: true });
+    loadMyCrewReqs().catch(() => {});
+    loadLeaderCrewReqs().catch(() => {});
     startDM(id);
     const prevNm = S.nmPref;
     loadNmPref().then(() => { if (S.nmPref !== prevNm && (S.route === 'me' || S.sheet?.key === 'notifs')) render(); }).catch(() => {});
@@ -4326,7 +4410,19 @@ async function loadRoute() {
       }
       throw e;
     }
-    Object.assign(S, { crewPage, crewPosts, crewMiss: null });
+    Object.assign(S, { crewPage, crewPosts, crewMiss: null, crewReqs: null });
+    if (meId()) {
+      const canReview = !!(crewPage.created_by === meId() || crewPage.isLeader || S.isAdmin);
+      if (canReview && crewPage.crew_only) {
+        KallusAPI.listCrewJoinRequests(crewPage.id).then((reqs) => { if (S.crewPage?.id === crewPage.id) { S.crewReqs = reqs || []; render(); } }).catch(() => {});
+      }
+      if (!crewPage.isMember && crewPage.crew_only) {
+        KallusAPI.myCrewJoinStatus(crewPage.id).then((st) => {
+          S.myCrewReqs = { ...(S.myCrewReqs || {}), [crewPage.id]: st || { status: 'none' } };
+          if (S.crewPage?.id === crewPage.id) render();
+        }).catch(() => {});
+      }
+    }
     if (S.pendingInvite && [crewPage.slug, crewPage.id].includes(S.pendingInvite)) { S.pendingInvite = null; S.sheet = { key: 'crew-invite', id: crewPage.id, fresh: true }; }
   }
   else if (r === 'post') { const [post, comments] = await Promise.all([KallusAPI.getPost(p0, meId()), KallusAPI.listComments({ postId: p0 }, meId())]); Object.assign(S, { post, comments }); if (S.params[1]) S.focusComment = S.params[1]; }
@@ -4617,6 +4713,7 @@ async function pollNotifs() {
     const fresh = notifs.filter((n) => !n.readAt && !(S.notifs || []).some((o) => o.id === n.id));
     S.notifs = notifs; S.conns = Object.fromEntries(list.map((c) => [c.user.id, c.status]));
     if (fresh.some((n) => n.kind === 'company_confirm') || (S.coReq || []).length) await loadCoReq();
+    if (notifs.some((n) => n.kind === 'crew_join_request') || (S.leaderCrewReqs || []).length) await loadLeaderCrewReqs();
     if (S.route === 'connections') S.connList = list;
     const acc = fresh.find((n) => n.kind === 'connect_accept');
     if (acc) toast(`${notifName(acc)} accepted. You’re connected`);
@@ -4692,7 +4789,8 @@ function loadInvite() {
   const m = /^#\/crews\/([^/?]+)/.exec(h || ''); const key = m && decodeURIComponent(m[1]);
   if (!key || key === 'new') { S.invite = null; return; }
   if (S.invite?.key === key) return;
-  KallusAPI.crewPreview(key).then((c) => { if (c && c.name) { const first = !S.invite; S.invite = { ...c, key }; if (first && !S.authMsg) S.authTab = 'signup'; if (S.route === 'auth') render(); } }).catch(() => {});
+  let tok = null; try { tok = new URLSearchParams(location.search).get('invite') || JSON.parse(localStorage.getItem('kallus.joinCrew') || 'null')?.token || null; } catch {}
+  KallusAPI.crewPreview(key, tok).then((c) => { if (c && c.name) { const first = !S.invite; S.invite = { ...c, key, inviteToken: tok || null }; if (first && !S.authMsg) S.authTab = 'signup'; if (S.route === 'auth') render(); } }).catch(() => {});
 }
 async function route() {
   if (typeof window.__coRoute === 'function') { const done = await window.__coRoute(); if (done) return; }
@@ -4916,12 +5014,76 @@ const ACTIONS = {
   'reach-respond': async (d) => { await run(() => KallusAPI.respondReachOut(d.id, meId(), d.status), d.status === 'interested' ? 'Sent. They’ll get your contact info.' : 'Declined'); refresh(); },
   'crew-join': async (d) => {
     const on = inCrew(d.id);
+    const crewObj = (S.crewPage?.id === d.id ? S.crewPage : null) || (S.crews || []).find((c) => c.id === d.id);
+    if (!on && crewObj?.crew_only) {
+      S.crewReqBusy = { ...(S.crewReqBusy || {}), [d.id]: true }; render();
+      try {
+        const res = await run(() => KallusAPI.requestCrewJoin(d.id), (r) => r?.status === 'member' ? 'Joined the crew.' : 'Request sent. The owner or a leader will review it.');
+        if (res?.status === 'pending') {
+          S.myCrewReqs = { ...(S.myCrewReqs || {}), [d.id]: { status: 'pending', request_id: res.request_id, created_at: res.created_at } };
+        }
+      } finally {
+        if (S.crewReqBusy) delete S.crewReqBusy[d.id];
+      }
+      await refresh();
+      return;
+    }
     if (S.me) S.me.crews = on ? (S.me.crews || []).filter((c) => c?.id !== d.id) : [...(S.me.crews || []), S.crews.find((c) => c.id === d.id) || { id: d.id }];
     if (S.crewPage?.id === d.id) { S.crewPage.isMember = !on; S.crewPage.memberCount += on ? -1 : 1; }
     render();
     await run(() => (on ? KallusAPI.leaveCrew(d.id, meId()) : KallusAPI.joinCrew(d.id, meId())), on ? 'Left the crew' : 'Joined. Their posts now show in your Following feed.');
     await refresh();
   },
+  'crew-cancel-req': async (d) => {
+    S.crewReqBusy = { ...(S.crewReqBusy || {}), [d.id]: true }; render();
+    try {
+      const ok = await run(() => KallusAPI.cancelCrewJoinRequest(d.id), 'Join request cancelled');
+      if (ok) { S.myCrewReqs = { ...(S.myCrewReqs || {}), [d.id]: { status: 'cancelled' } }; }
+    } finally {
+      if (S.crewReqBusy) delete S.crewReqBusy[d.id];
+    }
+    render();
+  },
+  'crew-req-approve': async (d) => {
+    S.crewReqBusy = { ...(S.crewReqBusy || {}), [d.id]: true }; render();
+    try {
+      const ok = await run(() => KallusAPI.respondCrewJoinRequest(d.id, true), `Approved ${d.name || 'request'}`);
+      if (ok) {
+        S.crewReqs = (S.crewReqs || []).filter((r) => r.id !== d.id);
+        S.leaderCrewReqs = (S.leaderCrewReqs || []).filter((r) => r.id !== d.id);
+        await refresh();
+      }
+    } finally {
+      if (S.crewReqBusy) delete S.crewReqBusy[d.id];
+      render();
+    }
+  },
+  'crew-req-decline': async (d) => {
+    S.crewReqBusy = { ...(S.crewReqBusy || {}), [d.id]: true }; render();
+    try {
+      const ok = await run(() => KallusAPI.respondCrewJoinRequest(d.id, false), 'Request declined');
+      if (ok) {
+        S.crewReqs = (S.crewReqs || []).filter((r) => r.id !== d.id);
+        S.leaderCrewReqs = (S.leaderCrewReqs || []).filter((r) => r.id !== d.id);
+        if (S.sheet?.key === 'notifs') rerenderSheet(); else render();
+      }
+    } finally {
+      if (S.crewReqBusy) delete S.crewReqBusy[d.id];
+      render();
+    }
+  },
+  'crew-invite-rotate': async (d) => { await loadCrewInviteTok(d.id, true); },
+  'crew-invite-revoke': async (d) => {
+    if (S.crewInviteBusy) return;
+    S.crewInviteBusy = true; rerenderSheet();
+    try {
+      const ok = await run(() => KallusAPI.revokeCrewInvite(d.id), 'Private invite link disabled');
+      if (ok) S.crewInviteTok = { crewId: d.id, token: null, revoked: true };
+    } finally {
+      S.crewInviteBusy = false; rerenderSheet();
+    }
+  },
+  'crew-reqs-jump': () => { const el = document.getElementById('cjr-card'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
   'crews-clear': () => { S.crewsQ = ''; const i = document.getElementById('cl-q'); if (i) { i.value = ''; i.focus(); } crewsDirRefresh(); },
   'crew-role': async (d) => {
     const c = S.crewPage; if (!c) return;
@@ -7946,9 +8108,57 @@ ACTIONS['only-me-toggle'] = async (d) => {
 // Posts with no crew tag are always public. The database decides who sees a crew-only post (private.crew_post_ok); this is just the UI.
 function crewById(id) { return id ? (S.crews || []).find((c) => c.id === id) || null : null; }
 function crewPostsLocked(c, own) { return !!(c && c.crew_only && !c.isMember && !own && !S.isAdmin); }
+async function loadMyCrewReqs() {
+  if (!meId()) { S.myCrewReqs = {}; return; }
+  const list = await KallusAPI.myCrewJoinStatus(null).catch(() => []);
+  const map = {};
+  (Array.isArray(list) ? list : []).forEach((r) => { if (r && r.crew_id) map[r.crew_id] = r; });
+  S.myCrewReqs = map;
+}
+async function loadLeaderCrewReqs() {
+  if (!meId()) { S.leaderCrewReqs = []; return; }
+  S.leaderCrewReqs = await KallusAPI.listLeaderPendingRequests().catch(() => S.leaderCrewReqs || []);
+}
+async function loadCrewInviteTok(crewId, rotate) {
+  if (S.crewInviteBusy) return null;
+  S.crewInviteBusy = true;
+  if (S.sheet?.key === 'crew-invite') rerenderSheet();
+  try {
+    const tok = await run(() => KallusAPI.getOrCreateCrewInvite(crewId, !!rotate), rotate ? 'New private invite link created' : '');
+    if (tok && tok.token) {
+      S.crewInviteTok = { crewId, token: tok.token, expires_at: tok.expires_at, uses_count: tok.uses_count, revoked: false };
+      return S.crewInviteTok;
+    }
+    return null;
+  } finally {
+    S.crewInviteBusy = false;
+    if (S.sheet?.key === 'crew-invite') rerenderSheet();
+  }
+}
+function crewJoinReqsCard(c, canReview) {
+  if (!c || !canReview || !c.crew_only) return '';
+  const list = Array.isArray(S.crewReqs) ? S.crewReqs : [];
+  if (!list.length) return '';
+  return `<section class="card cjr-card" id="cjr-card" aria-label="Join requests">
+    <div class="row between" style="gap:8px;margin-bottom:10px">
+      <div class="row" style="gap:8px;align-items:center"><b class="sm">Join requests</b><span class="cjr-badge">${list.length}</span></div>
+      <span class="xs muted">Approve to grant access</span>
+    </div>
+    <div class="cjr-list">${list.map((r) => {
+      const nm = esc(r.display_name || 'Member'), sub = [tradeLabel(r.trade), r.city].filter(Boolean).map(esc).join(' · '), busy = !!(S.crewReqBusy && S.crewReqBusy[r.id]);
+      return `<div class="cjr-row">
+        <a class="row grow cjr-who" href="#/u/${esc(r.user_id)}">${avBox(r.display_name, r.color, pubUrl(r.avatar_url), 'sm')}<span class="grow" style="min-width:0"><span class="sm name ell" style="display:block">${nm}</span><span class="xs muted ell" style="display:block">${sub || 'Kallus member'} · ${ago(r.created_at)}</span></span></a>
+        <div class="row cjr-acts">
+          <button class="btn small gold" type="button" data-action="crew-req-approve" data-id="${esc(r.id)}" data-crew="${esc(c.id)}" data-name="${nm}" ${busy ? 'disabled' : ''}>${busy ? '…' : 'Approve'}</button>
+          <button class="btn small ghost" type="button" data-action="crew-req-decline" data-id="${esc(r.id)}" data-crew="${esc(c.id)}" data-name="${nm}" ${busy ? 'disabled' : ''}>Decline</button>
+        </div>
+      </div>`;
+    }).join('')}</div>
+  </section>`;
+}
 function crewVisCard(c, own) {
   if (!c || !(own || S.isAdmin)) return '';
-  return `<section class="card cv-card"><div class="row" style="gap:12px;align-items:center"><span class="grow"><b class="sm">Crew only posts</b><span class="xs muted" style="display:block;margin-top:2px">${c.crew_only ? 'On. Posts shared to this crew are seen only by members.' : 'Off. Posts shared to this crew are public on Proof.'}</span></span><button type="button" class="cv-switch" role="switch" aria-checked="${c.crew_only ? 'true' : 'false'}" aria-label="Crew only posts" data-action="crew-vis" data-id="${esc(c.id)}"><span class="tr"></span></button></div><p class="xs muted" style="margin:8px 0 0">Posts without a crew tag are always public, even from members.</p></section>`;
+  return `<section class="card cv-card"><div class="row" style="gap:12px;align-items:center"><span class="grow"><b class="sm">Crew only posts</b><span class="xs muted" style="display:block;margin-top:2px">${c.crew_only ? 'On. Only members see posts, and new members need owner or leader approval (or a private invite link).' : 'Off. Posts shared to this crew are public on Proof and anyone can join.'}</span></span><button type="button" class="cv-switch" role="switch" aria-checked="${c.crew_only ? 'true' : 'false'}" aria-label="Crew only posts" data-action="crew-vis" data-id="${esc(c.id)}"><span class="tr"></span></button></div><p class="xs muted" style="margin:8px 0 0">Posts without a crew tag are always public, even from members.</p></section>`;
 }
 const ONLY_ME = '__only_me';
 const composeOnlyMe = () => !!S.compose.onlyMe && LIVE && !isEmployer();
@@ -7975,9 +8185,9 @@ function updateAudience() {
 document.addEventListener('change', (e) => { const el = e.target; if (el && el.id === 'cp-crew') { const v = el.value || ''; S.compose.onlyMe = v === ONLY_ME; S.compose.crewId = v && v !== ONLY_ME ? v : null; updateAudience(); } });
 async function crewVisSet(only) {
   const c = S.crewPage; if (!c) return;
-  const ok = await run(async () => { if (LIVE) await sbCall((sb) => sb.rpc('set_crew_post_visibility', { p_crew: c.id, p_crew_only: only })); }, only ? 'Crew only is on. Only members see posts shared to this crew.' : 'Posts shared to this crew are public again.');
+  const ok = await run(async () => { if (LIVE) await sbCall((sb) => sb.rpc('set_crew_post_visibility', { p_crew: c.id, p_crew_only: only })); }, only ? 'Crew only is on. New members now need owner or leader approval (or a private invite link).' : 'Posts shared to this crew are public again.');
   if (ok === undefined) return;
-  c.crew_only = only; S.crews = (S.crews || []).map((x) => (x.id === c.id ? { ...x, crew_only: only } : x)); S.sheet = null; render(); refresh();
+  c.crew_only = only; S.crewInviteTok = null; S.crewReqs = []; S.crews = (S.crews || []).map((x) => (x.id === c.id ? { ...x, crew_only: only } : x)); S.sheet = null; render(); refresh();
 }
 ACTIONS['crew-vis'] = (d) => { const c = S.crewPage; if (!c || c.id !== d.id) return; if (c.crew_only) setState((s) => { s.sheet = { key: 'crew-public', id: c.id }; }); else crewVisSet(true); };
 ACTIONS['crew-vis-go'] = () => crewVisSet(false);
@@ -8075,7 +8285,12 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
 {
   const JOIN_KEY = 'kallus.joinCrew', JOIN_TTL = 30 * 864e5;
   const tsSlug = (c) => encodeURIComponent(c?.slug || c?.id || '');
-  const tsJoinUrl = (c) => CONFIG.publicBase + '/crews/' + tsSlug(c) + '?join=1';
+  const tsJoinUrl = (c) => {
+    if (c?.crew_only && S.crewInviteTok?.crewId === c.id && S.crewInviteTok?.token) {
+      return CONFIG.publicBase + '/crews/' + tsSlug(c) + '?invite=' + encodeURIComponent(S.crewInviteTok.token);
+    }
+    return CONFIG.publicBase + '/crews/' + tsSlug(c) + '?join=1';
+  };
   const tsRosterUrl = (c) => CONFIG.publicBase + '/#/crews/' + tsSlug(c) + '/roster';
   const tsRosterHash = (c) => '#/crews/' + tsSlug(c) + '/roster';
   const isRoster = () => S.route === 'crews' && !!S.params[0] && S.params[0] !== 'new' && (S.params[1] === 'roster' || (() => { try { return new URLSearchParams(location.search).get('view') === 'roster'; } catch { return false; } })());
@@ -8094,13 +8309,15 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   const joinGet = () => { const v = lsGet(JOIN_KEY); if (v && v.slug && Date.now() - v.t < JOIN_TTL) return v; if (v) lsDel(JOIN_KEY); return null; };
   const crewKeyFromHash = () => { let x; try { x = (location.hash || '').split('?')[0].replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent); } catch { return null; }
     if (x[0] !== 'crews' || !x[1] || x[1] === 'new' || !/^[A-Za-z0-9_-]{1,80}$/.test(x[1])) return null; return x[1]; };
-  const joinFlag = () => { try { return new URLSearchParams(location.search).get('join') === '1'; } catch { return false; } };
+  const joinFlag = () => { try { const sp = new URLSearchParams(location.search); return sp.get('join') === '1' || !!sp.get('invite'); } catch { return false; } };
+  const inviteTokFromUrl = () => { try { const t = new URLSearchParams(location.search).get('invite'); return t && /^[A-Za-z0-9_-]{16,48}$/.test(t) ? t : null; } catch { return null; } };
   const joinCapture = () => {
     const key = crewKeyFromHash(); if (!key) return;
-    const flag = joinFlag(), signedOut = LIVE && !hasStoredSession();
-    if (!flag && !signedOut) return;
-    const cur = joinGet(); if (cur && cur.slug === key && (cur.flag || !flag)) return;
-    lsSet(JOIN_KEY, { slug: key, t: Date.now(), flag: flag || !!cur?.flag });
+    const tok = inviteTokFromUrl(), flag = joinFlag(), signedOut = LIVE && !hasStoredSession();
+    if (!tok && !flag && !signedOut) return;
+    const cur = joinGet();
+    if (cur && cur.slug === key && (cur.flag || !flag) && (!tok || cur.token === tok)) return;
+    lsSet(JOIN_KEY, { slug: key, t: Date.now(), flag: flag || !!cur?.flag, token: tok || (cur && cur.slug === key ? cur.token : null) || null });
   };
   fixHashQuery(); joinCapture();
   window.addEventListener('hashchange', () => { const fixed = fixHashQuery(); joinCapture(); if (fixed) route(); });
@@ -8108,7 +8325,8 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
 
   // sign-up screen: make the crew invite card say "Join <crew> on Kallus"
   { const va = viewAuth; viewAuth = () => { let h = va(); const j = joinGet(); if (!LIVE || !j || !S.invite) return h;
-    return h.replace('<div class="xs muted">You’re invited to join</div>', '<div class="xs muted ts-join-k">You’re invited</div>').replace('<b style="font-size:16px">' + esc(S.invite.name) + '</b>', '<b style="font-size:16px">Join ' + esc(S.invite.name) + ' on Kallus</b>'); }; VIEWS.auth = viewAuth; }
+    const needApproval = !!S.invite.crew_only && !S.invite.invite_valid;
+    return h.replace('<div class="xs muted">You’re invited to join</div>', '<div class="xs muted ts-join-k">' + (needApproval ? 'Crew only · Approval required' : 'You’re invited') + '</div>').replace('<b style="font-size:16px">' + esc(S.invite.name) + '</b>', '<b style="font-size:16px">' + (needApproval ? 'Request to join ' : 'Join ') + esc(S.invite.name) + ' on Kallus</b>'); }; VIEWS.auth = viewAuth; }
 
   const blocked = () => ['auth', 'onboard', 'consent'].includes(S.route);
   let joinBusy = false;
@@ -8127,20 +8345,35 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   }
   function tsJoinBanner(c, joined) {
     const hero = document.querySelector('#view .crew-hero'); if (!hero || document.getElementById('ts-joinbar')) return;
+    const j = joinGet(), hasTok = !!(j && j.token);
     const d = document.createElement('div'); d.id = 'ts-joinbar'; d.className = 'ts-joinbar' + (joined ? ' done' : ''); d.setAttribute('role', 'status');
     d.innerHTML = joined ? icon('i-check') + '<span class="grow">You’re in <b>' + esc(c.name) + '</b>.</span>'
-      : icon('i-crew') + '<span class="grow">You’re invited to <b>' + esc(c.name) + '</b>. Tap <b>Join crew</b> to get in.</span>';
+      : (c.crew_only && !hasTok
+          ? icon('i-lock') + '<span class="grow"><b>' + esc(c.name) + '</b> requires approval. Tap <b>Request to join</b>.</span>'
+          : icon('i-crew') + '<span class="grow">You’re invited to <b>' + esc(c.name) + '</b>. Tap <b>Join crew</b> to get in.</span>');
     hero.parentNode.insertBefore(d, hero);
   }
   { const lr = loadRoute; loadRoute = async () => { await lr(); try { await maybeJoinOffer(); } catch (e) { console.warn('join', e); } }; }
   { const rs = renderSheet; renderSheet = (sh) => { if (sh?.key === 'ts-poster') return posterSheet(); if (sh?.key !== 'ts-join') return rs(sh); const c = S.crewPage; if (!c) return sheetHead('Join crew');
-    return sheetHead('Join ' + esc(c.name)) + '<div class="stack ref-w ts-jw"><div class="ts-jw-ic" style="--cc:' + crewColor(c) + '">' + crewIcon(c, 'lg') + '</div><h3 class="ref-t">Join ' + esc(c.name) + ' on Kallus</h3>'
+    const j = joinGet(), hasTok = !!(j && j.token), needReq = !!c.crew_only && !hasTok;
+    return sheetHead((needReq ? 'Request to join ' : 'Join ') + esc(c.name)) + '<div class="stack ref-w ts-jw"><div class="ts-jw-ic" style="--cc:' + crewColor(c) + '">' + crewIcon(c, 'lg') + '</div><h3 class="ref-t">' + (needReq ? 'Request to join ' : 'Join ') + esc(c.name) + ' on Kallus</h3>'
       + '<div class="sm muted">' + crewKind(c) + (c.region ? ' · ' + esc(c.region) : '') + ' · ' + c.memberCount + ' member' + (c.memberCount === 1 ? '' : 's') + '</div>'
-      + '<p class="sm" style="margin:4px 0 6px">Join to see the crew’s posts, share your own work and chat with everyone in it.</p>'
-      + '<button class="btn gold block" type="button" data-action="ts-join-yes" data-id="' + esc(c.id) + '">' + icon('i-plus') + ' Join ' + esc(c.name) + '</button><button class="btn ghost block" type="button" data-action="ts-join-no">Not now</button></div>'; }; }
+      + '<p class="sm" style="margin:4px 0 6px">' + (needReq ? 'Posts in this crew are crew only. Send a request and the owner or a leader will review it.' : 'Join to see the crew’s posts, share your own work and chat with everyone in it.') + '</p>'
+      + '<button class="btn gold block" type="button" data-action="ts-join-yes" data-id="' + esc(c.id) + '">' + icon(needReq ? 'i-lock' : 'i-plus') + (needReq ? ' Request to join ' : ' Join ') + esc(c.name) + '</button><button class="btn ghost block" type="button" data-action="ts-join-no">Not now</button></div>'; }; }
   Object.assign(ACTIONS, {
-    'ts-join-yes': async (d) => { const c = S.crewPage; lsDel(JOIN_KEY); S.sheet = null; render(); if (!c || inCrew(c.id)) return;
-      await ACTIONS['crew-join']({ id: d.id || c.id }); },
+    'ts-join-yes': async (d) => {
+      const c = S.crewPage, j = joinGet(); lsDel(JOIN_KEY); S.sheet = null; render();
+      if (!c || inCrew(c.id)) return;
+      if (j && j.token) {
+        const res = await run(() => KallusAPI.joinCrewWithInvite(j.token), 'Joined ' + c.name + '!');
+        if (res) {
+          try { const sp = new URLSearchParams(location.search); sp.delete('invite'); const qs = sp.toString(); history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); } catch {}
+          await refresh();
+        }
+        return;
+      }
+      await ACTIONS['crew-join']({ id: d.id || c.id });
+    },
     'ts-join-no': () => { lsDel(JOIN_KEY); S.sheet = null; render(); const c = S.crewPage; if (c) tsJoinBanner(c, false); },
   });
   // crew page: signed-in visitor arriving with ?join=1 sees the Join button ready, plus a short nudge
@@ -8268,11 +8501,18 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   new MutationObserver(paintPrev).observe(document.getElementById('sheet'), { childList: true });
   document.addEventListener('input', (e) => { const el = e.target; if (el?.id !== 'ts-callout' || !S.crewPage) return; POS.callout[S.crewPage.id] = String(el.value || '').slice(0, 90); paintPrev(); });
   function posterSheet() {
-    const c = S.crewPage; if (!c) return sheetHead('QR poster'); const nat = isNative() || isIOS(), url = tsJoinUrl(c);
+    const c = S.crewPage; if (!c) return sheetHead('QR poster');
+    if (c.crew_only && (!S.crewInviteTok || S.crewInviteTok.crewId !== c.id) && !S.crewInviteBusy) {
+      loadCrewInviteTok(c.id, false).then(() => { if (S.sheet?.key === 'ts-poster') { rerenderSheet(); paintPrev(); } });
+    }
+    const nat = isNative() || isIOS(), url = tsJoinUrl(c);
     const btns = nat
       ? '<button class="btn gold block" type="button" data-action="ts-pdf">' + icon('i-print') + ' Share or save the poster (PDF)</button><button class="btn block" type="button" data-action="ts-png">' + icon('i-link') + ' Save poster as a picture</button>'
       : '<button class="btn gold block" type="button" data-action="ts-print">' + icon('i-print') + ' Print poster</button><div class="g2"><button class="btn" type="button" data-action="ts-pdf">Download PDF</button><button class="btn" type="button" data-action="ts-png">Download PNG</button></div>';
-    return sheetHead('Shop-wall QR poster') + '<div class="stack ts-pos"><p class="sm muted" style="margin:0">Print it for the shop wall. Anyone who scans it lands on <b>' + esc(c.name) + '</b> and can join in one tap, even if they’re new to Kallus.</p>'
+    const posCopy = c.crew_only
+      ? 'Print it for the shop wall. This QR uses your crew’s private invite link so members and students can join <b>' + esc(c.name) + '</b> directly. You can reset or disable it anytime from Invite.'
+      : 'Print it for the shop wall. Anyone who scans it lands on <b>' + esc(c.name) + '</b> and can join in one tap, even if they’re new to Kallus.';
+    return sheetHead('Shop-wall QR poster') + '<div class="stack ts-pos"><p class="sm muted" style="margin:0">' + posCopy + '</p>'
       + '<div class="ts-prev"><canvas data-ts-poster width="680" height="880" role="img" aria-label="Preview of the ' + esc(c.name) + ' shop-wall QR poster"></canvas></div>'
       + '<div class="field ts-co"><label for="ts-callout">Callout line <span class="xs muted">(optional)</span></label><input id="ts-callout" class="input" maxlength="90" value="' + esc(calloutOf(c)) + '" placeholder="' + esc(DEF_CALLOUT) + '" autocomplete="off"></div>'
       + (POS.img ? '<div class="ts-save"><img src="' + POS.img + '" alt="Your poster. Press and hold to save."></div>' : '')

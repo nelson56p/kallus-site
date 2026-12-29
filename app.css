@@ -3528,3 +3528,25 @@ button.co-logo.kl-av-zoom{display:inline-flex;align-items:center;justify-content
 .as-sh-head h2{margin:0 0 2px;font-size:20px;line-height:1.2}
 .as-sh-head p{margin:0}
 .as-sh-head .sheet-x{flex:none;width:44px;height:44px;margin:-4px -6px 0 0;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+
+/* v161: Crew join approval & private invite links */
+.cjr-card{margin-top:12px;padding:14px}
+.cjr-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--gold);color:#ffffff;font-size:11px;font-weight:700;line-height:1}
+.cjr-list{display:flex;flex-direction:column;gap:10px}
+.cjr-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding-top:10px;border-top:1px solid var(--line,rgba(255,255,255,.08))}
+.cjr-row:first-child{padding-top:0;border-top:0}
+.cjr-who{gap:10px;color:inherit;text-decoration:none;min-width:160px}
+.cjr-acts{gap:8px;flex:none;margin-left:auto}
+.cjr-acts .btn{min-height:44px;padding:8px 14px}
+.cjr-status{display:flex;align-items:center;gap:8px;margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--gold-bg,rgba(212,175,55,.12));color:var(--ink);font-size:13px;line-height:1.35}
+.cjr-status.muted{background:rgba(255,255,255,.05);color:var(--muted)}
+.cjr-status svg{flex:none;width:16px;height:16px}
+.cjr-jump{display:inline-flex;align-items:center;gap:6px}
+.cjr-requested-btn{border-color:var(--gold)}
+.cjr-url{padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.04);max-width:100%}
+.follow.req-pending{border-color:var(--gold);color:var(--gold)}
+.follow.req-cool{opacity:.55;cursor:not-allowed}
+@media (max-width:420px){
+  .cjr-acts{width:100%;margin-left:0}
+  .cjr-acts .btn{flex:1;justify-content:center}
+}

@@ -328,7 +328,8 @@ async function crewPage(req, env, url, rawKey) {
     const c = await crewPreviewFor(key);
     if (!c) return base;
     const slug = encodeURIComponent(String(c.slug || key));
-    const title = 'Join ' + oneLine(c.name, 80) + ' on Kallus';
+    const hasInvite = !!url.searchParams.get('invite');
+    const title = (c.crew_only && !hasInvite) ? ('Request to join ' + oneLine(c.name, 80) + ' on Kallus') : ('Join ' + oneLine(c.name, 80) + ' on Kallus');
     const desc = crewSummary(c);
     const photo = crewHasCard(c) || crewHasPhoto(c);
     const img = photo ? url.origin + '/crews/' + slug + '/card.jpg?v=' + crewCardVer(c) : null;
