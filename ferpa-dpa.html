@@ -114,13 +114,13 @@ th{color:var(--muted);font-weight:600}
 </ul>
 
 <h2>5. Categories of Data Processed</h2>
-<table>
+<div class="tbl-wrap"><table>
 <tr><th>Category</th><th>Examples</th><th>Control</th></tr>
-<tr><td>Account &amp; Profile</td><td>Name, @username, email, trade, town/state, optional profile photo</td><td>Student-owned; editable or deletable anytime</td></tr>
-<tr><td>Cohort &amp; Endorsements</td><td>Class cohort membership, school/program name, instructor skill endorsements (module, note, optional hours/level)</td><td>Instructor can endorse/revoke; student controls Passport visibility</td></tr>
-<tr><td>Work Proof &amp; Media</td><td>Student-uploaded work photos, video clips, tool lists, license/certification entries (license numbers &amp; uploaded docs are private by default)</td><td>Student-owned; individual items support “Only me” privacy</td></tr>
-<tr><td>Consent &amp; Audit</td><td>Terms/Privacy acceptance timestamp &amp; version; immutable server-side admin/moderation audit log</td><td>Maintained for safety and compliance</td></tr>
-</table>
+<tr><td data-lbl="Category"><b>Account &amp; Profile</b></td><td data-lbl="Examples">Name, @username, email, trade, town/state, optional profile photo</td><td data-lbl="Control">Student-owned; editable or deletable anytime</td></tr>
+<tr><td data-lbl="Category"><b>Cohort &amp; Endorsements</b></td><td data-lbl="Examples">Class cohort membership, school/program name, instructor skill endorsements (module, note, optional hours/level)</td><td data-lbl="Control">Instructor can endorse/revoke; student controls Passport visibility</td></tr>
+<tr><td data-lbl="Category"><b>Work Proof &amp; Media</b></td><td data-lbl="Examples">Student-uploaded work photos, video clips, tool lists, license/certification entries (license numbers &amp; uploaded docs are private by default)</td><td data-lbl="Control">Student-owned; individual items support “Only me” privacy</td></tr>
+<tr><td data-lbl="Category"><b>Consent &amp; Audit</b></td><td data-lbl="Examples">Terms/Privacy acceptance timestamp &amp; version; immutable server-side admin/moderation audit log</td><td data-lbl="Control">Maintained for safety and compliance</td></tr>
+</table></div>
 
 <h2>6. Subprocessors</h2>
 <p>Provider uses a limited list of infrastructure subprocessors strictly to deliver the Service (currently Supabase, Cloudflare, Resend, Apple APNs / Web Push, and k-anonymity leaked-password checking via Supabase Auth). The current, verified list is published at <a href="/subprocessors">https://kallus.app/subprocessors</a>. Provider will update that page before onboarding any new subprocessor that handles personal data.</p>
