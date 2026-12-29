@@ -1939,7 +1939,7 @@ const LIVE = CONFIG.adapter === 'supabase';
 // /api/telemetry/error, which stores them in a private Supabase table. Never sends query strings, tokens or emails;
 // never runs on localhost or in Demo Mode; deduplicated per session and capped at 5 reports per page load;
 // fully silent, so it can never slow the app down or cause a feedback loop.
-const KALLUS_RELEASE = 'v159';
+const KALLUS_RELEASE = 'v160';
 (() => {
   try {
     const h = location.hostname;
@@ -5070,6 +5070,8 @@ async function coAnswer(id, ok) {
 }
 function authErr(e) {
   const m = e?.message || String(e);
+  if (/pwned|hibp|leaked|breach|compromised|known to be weak|easy to guess/i.test(m)) return 'That password has appeared in a public data breach. Choose a different password you haven’t used elsewhere.';
+  if (e?.code === 'weak_password' || (/weak|at least|characters|letter|digit/i.test(m) && /password/i.test(m))) return 'Choose a stronger password: 8+ characters with at least one letter and one number.';
   if (/sending confirmation email|sending magic link|email address not authorized/i.test(m)) return 'We couldn’t send the email right now. Try again in a few minutes.';
   if (/rate limit/i.test(m)) return 'Too many emails sent. Wait a bit and try again.';
   if (/Email not confirmed/i.test(m)) return 'Confirm your email first. Check your inbox for the link.';
@@ -5094,7 +5096,7 @@ const FORMS = {
     if (!ok) { if (S.dmThread === t) { t.messages = t.messages.filter((m) => m !== tmp); if (!S.dm.draft) S.dm.draft = body; if (!S.dm.photo) S.dm.photo = photo; S.dm.err = photo ? 'Not sent. Your photo and message are still here. Tap send to try again.' : 'Not sent. Your message is still here. Tap send to try again.'; render(); } return; }
     await refreshThread({ markRead: false });
   },
-  'set-password': async (fd) => { const a = String(fd.get('password') || ''), b = String(fd.get('password2') || ''); if (a.length < 8) return toast('Use at least 8 characters.', true); if (a !== b) return toast('The two passwords don’t match.', true); const r = await run(() => KallusAPI.setPassword(a), 'Password updated'); if (r !== undefined) { localStorage.removeItem('kallus-set-pw'); setState((s) => { s.sheet = null; }); } },
+  'set-password': async (fd) => { const a = String(fd.get('password') || ''), b = String(fd.get('password2') || ''); if (a.length < 8 || !/[A-Za-z]/.test(a) || !/[0-9]/.test(a)) return toast('Use 8+ characters with at least one letter and one number.', true); if (a !== b) return toast('The two passwords don’t match.', true); try { await KallusAPI.setPassword(a); toast('Password updated'); localStorage.removeItem('kallus-set-pw'); setState((s) => { s.sheet = null; }); } catch (e) { toast(authErr(e), true); } },
   'sign-in': async (fd) => { try { await KallusAPI.signIn({ email: fd.get('email').trim(), password: fd.get('password') }); S.authMsg = null; } catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); } },
   'sign-up': async (fd, form) => {
     if (!agreeCheck(form)) return;   // consent gate: no account without the box ticked
@@ -6731,8 +6733,8 @@ Object.assign(FORMS, {
     S.consentOk = true; route();
   },
 });
-const LEGAL = { privacy: '/privacy', terms: '/terms', support: '/support', email: 'support@kallus.app' };
-const legalLinks = (cls = 'legal-links') => '<nav class="' + cls + '" aria-label="Legal"><a href="' + LEGAL.terms + '" data-legal="terms">Terms &amp; Liability Waiver</a><span aria-hidden="true">·</span><a href="' + LEGAL.privacy + '" data-legal="privacy">Privacy</a><span aria-hidden="true">·</span><a href="' + LEGAL.support + '">Support</a></nav>';
+const LEGAL = { privacy: '/privacy', terms: '/terms', subprocessors: '/subprocessors', ferpaDpa: '/ferpa-dpa', support: '/support', email: 'support@kallus.app' };
+const legalLinks = (cls = 'legal-links') => '<nav class="' + cls + '" aria-label="Legal"><a href="' + LEGAL.terms + '" data-legal="terms">Terms &amp; Liability Waiver</a><span aria-hidden="true">·</span><a href="' + LEGAL.privacy + '" data-legal="privacy">Privacy</a><span aria-hidden="true">·</span><a href="' + LEGAL.subprocessors + '">Subprocessors</a><span aria-hidden="true">·</span><a href="' + LEGAL.support + '">Support</a></nav>';
 /** 0 clean, 1 profanity (blocked at save, flagged in chat), 2 slurs/hate (blocked everywhere). Same rules as the database. */
 function textLevel(t) {
   if (!t || !String(t).trim()) return 0;
@@ -13140,6 +13142,8 @@ function lwDispatchLicCue(d, co, manage) {
           'as-open', 'edit-phone', phone ? 'Edit' : 'Add')
       + row('Password', '<span aria-hidden="true">\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022</span><span class="sr-only">Hidden</span>', 'Keep it private and unique to Kallus',
           'as-open', 'change-password', 'Change', ' as-dots')
+      + row('Your data', 'Download my data', 'Export your Passport, posts, crews and messages as a ZIP',
+          'as-open', 'data-export', 'Export')
       + '</section>';
   }
 
@@ -13249,6 +13253,7 @@ function lwDispatchLicCue(d, co, manage) {
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
   function authMsg(e, fallback) {
     const m = String(e?.message || e || '');
+    if (/pwned|hibp|leaked|breach|compromised|known to be weak|easy to guess/i.test(m)) return 'That password has appeared in a public data breach. Choose a different password you haven\u2019t used elsewhere.';
     if (/invalid login credentials/i.test(m)) return 'Your current password isn\u2019t right. Try again, or email yourself a reset link below.';
     if (/rate limit|too many|429/i.test(m) || e?.status === 429) return 'Too many attempts. Wait a few minutes and try again.';
     if (/different from the old|should be different/i.test(m)) return 'Choose a new password that\u2019s different from your current one.';
@@ -13329,7 +13334,7 @@ function lwDispatchLicCue(d, co, manage) {
       try {
         try { await reauth(sb, cur); }
         catch (e) { setBusy('as-pw-save', false); return bad(authMsg(e, 'Couldn\u2019t check your current password.'), 'as-pw-cur'); }
-        const { error } = await sb.auth.updateUser({ password: nw });
+        const { error } = await sb.auth.updateUser({ password: nw, current_password: cur });
         if (error) throw error;
         AS.pw = { done: true };
         if (S.sheet?.key === 'change-password') rerenderSheet(); else render();
@@ -13384,4 +13389,427 @@ function lwDispatchLicCue(d, co, manage) {
 
   // Clear cached private contact state when the signed-in account changes.
   if (LIVE) { try { KallusAPI.onAuth((evt, session) => { const id = session?.user?.id || null; if (AS.phoneFor && AS.phoneFor !== id) { AS.phoneFor = null; AS.userFor = null; } }); } catch {} }
+})();
+
+// ===== v160: Phase 1 Enterprise — Data Export, FERPA DPA Preview & Subprocessors, Admin Audit Log =====
+(() => {
+  // ---- Minimal pure-JS IEEE CRC-32 + standard STORE ZIP archive builder (0 dependencies, works offline/iOS PWA) ----
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let j = 0; j < 8; j++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[i] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(bytes) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function buildZipBlob(files) {
+    const enc = new TextEncoder();
+    const now = new Date();
+    const dosTime = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((now.getSeconds() >> 1) & 31);
+    const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) & 127) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+    for (const f of files) {
+      const nameBytes = enc.encode(f.name);
+      const dataBytes = typeof f.data === 'string' ? enc.encode(f.data) : f.data;
+      const crc = crc32(dataBytes);
+      const lh = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(lh.buffer);
+      lv.setUint32(0, 0x04034B50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, dosTime, true);
+      lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, dataBytes.length, true);
+      lv.setUint32(22, dataBytes.length, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      lh.set(nameBytes, 30);
+      localParts.push(lh, dataBytes);
+
+      const ch = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(ch.buffer);
+      cv.setUint32(0, 0x02014B50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, dataBytes.length, true);
+      cv.setUint32(24, dataBytes.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      ch.set(nameBytes, 46);
+      centralParts.push(ch);
+      offset += lh.length + dataBytes.length;
+    }
+    const cdSize = centralParts.reduce((s, p) => s + p.length, 0);
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054B50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, cdSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+    return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
+  }
+
+  function fmtBytes(n) {
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1048576).toFixed(2) + ' MB';
+  }
+
+  function summarizeExport(exp) {
+    const p = exp.passport || {}, c = exp.content || {}, cr = exp.crews || {};
+    const convs = exp.messages?.conversations || [];
+    const dmMsgs = convs.reduce((s, x) => s + (Array.isArray(x.messages) ? x.messages.length : 0), 0);
+    const net = exp.network || {}, co = exp.companies_and_jobs || {}, st = exp.settings_and_consents || {};
+    const rep = exp.reports_filed_by_me || {};
+    const repCount = Object.values(rep).reduce((s, a) => s + (Array.isArray(a) ? a.length : 0), 0);
+    const media = (exp.media_links?.storage_files?.length || 0) + (exp.media_links?.stream_video_uids?.length || 0);
+    return {
+      workEntries: (p.work_entries?.length || 0) + (p.hour_entries?.length || 0),
+      credentials: p.credentials?.length || 0,
+      tools: p.tools?.length || 0,
+      postsAndComments: (c.posts?.length || 0) + (c.comments?.length || 0),
+      crews: cr.memberships?.length || 0,
+      messages: dmMsgs + (cr.crew_messages_sent?.length || 0),
+      connections: net.connections?.length || 0,
+      companies: (co.company_memberships?.length || 0) + (co.companies_owned?.length || 0),
+      consents: (st.user_consents?.length || 0) + (st.tos_acceptances?.length || 0),
+      reportsFiled: repCount,
+      mediaLinks: media,
+    };
+  }
+
+  function buildSummaryTxt(exp, counts) {
+    const acct = exp.account || {};
+    const prof = exp.profile || {};
+    const lines = [
+      'KALLUS DATA EXPORT SUMMARY',
+      '==========================',
+      'Exported at: ' + (exp.exported_at || new Date().toISOString()),
+      'Account ID:  ' + (acct.id || prof.id || '—'),
+      'Email:       ' + (acct.email || exp.private_contact?.email || '—'),
+      'Handle:      ' + (prof.handle ? '@' + prof.handle : '—'),
+      'Name:        ' + (prof.display_name || '—'),
+      '',
+      'INCLUDED RECORDS',
+      '----------------',
+      'Work & hour entries:    ' + counts.workEntries,
+      'Licenses & credentials: ' + counts.credentials,
+      'Tools:                  ' + counts.tools,
+      'Posts & comments:       ' + counts.postsAndComments,
+      'Crew memberships:       ' + counts.crews,
+      'Messages (DM + crew):   ' + counts.messages,
+      'Connections:            ' + counts.connections,
+      'Company affiliations:   ' + counts.companies,
+      'Reports filed by you:   ' + counts.reportsFiled,
+      'Consent records:        ' + counts.consents,
+      'Uploaded media links:   ' + counts.mediaLinks,
+      '',
+      'FILES IN THIS ARCHIVE',
+      '---------------------',
+      '1. kallus-data.json  — Complete machine-readable JSON export of your account.',
+      '2. SUMMARY.txt       — This human-readable overview.',
+      '',
+      'NOTE ON PRIVATE MEDIA LINKS',
+      '---------------------------',
+      'Signed links for private documents (licenses/certs) and DM photos expire 1 hour',
+      'after export. You can generate a fresh export anytime in Me -> Account & Security.',
+    ];
+    return lines.join('\n') + '\n';
+  }
+
+  // ---- Data Export Sheet State ----
+  const DE = { busy: false, err: '', data: null, jsonStr: '', zipBlob: null, filename: '', counts: null, copied: false, note: '' };
+  const resetDE = () => { DE.busy = false; DE.err = ''; DE.data = null; DE.jsonStr = ''; DE.zipBlob = null; DE.filename = ''; DE.counts = null; DE.copied = false; DE.note = ''; };
+
+  function dataExportSheet() {
+    const isDemo = !LIVE;
+    const closeBtn = '<button class="sheet-x" type="button" data-action="close-sheet" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>';
+    const head = '<div class="grab" aria-hidden="true"></div><div class="as-sh-head"><div><h2>Download my data</h2><p class="xs muted">A complete, portable copy of your Kallus account.</p></div>' + closeBtn + '</div>';
+
+    if (DE.data && DE.counts) {
+      const c = DE.counts;
+      const stat = (n, lbl) => '<div class="de-stat"><b>' + n + '</b><span>' + lbl + '</span></div>';
+      const preview = DE.jsonStr.length > 10000 ? DE.jsonStr.slice(0, 10000) + '\n\n… (' + fmtBytes(DE.jsonStr.length) + ' total in kallus-data.json)' : DE.jsonStr;
+      return head + '<div class="as-sheet de-sheet">'
+        + '<div class="de-ready" role="status"><div class="de-ready-t">Your export is ready</div>'
+        + '<div class="xs muted">' + esc(DE.filename) + ' · ' + esc(fmtBytes(DE.zipBlob?.size || DE.jsonStr.length)) + '</div></div>'
+        + '<div class="de-grid">'
+        + stat(c.workEntries, 'Work entries') + stat(c.credentials, 'Credentials')
+        + stat(c.tools, 'Tools') + stat(c.postsAndComments, 'Posts &amp; comments')
+        + stat(c.crews, 'Crews') + stat(c.messages, 'Messages')
+        + stat(c.connections, 'Connections') + stat(c.mediaLinks, 'Media links')
+        + '</div>'
+        + '<details class="de-prev"><summary>Preview JSON (' + esc(fmtBytes(DE.jsonStr.length)) + ')</summary><pre class="de-pre">' + esc(preview) + '</pre></details>'
+        + (DE.note ? '<p class="xs muted de-note" role="status">' + esc(DE.note) + '</p>' : '')
+        + '<div class="de-acts">'
+        + '<button class="btn gold block as-submit" type="button" data-action="as-export-zip">Download .zip</button>'
+        + '<div class="de-acts-row">'
+        + '<button class="btn as-cancel" type="button" data-action="as-export-share">Share file</button>'
+        + '<button class="btn as-cancel" type="button" data-action="as-export-copy">' + (DE.copied ? 'Copied JSON' : 'Copy JSON') + '</button>'
+        + '</div>'
+        + '<button class="btn ghost block as-cancel" type="button" data-action="close-sheet">Done</button>'
+        + '</div>'
+        + '<p class="xs muted de-foot">Contains <code>kallus-data.json</code> and <code>SUMMARY.txt</code>. Private document links expire in 1 hour.</p>'
+        + '</div>';
+    }
+
+    return head + '<div class="as-sheet de-sheet">'
+      + (isDemo ? '<div class="as-demo" role="note">Demo mode — sign in to a real Kallus account to export your data.</div>' : '')
+      + '<p class="sm de-p">We’ll gather everything tied to your account into one ZIP file containing machine-readable JSON plus a readable summary:</p>'
+      + '<ul class="de-list">'
+      + '<li>Profile, Passport, credentials, tools, and work history</li>'
+      + '<li>Posts, comments, likes, crews, and memberships</li>'
+      + '<li>Your own direct messages and sent crew messages</li>'
+      + '<li>Connections, company affiliations, reports you filed, settings, consents, and links to your uploaded media</li>'
+      + '</ul>'
+      + (DE.err ? '<div class="as-err" role="alert">' + esc(DE.err) + '</div>' : '')
+      + (DE.busy ? '<div class="de-prog" role="status" aria-live="polite"><span class="as-spin dark" aria-hidden="true"></span><span>Gathering your Passport, posts, crews and messages…</span></div>' : '')
+      + '<div class="de-acts">'
+      + '<button class="btn gold block as-submit" id="de-run-btn" type="button" data-action="as-export-run"' + (isDemo || DE.busy ? ' disabled' : '') + (DE.busy ? ' aria-busy="true"' : '') + '>'
+      + (DE.busy ? '<span class="as-spin" aria-hidden="true"></span><span>Preparing export…</span>' : 'Prepare my data export')
+      + '</button>'
+      + '<button class="btn ghost block as-cancel" type="button" data-action="close-sheet">Cancel</button>'
+      + '</div>'
+      + '<p class="xs muted de-foot">Other members’ private emails, phones, and hidden posts are never included. Up to 5 exports per hour.</p>'
+      + '</div>';
+  }
+
+  // ---- FERPA DPA In-App Preview Modal ----
+  function ferpaDpaSheet() {
+    const closeBtn = '<button class="sheet-x" type="button" data-action="close-sheet" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>';
+    return '<div class="grab" aria-hidden="true"></div>'
+      + '<div class="as-sh-head"><div><h2>School FERPA DPA</h2><p class="xs muted">Data Processing &amp; Privacy Agreement</p></div>' + closeBtn + '</div>'
+      + '<div class="as-sheet fdpa-sheet">'
+      + '<div class="fdpa-warn" role="note"><b>Template — Pending Attorney Review.</b> Draft agreement prepared for trade schools and CTE programs evaluating Kallus. Have legal counsel review before signing.</div>'
+      + '<div class="fdpa-meta xs muted">Operator: <b>Kallus LLC</b> (Montana filing <code>C1704345</code>, Bozeman, MT) · Template v1.0</div>'
+      + '<div class="fdpa-sec"><h3>Key commitments in this template</h3>'
+      + '<ul class="de-list">'
+      + '<li><b>Zero school roster uploads:</b> Students create and own their own Passports and join cohorts via QR code. No SIS dumps, SSNs, or grades.</li>'
+      + '<li><b>FERPA School Official (34 CFR § 99.31):</b> Applies to school-endorsed cohort records and instructor endorsements, under direct school control.</li>'
+      + '<li><b>Strict prohibitions:</b> Never sold, never used for ads, and never used to train external AI models.</li>'
+      + '<li><b>Security &amp; auditability:</b> Encrypted in transit and at rest, PostgreSQL RLS, HIBP leaked-password blocking, and an immutable admin audit log.</li>'
+      + '<li><b>72-hour incident notice &amp; self-service rights:</b> Students can export or delete their data anytime in-app.</li>'
+      + '</ul></div>'
+      + '<div class="de-acts">'
+      + '<a class="btn gold block as-submit" href="/kallus-ferpa-dpa-template.pdf" download="Kallus-FERPA-DPA-Template.pdf" target="_blank" rel="noopener">Download PDF Template</a>'
+      + '<div class="de-acts-row">'
+      + '<button class="btn as-cancel" type="button" data-action="share-ferpa-pdf">Share PDF</button>'
+      + '<a class="btn as-cancel" href="/ferpa-dpa" target="_blank" rel="noopener">Full web view</a>'
+      + '</div>'
+      + '<a class="btn ghost block as-cancel" href="/subprocessors" target="_blank" rel="noopener">View Subprocessors List</a>'
+      + '</div>'
+      + '</div>';
+  }
+
+  // Hook renderSheet for data-export & ferpa-dpa
+  const rs160 = renderSheet;
+  renderSheet = function (s) {
+    if (s?.key === 'data-export') return dataExportSheet();
+    if (s?.key === 'ferpa-dpa') return ferpaDpaSheet();
+    return rs160.apply(this, arguments);
+  };
+
+  // Reset export state when opening data-export sheet
+  const prevAsOpen = ACTIONS['as-open'];
+  ACTIONS['as-open'] = (d) => {
+    if (d?.sheet === 'data-export') resetDE();
+    return prevAsOpen ? prevAsOpen(d) : setState((s) => { s.sheet = { key: d.sheet }; });
+  };
+
+  Object.assign(ACTIONS, {
+    'open-ferpa-dpa': () => { sheetKey = null; setState((s) => { s.sheet = { key: 'ferpa-dpa' }; }); },
+    'share-ferpa-pdf': async () => {
+      const pdfUrl = '/kallus-ferpa-dpa-template.pdf';
+      try {
+        if (navigator.share) {
+          const resp = await fetch(pdfUrl);
+          if (resp.ok) {
+            const blob = await resp.blob();
+            const file = new File([blob], 'Kallus-FERPA-DPA-Template.pdf', { type: 'application/pdf' });
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+              await navigator.share({ title: 'Kallus FERPA DPA Template', files: [file] });
+              return;
+            }
+          }
+          await navigator.share({ title: 'Kallus FERPA DPA Template', url: location.origin + '/ferpa-dpa' });
+          return;
+        }
+      } catch (e) { if (e?.name === 'AbortError') return; }
+      window.open(pdfUrl, '_blank', 'noopener');
+    },
+    'as-export-run': async () => {
+      if (!LIVE || DE.busy) return;
+      DE.busy = true; DE.err = ''; DE.note = '';
+      if (S.sheet?.key === 'data-export') rerenderSheet();
+      try {
+        const res = await accountFn({ action: 'export_data' });
+        if (!res?.export) throw new Error('Export returned empty data. Try again.');
+        const exp = res.export;
+        const counts = summarizeExport(exp);
+        const jsonStr = JSON.stringify(exp, null, 2);
+        const summaryStr = buildSummaryTxt(exp, counts);
+        const zipBlob = buildZipBlob([
+          { name: 'kallus-data.json', data: jsonStr },
+          { name: 'SUMMARY.txt', data: summaryStr },
+        ]);
+        const slug = String(exp.profile?.handle || S.me?.handle || 'member').replace(/[^a-z0-9_-]/gi, '') || 'member';
+        const day = new Date().toISOString().slice(0, 10);
+        DE.data = exp;
+        DE.counts = counts;
+        DE.jsonStr = jsonStr;
+        DE.zipBlob = zipBlob;
+        DE.filename = 'kallus-data-' + slug + '-' + day + '.zip';
+      } catch (e) {
+        const m = String(e?.message || e || 'Couldn’t prepare your export. Try again.');
+        DE.err = /fetch|network|offline/i.test(m) ? 'Couldn’t reach Kallus. Check your connection and try again.' : m;
+      } finally {
+        DE.busy = false;
+        if (S.sheet?.key === 'data-export') rerenderSheet();
+      }
+    },
+    'as-export-zip': () => {
+      if (!DE.zipBlob || !DE.filename) return;
+      const url = URL.createObjectURL(DE.zipBlob);
+      const a = document.createElement('a');
+      a.href = url; a.download = DE.filename; a.rel = 'noopener';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 15000);
+      DE.note = 'Saved ' + DE.filename + '. On iPhone home-screen app, tap Share file if you want to save to Files or AirDrop.';
+      if (S.sheet?.key === 'data-export') rerenderSheet();
+    },
+    'as-export-share': async () => {
+      if (!DE.zipBlob || !DE.filename) return;
+      try {
+        if (navigator.share) {
+          const file = new File([DE.zipBlob], DE.filename, { type: 'application/zip' });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ title: 'Kallus Data Export', files: [file] });
+            return;
+          }
+        }
+      } catch (e) { if (e?.name === 'AbortError') return; }
+      ACTIONS['as-export-zip']();
+    },
+    'as-export-copy': async () => {
+      if (!DE.jsonStr) return;
+      try {
+        await navigator.clipboard.writeText(DE.jsonStr);
+        DE.copied = true; DE.note = 'Copied complete JSON export to clipboard.';
+        if (S.sheet?.key === 'data-export') rerenderSheet();
+        setTimeout(() => { DE.copied = false; if (S.sheet?.key === 'data-export') rerenderSheet(); }, 2500);
+      } catch {
+        toast('Could not access clipboard — use Download .zip instead.', true);
+      }
+    },
+  });
+
+  // ---- Add School Privacy & FERPA DPA card to /schools and /help ----
+  if (typeof VIEWS === 'object' && VIEWS && typeof VIEWS.schools === 'function') {
+    const vs160 = VIEWS.schools;
+    VIEWS.schools = function () {
+      let h = vs160.apply(this, arguments);
+      if (typeof h !== 'string' || h.includes('id="sch-privacy-card"')) return h;
+      const card = '<section class="card sch-sec fdpa-card" id="sch-privacy-card" aria-labelledby="sch-priv-h">'
+        + '<div class="sch-card-k">Privacy &amp; Compliance</div>'
+        + '<h2 class="sch-h2" id="sch-priv-h">FERPA &amp; school paperwork</h2>'
+        + '<p class="sm muted fdpa-p">Students own their own accounts and schools never upload bulk student rosters. Review our draft FERPA Data Processing Agreement template (pending attorney review) and our verified subprocessor list.</p>'
+        + '<div class="sch-foot-cta">'
+        + '<button class="btn gold" type="button" data-action="open-ferpa-dpa">Preview FERPA DPA Template</button>'
+        + '<a class="btn" href="/subprocessors" target="_blank" rel="noopener">Subprocessors List</a>'
+        + '</div></section>';
+      const idx = h.indexOf('aria-labelledby="sch-pilot-h"');
+      if (idx >= 0) {
+        const s = h.lastIndexOf('<section', idx);
+        if (s >= 0) return h.slice(0, s) + card + h.slice(s);
+      }
+      return h + card;
+    };
+    // VIEWS.schools hooked directly
+  }
+
+  if (typeof VIEWS === 'object' && VIEWS && typeof VIEWS.help === 'function') {
+    const vh160 = VIEWS.help;
+    VIEWS.help = function () {
+      let h = vh160.apply(this, arguments);
+      if (typeof h !== 'string' || h.includes('data-action="open-ferpa-dpa"')) return h;
+      const extra = '<section class="card section hp-s"><h3>Privacy, subprocessors &amp; school paperwork</h3>'
+        + '<p class="sm muted hp-p">Download your own data anytime in <b>Me → Account &amp; Security → Download my data</b>. Review the exact infrastructure vendors Kallus uses or preview our school FERPA DPA template.</p>'
+        + '<div class="row wrap" style="gap:8px;margin-top:10px">'
+        + '<a class="btn small" href="/subprocessors" target="_blank" rel="noopener">Subprocessors</a>'
+        + '<button class="btn small" type="button" data-action="open-ferpa-dpa">FERPA DPA Template</button>'
+        + '</div></section>';
+      return h + extra;
+    };
+    // VIEWS.help hooked directly
+  }
+
+  // ---- Immutable Admin Audit Log card in /#/admin ----
+  const AUD = { loaded: false, busy: false, rows: [], err: '' };
+  async function loadAdminAudit() {
+    if (!LIVE || !S.isAdmin || AUD.busy) return;
+    const sb = KallusAPI.adapter && KallusAPI.adapter.sb;
+    if (!sb) return;
+    AUD.busy = true; AUD.err = '';
+    try {
+      const { data, error } = await sb.rpc('admin_audit_log', { p_limit: 25 });
+      if (error) throw error;
+      AUD.rows = Array.isArray(data) ? data : [];
+      AUD.loaded = true;
+    } catch (e) {
+      AUD.err = String(e?.message || 'Could not load audit log');
+    } finally {
+      AUD.busy = false;
+      if (S.route === 'admin') render();
+    }
+  }
+  ACTIONS['adm-audit-refresh'] = () => { AUD.loaded = false; loadAdminAudit(); };
+  if (typeof VIEWS === 'object' && VIEWS && typeof VIEWS.admin === 'function') {
+    const va160 = VIEWS.admin;
+    VIEWS.admin = function () {
+      let h = va160.apply(this, arguments);
+      if (!LIVE || !S.isAdmin || typeof h !== 'string' || h.includes('id="adm-audit"')) return h;
+      if (!AUD.loaded && !AUD.busy && !AUD.err) loadAdminAudit();
+      const rowsHtml = AUD.busy && !AUD.loaded
+        ? '<p class="xs muted">Loading audit log…</p>'
+        : AUD.err
+          ? '<p class="xs muted">' + esc(AUD.err) + '</p>'
+          : AUD.rows.length
+            ? '<ul class="adm-audit-list">' + AUD.rows.map((r) =>
+                '<li><div class="grow" style="min-width:0"><b class="sm">' + esc(r.action) + '</b> <span class="xs muted">· ' + esc(r.target_type) + (r.actor_handle ? ' · @' + esc(r.actor_handle) : '') + '</span></div>'
+                + '<span class="xs muted nw">' + esc(fmtDate(r.created_at, { month: 'short', day: 'numeric' })) + '</span></li>'
+              ).join('') + '</ul>'
+            : '<p class="xs muted">No admin actions recorded yet.</p>';
+      const card = '<section class="card adm-card" id="adm-audit"><div class="adm-ch"><h3>Admin Audit Log</h3>'
+        + '<button class="btn small ghost" type="button" data-action="adm-audit-refresh"' + (AUD.busy ? ' disabled' : '') + '>Refresh</button></div>'
+        + '<p class="xs muted" style="margin:0 0 8px">Append-only record of moderation and admin actions.</p>'
+        + rowsHtml + '</section>';
+      const footIdx = h.indexOf('<p class="xs muted adm-foot">');
+      return footIdx >= 0 ? h.slice(0, footIdx) + card + h.slice(footIdx) : h + card;
+    };
+    // VIEWS.admin hooked directly
+  }
 })();

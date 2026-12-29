@@ -3493,3 +3493,38 @@ button.co-logo.kl-av-zoom{display:inline-flex;align-items:center;justify-content
 .kl-pp-acts > *{min-width:0;flex:1 1 0}
 .kl-pp-acts .follow{flex:1 1 0;min-width:0}
 .kl-pp-acts .btn,.kl-pp-acts .follow{overflow:hidden;text-overflow:ellipsis}
+
+/* v160: Phase 1 Enterprise — Data Export, FERPA DPA preview, Admin Audit Log */
+.de-sheet{gap:14px}
+.de-p{margin:0;color:var(--ink)}
+.de-list{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:13.5px;color:#3d4552;line-height:1.45}
+.de-prog{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:rgba(15,23,42,.05);font-size:13.5px;font-weight:600;color:var(--ink)}
+.de-ready{padding:12px 14px;border-radius:12px;background:#ecfdf5;border:1px solid #a7f3d0}
+.de-ready-t{font-weight:700;color:#065f46;font-size:14.5px;margin-bottom:2px}
+.de-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.de-stat{padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+.de-stat b{font-size:17px;line-height:1.1;color:var(--ink)}
+.de-stat span{font-size:12px;color:var(--muted)}
+.de-prev{border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 12px}
+.de-prev summary{cursor:pointer;font-size:13px;font-weight:600;min-height:36px;display:flex;align-items:center}
+.de-pre{margin:8px 0 0;padding:10px;max-height:180px;overflow:auto;background:#0f172a;color:#e2e8f0;border-radius:8px;font-family:var(--mono,ui-monospace,monospace);font-size:11.5px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+.de-acts{display:flex;flex-direction:column;gap:8px}
+.de-acts-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.de-acts-row .btn{min-height:44px;height:44px;justify-content:center}
+.de-acts a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.de-note{margin:0;text-align:center}
+.de-foot{margin:0}
+.fdpa-sheet{gap:12px}
+.fdpa-warn{background:#fffbeb;border:1px solid #f59e0b;border-left:4px solid #d97706;border-radius:10px;padding:12px 14px;font-size:13.5px;color:#78350f;line-height:1.45}
+.fdpa-meta{padding:0 2px}
+.fdpa-sec h3{font-size:14px;margin:0 0 8px}
+.fdpa-card{padding:20px}
+.fdpa-p{margin:8px 0 14px;line-height:1.5}
+.adm-audit-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.adm-audit-list li{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.adm-audit-list li:first-child{border-top:0;padding-top:0}
+
+.as-sh-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
+.as-sh-head h2{margin:0 0 2px;font-size:20px;line-height:1.2}
+.as-sh-head p{margin:0}
+.as-sh-head .sheet-x{flex:none;width:44px;height:44px;margin:-4px -6px 0 0;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}

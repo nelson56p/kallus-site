@@ -1,4 +1,5 @@
-// kallus-account: in-app account deletion (Apple 5.1.1(v)) and admin post removal with file & Stream cleanup.
+// kallus-account: in-app account deletion (Apple 5.1.1(v)), user data export (Phase 1 privacy),
+// and admin post removal with file & Stream cleanup.
 // Runs with the service role. Every action first checks the caller's own session; admin actions are re-checked in SQL (private.admins).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 const SB = Deno.env.get('SUPABASE_URL')!, SR = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -7,6 +8,7 @@ const CF_STREAM_TOKEN = Deno.env.get('CF_STREAM_TOKEN') || '';
 const OK_ORIGIN = /^(https:\/\/(www\.)?kallus\.app|https:\/\/[a-z0-9-]+\.kallus\.pages\.dev|https:\/\/kallus\.pages\.dev|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
 const cors = (o: string | null) => ({ 'Access-Control-Allow-Origin': o && OK_ORIGIN.test(o) ? o : 'https://kallus.app', 'Access-Control-Allow-Headers': 'authorization, content-type, apikey, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS', Vary: 'Origin' });
 const svc = createClient(SB, SR, { auth: { persistSession: false, autoRefreshToken: false } });
+const PUBLIC_BUCKETS = new Set(['post-photos', 'post-clips']);
 
 async function removeFiles(list: { bucket: string; name: string }[]) {
   const by: Record<string, string[]> = {};
@@ -35,6 +37,30 @@ async function purgeStreamUids(uids: string[]) {
   return n;
 }
 
+async function buildMediaLinks(list: { bucket: string; name: string }[]) {
+  const out: { bucket: string; path: string; url: string | null; access: 'public' | 'signed_1h' }[] = [];
+  const privByBucket: Record<string, string[]> = {};
+  for (const f of list.slice(0, 500)) {
+    if (!f?.bucket || !f?.name) continue;
+    if (PUBLIC_BUCKETS.has(f.bucket)) {
+      const enc = f.name.split('/').map(encodeURIComponent).join('/');
+      out.push({ bucket: f.bucket, path: f.name, url: `${SB}/storage/v1/object/public/${f.bucket}/${enc}`, access: 'public' });
+    } else {
+      (privByBucket[f.bucket] ||= []).push(f.name);
+    }
+  }
+  for (const [b, names] of Object.entries(privByBucket)) {
+    try {
+      const { data } = await svc.storage.from(b).createSignedUrls(names, 3600);
+      const byPath = new Map((data || []).map((x) => [x.path, x.signedUrl || null]));
+      for (const n of names) out.push({ bucket: b, path: n, url: byPath.get(n) || null, access: 'signed_1h' });
+    } catch {
+      for (const n of names) out.push({ bucket: b, path: n, url: null, access: 'signed_1h' });
+    }
+  }
+  return out;
+}
+
 Deno.serve(async (req) => {
   const H = { ...cors(req.headers.get('origin')), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
   const out = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: H });
@@ -47,6 +73,38 @@ Deno.serve(async (req) => {
   const me = u.user;
   const body = await req.json().catch(() => ({}));
   try {
+    if (body.action === 'export_data') {
+      const uc = createClient(SB, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false, autoRefreshToken: false } });
+      const { data: payload, error: ee } = await uc.rpc('export_my_data');
+      if (ee) {
+        if (ee.code === 'P0429' || /rate limit/i.test(ee.message || '')) {
+          return out({ error: 'You\u2019ve exported your data several times in the last hour. Wait a bit and try again.' }, 429);
+        }
+        return out({ error: ee.message || 'Could not export your data.' }, ee.code === '42501' ? 403 : 400);
+      }
+      const [{ data: files }, { data: streamUids }] = await Promise.all([
+        svc.rpc('account_purge_paths', { p_user: me.id }),
+        svc.rpc('account_purge_stream_uids', { p_user: me.id }),
+      ]);
+      const mediaLinks = await buildMediaLinks(Array.isArray(files) ? files : []);
+      const fullExport = {
+        ...(payload && typeof payload === 'object' ? payload : {}),
+        account: {
+          id: me.id,
+          email: me.email || null,
+          created_at: me.created_at || null,
+          email_confirmed_at: me.email_confirmed_at || null,
+          last_sign_in_at: me.last_sign_in_at || null,
+          provider: me.app_metadata?.provider || 'email',
+        },
+        media_links: {
+          note: 'Links to private documents and DM photos expire after 1 hour. Re-run export anytime for fresh links.',
+          storage_files: mediaLinks,
+          stream_video_uids: Array.isArray(streamUids) ? streamUids : [],
+        },
+      };
+      return out({ ok: true, export: fullExport });
+    }
     if (body.action === 'delete_account') {
       if (body.confirm !== 'DELETE') return out({ error: 'Type DELETE to confirm' }, 400);
       if (me.email && me.app_metadata?.provider === 'email') {

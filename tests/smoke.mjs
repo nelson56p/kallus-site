@@ -77,8 +77,8 @@ const exe = chromePath();
 const browser = await chromium.launch({ ...(exe ? { executablePath: exe } : {}), args: ['--no-sandbox'] });
 
 const PAGES = [
-  ['/', 200], ['/schools', 200], ['/help', 200], ['/terms.html', 200], ['/privacy.html', 200], ['/support.html', 200],
-  ['/.well-known/security.txt', 200], ['/kallus-trade-school-handout.pdf', 200], ['/does-not-exist-ci-check', 404],
+  ['/', 200], ['/schools', 200], ['/help', 200], ['/terms.html', 200], ['/privacy.html', 200], ['/support.html', 200], ['/subprocessors.html', 200], ['/ferpa-dpa.html', 200],
+  ['/.well-known/security.txt', 200], ['/kallus-trade-school-handout.pdf', 200], ['/kallus-ferpa-dpa-template.pdf', 200], ['/does-not-exist-ci-check', 404],
 ];
 const VIEWPORTS = [[360, 780, true], [390, 844, true], [1280, 860, false]];
 const SHELLS = new Set(['/', '/schools', '/help', '/does-not-exist-ci-check']);
@@ -167,7 +167,7 @@ try {
           const ids = [...document.querySelectorAll('[id]')].map((e) => e.id);
           return { card: !!c, rows: c ? c.querySelectorAll('.as-row').length : 0, text: c ? c.innerText : '', dup: [...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))], overflow: document.documentElement.scrollWidth > window.innerWidth + 1 };
         });
-        check(info.card && info.rows === 3 && /Account & Security/.test(info.text), label + ' Account & Security card with 3 rows', 'rows=' + info.rows);
+        check(info.card && info.rows === 4 && /Account & Security/.test(info.text), label + ' Account & Security card with 4 rows', 'rows=' + info.rows);
         check(info.dup.length === 0, label + ' zero duplicate DOM IDs', info.dup.join(','));
         check(!info.overflow, label + ' zero horizontal overflow');
         check(errs.length === 0, label + ' zero console / page errors', errs.slice(0, 4).join(' | '));
