@@ -137,6 +137,23 @@ Deno.serve(async (req) => {
       if (de) throw new Error('delete: ' + de.message);
       return out({ ok: true, files: removed, streamPurged });
     }
+    if (body.action === 'use_recovery_code') {
+      const code = typeof body.code === 'string' ? body.code.trim() : '';
+      if (!code) return out({ error: 'Enter a recovery code.' }, 400);
+      const { data: res, error: re } = await svc.rpc('consume_mfa_recovery_code', { p_user: me.id, p_code: code });
+      if (re) return out({ error: 'Could not check recovery code. Try again.' }, 500);
+      if (!res?.ok) return out({ error: res?.error || 'That recovery code isn\u2019t valid.' }, res?.rate_limited ? 429 : 400);
+      // Remove verified TOTP factors via Supabase Auth Admin API so the user can enter and re-enroll
+      const { data: fl, error: fle } = await svc.auth.admin.mfa.listFactors({ userId: me.id });
+      if (fle) return out({ error: 'Could not reset two-factor authentication. Contact support@kallus.app.' }, 500);
+      const factors = fl?.factors || [];
+      for (const f of factors) {
+        if (f.factor_type === 'totp') {
+          await svc.auth.admin.mfa.deleteFactor({ userId: me.id, id: f.id }).catch(() => {});
+        }
+      }
+      return out({ ok: true, factors_removed: factors.filter((f: { factor_type: string }) => f.factor_type === 'totp').length });
+    }
     if (body.action === 'admin_remove_post') {
       const uc = createClient(SB, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false, autoRefreshToken: false } });
       const { data, error } = await uc.rpc('admin_remove_post', { p_post: body.post_id });

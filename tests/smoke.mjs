@@ -167,7 +167,7 @@ try {
           const ids = [...document.querySelectorAll('[id]')].map((e) => e.id);
           return { card: !!c, rows: c ? c.querySelectorAll('.as-row').length : 0, text: c ? c.innerText : '', dup: [...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))], overflow: document.documentElement.scrollWidth > window.innerWidth + 1 };
         });
-        check(info.card && info.rows === 4 && /Account & Security/.test(info.text), label + ' Account & Security card with 4 rows', 'rows=' + info.rows);
+        check(info.card && info.rows === 6 && /Account & Security/.test(info.text), label + ' Account & Security card with 6 rows', 'rows=' + info.rows);
         check(info.dup.length === 0, label + ' zero duplicate DOM IDs', info.dup.join(','));
         check(!info.overflow, label + ' zero horizontal overflow');
         check(errs.length === 0, label + ' zero console / page errors', errs.slice(0, 4).join(' | '));

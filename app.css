@@ -3564,3 +3564,38 @@ button.co-logo.kl-av-zoom{display:inline-flex;align-items:center;justify-content
 .age-block-note b{display:block;margin-bottom:4px;color:#92400e}
 .age-block-note p{margin:0;color:#374151}
 .age-minor-note{background:rgba(184,146,78,.1);border:1px solid rgba(184,146,78,.35);border-radius:12px;padding:11px 13px;font-size:13px;line-height:1.45;color:var(--ink)}
+
+/* v163: Offline banner, local draft autosave bar, TOTP 2FA & signed-in devices */
+.kl-offline-bar{position:sticky;top:0;z-index:950;display:flex;align-items:center;justify-content:center;gap:8px;padding:calc(8px + env(safe-area-inset-top,0px)) 14px 8px;background:#1e293b;color:#fef3c7;border-bottom:1px solid rgba(245,158,11,.45);font-size:13px;line-height:1.35;text-align:center}
+.kl-offline-bar svg{flex:none;color:#fbbf24}
+.kl-offline-bar.pulse{animation:klOffPulse .45s ease}
+@keyframes klOffPulse{0%,100%{background:#1e293b}50%{background:#78350f}}
+
+.kl-draft-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-bottom:10px;border-radius:10px;background:rgba(184,146,78,.11);border:1px solid rgba(184,146,78,.35);font-size:13px;color:var(--ink)}
+.kl-draft-bar.compact{margin:0 0 6px;padding:6px 10px;font-size:12.5px}
+.kl-draft-txt{font-weight:600;color:var(--ink)}
+.kl-draft-discard{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:12.5px;font-weight:600;padding:5px 11px;min-height:32px;border-radius:8px;cursor:pointer}
+.kl-draft-discard:hover{border-color:var(--bad,#c93b2b);color:var(--bad,#c93b2b)}
+
+.mfa-pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;background:rgba(15,23,42,.08);color:var(--ink);vertical-align:middle}
+.mfa-pill.on{background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}
+.mfa-sheet{display:flex;flex-direction:column;gap:12px}
+.mfa-qr-wrap{display:flex;align-items:center;justify-content:center;padding:12px;background:#ffffff;border:1px solid var(--line);border-radius:14px;width:206px;height:206px;margin:0 auto}
+.mfa-qr{display:block;width:180px;height:180px}
+.mfa-key-box{padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+.mfa-key-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;flex-wrap:wrap}
+.mfa-secret{font-family:var(--mono,ui-monospace,monospace);font-size:12.5px;letter-spacing:.04em;word-break:break-all;color:var(--ink)}
+.mfa-code-in{font-family:var(--mono,ui-monospace,monospace);font-size:20px;letter-spacing:.18em;text-align:center;min-height:48px}
+.mfa-ok-banner{padding:11px 13px;border-radius:12px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:13.5px;line-height:1.45}
+.mfa-codes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+.mfa-codes code{font-family:var(--mono,ui-monospace,monospace);font-size:14px;font-weight:600;text-align:center;padding:7px 6px;border-radius:8px;background:var(--card);border:1px solid var(--line);color:var(--ink);letter-spacing:.06em}
+.mfa-box{padding:12px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+.mfa-danger-btn{color:var(--bad,#c93b2b);border-color:rgba(201,59,43,.3)}
+.mfa-ev{border-top:1px solid var(--line);padding-top:10px}
+.mfa-ev h4{margin:0 0 8px;font-size:13px;color:var(--muted)}
+.mfa-ev ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.mfa-ev li{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
+.mfa-chal-card{max-width:420px;margin:24px auto}
+.sess-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.sess-row{padding:11px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sess-title{font-size:14px;line-height:1.35;margin-bottom:2px;display:flex;align-items:center;flex-wrap:wrap;gap:6px}

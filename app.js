@@ -1957,7 +1957,7 @@ const LIVE = CONFIG.adapter === 'supabase';
 // /api/telemetry/error, which stores them in a private Supabase table. Never sends query strings, tokens or emails;
 // never runs on localhost or in Demo Mode; deduplicated per session and capped at 5 reports per page load;
 // fully silent, so it can never slow the app down or cause a feedback loop.
-const KALLUS_RELEASE = 'v162';
+const KALLUS_RELEASE = 'v163';
 (() => {
   try {
     const h = location.hostname;
@@ -3696,7 +3696,7 @@ function viewShare() {
         <aside class="kl-legal" aria-label="Verification notice">
           ${icon('i-shield')}
           <div>
-            <p><b>Kallus doesn’t check photo ID.</b> “Verified” means a confirmed email and ${CONFIG.badge.minWorkEntries} finished jobs with the worker’s own photos; Kallus doesn’t check photo ID. Check credentials with the issuer.</p>
+            <p><b>Kallus doesn’t check photo ID.</b> “Verified” means a confirmed email and ${CONFIG.badge.minWorkEntries} finished jobs with the worker’s own photos. Check credentials with the issuer.</p>
             <p class="kl-legal-meta">Shared for “${esc(s.label)}”${s.expiresAt ? `, valid until ${fmtDate(s.expiresAt)}` : ''}. “Vouched” means another Kallus member backed that job. “Confirmed by” means the company the job was for confirmed it on Kallus.${LIVE ? '' : ' Demo data.'}</p>
           </div>
         </aside>
@@ -4901,6 +4901,16 @@ async function route() {
       // v91: plain / (no deep link, not #/auth) shows the flagship landing page; #/auth and every remembered deep link keep the sign-in / invite screen.
       if ((!parts.length && !/^#\/?auth/.test(location.hash || '')) || parts[0] === 'how' || parts[0] === 'who' || parts[0] === 'showcase' || parts[0] === 'passport' || parts[0] === 'platform') r = 'landing'; } }   // v94: in-page landing anchors #showcase / #passport; v134: + #platform
     else {
+      if (S.mfaCheckedFor !== S.session.access_token) {
+        try {
+          const { data: aal } = await KallusAPI.adapter.sb.auth.mfa.getAuthenticatorAssuranceLevel();
+          S.mfaPending = !!(aal && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2');
+        } catch { S.mfaPending = false; }
+        S.mfaCheckedFor = S.session.access_token;
+      }
+      if (S.mfaPending && !pub.includes(r)) {
+        S.route = 'mfa'; S.params = parts.slice(1); render(); return;
+      }
       if (!S.me) {
         try {
           const [, consent] = await Promise.all([loadBase({ force: true }), S.consentOk === undefined ? hasConsent().catch(() => undefined) : Promise.resolve(S.consentOk)]);
@@ -5573,7 +5583,7 @@ function setupPWA() {
       const was = S.session?.user?.id, now = session?.user?.id; S.session = session;
       if (was === now) return;
       swrPurgeAll();
-      Object.assign(S, { me: null, feed: null, sr: null, crews: [], crewsReady: false, pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {}, lastLink: null, companyCode: null, sheet: null, isAdmin: false, adminFor: null, adm: null, admRep: null, coMine: null, consentOk: undefined });
+      Object.assign(S, { mfaPending: false, mfaCheckedFor: null, me: null, feed: null, sr: null, crews: [], crewsReady: false, pp: null, jobs: null, apps: null, seeker: null, reach: null, seekers: null, myJobs: null, jobApps: {}, lastLink: null, companyCode: null, sheet: null, isAdmin: false, adminFor: null, adm: null, admRep: null, coMine: null, consentOk: undefined });
       if (now) swrHydrateBoot();
       setTimeout(() => { if (!now) { S.authTab = 'signin'; go('#/auth'); } else go(['auth', 'onboard'].includes(S.route) ? takeNext() || '#/proof' : location.hash || '#/proof'); }, 0);
     });
@@ -14157,3 +14167,981 @@ function lwDispatchLicCue(d, co, manage) {
     // VIEWS.admin hooked directly
   }
 })();
+
+// ===== v163: Local Draft Autosave, Offline Banner, TOTP 2FA (MFA AAL2) & Signed-In Devices =====
+(() => {
+  // ---------------------------------------------------------------------------
+  // 1. Global "No connection" Banner + Offline Submit Guard
+  // ---------------------------------------------------------------------------
+  let wasOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  function ensureOfflineBar() {
+    let bar = document.getElementById('kl-offline-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'kl-offline-bar';
+      bar.className = 'kl-offline-bar';
+      bar.setAttribute('role', 'status');
+      bar.setAttribute('aria-live', 'polite');
+      bar.hidden = true;
+      bar.innerHTML = '<svg class="i" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"/><path d="M5 13a10 10 0 0 1 5.24-2.76"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>'
+        + '<span><b>No connection</b> — drafts are saved on this device.</span>';
+      document.body.prepend(bar);
+    }
+    return bar;
+  }
+  function syncOnlineState(announce) {
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const bar = ensureOfflineBar();
+    bar.hidden = !offline;
+    document.body.classList.toggle('is-offline', offline);
+    if (announce && wasOffline && !offline) toast('Back online');
+    wasOffline = offline;
+  }
+  window.addEventListener('offline', () => syncOnlineState(true));
+  window.addEventListener('online', () => syncOnlineState(true));
+  syncOnlineState(false);
+
+  // Capture-phase submit guard: block mutating submits clearly while offline instead of failing silently
+  document.addEventListener('submit', (e) => {
+    const form = e.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    const df = form.dataset?.form;
+    if (!df || df === 'search' || df === 'search-filters-apply') return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      saveDraftForForm(form, true);
+      const bar = ensureOfflineBar();
+      bar.hidden = false;
+      bar.classList.remove('pulse');
+      void bar.offsetWidth;
+      bar.classList.add('pulse');
+      toast('You\u2019re offline. Your draft is saved \u2014 try again when you\u2019re back online.', true);
+    }
+  }, true);
+
+  // ---------------------------------------------------------------------------
+  // 2. Per-User Local Draft Autosave (Post Composer, Comments, DMs, Passport/Profile)
+  // ---------------------------------------------------------------------------
+  const DRAFT_PREFIX = 'kallus.draft.v1.';
+  const DRAFT_MAX_BYTES = 20000;
+  const SENSITIVE_NAME = /pass|token|secret|otp|code|totp|recovery|auth|nonce|pin/i;
+  const DRAFT_FORMS = {
+    'create-post': {
+      scope: () => 'post',
+      fields: ['body', 'category', 'tags', 'ppDesc', 'ppTrade', 'addToPassport', 'companyId'],
+      compact: false,
+      succeeded: () => S.route !== 'compose',
+    },
+    'comment': {
+      scope: (f) => 'comment:' + (f.dataset?.id || S.sheet?.id || S.params?.[0] || 'post'),
+      fields: ['body'],
+      compact: true,
+      succeeded: (f) => { const inp = f.querySelector('[name="body"]'); return !inp || !inp.value.trim(); },
+    },
+    'dm-send': {
+      scope: (f) => 'dm:' + (f.dataset?.id || S.dmThread?.id || S.params?.[0] || 'thread'),
+      fields: ['body'],
+      compact: true,
+      succeeded: (f) => { const inp = f.querySelector('[name="body"]'); return !inp || !inp.value.trim(); },
+    },
+    'edit-profile': {
+      scope: () => 'profile',
+      fields: ['displayName', 'trade', 'workStatus', 'businessName', 'title', 'bio', 'passions', 'city', 'region'],
+      compact: false,
+      compareBaseline: true,
+      succeeded: () => !S.sheet || S.sheet.key !== 'edit-profile',
+    },
+    'add-work': {
+      scope: () => 'work-entry',
+      fields: ['description', 'trade', 'town', 'region', 'workDate', 'crewId', 'tags', 'alsoPost'],
+      compact: false,
+      succeeded: () => !S.sheet || S.sheet.key !== 'add-work',
+    },
+    'add-cred': {
+      scope: () => 'cred:' + (S.sheet?.cred?.id || 'new'),
+      fields: ['name', 'issuer', 'number', 'issuedOn', 'expiresOn', 'reminderDays', 'note', 'state', 'level', 'earnedBy'],
+      compact: false,
+      compareBaseline: true,
+      succeeded: () => !S.sheet || S.sheet.key !== 'add-cred',
+    },
+  };
+
+  function draftUid() {
+    if (LIVE) return S.session?.user?.id || null;
+    return meId() ? 'demo:' + meId() : null;
+  }
+  function draftKey(scope) {
+    const uid = draftUid();
+    return uid && scope ? DRAFT_PREFIX + uid + '.' + scope : null;
+  }
+  function readDraft(scope) {
+    const k = draftKey(scope); if (!k) return null;
+    try {
+      const raw = localStorage.getItem(k);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      return obj && typeof obj === 'object' && obj.v && typeof obj.v === 'object' ? obj : null;
+    } catch { return null; }
+  }
+  function writeDraft(scope, values) {
+    const k = draftKey(scope); if (!k) return;
+    try {
+      const payload = JSON.stringify({ t: Date.now(), v: values });
+      if (payload.length > DRAFT_MAX_BYTES) return;
+      localStorage.setItem(k, payload);
+    } catch {}
+  }
+  function deleteDraft(scope) {
+    const k = draftKey(scope); if (!k) return;
+    try { localStorage.removeItem(k); } catch {}
+  }
+  function purgeAllDrafts() {
+    try {
+      const toRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(DRAFT_PREFIX)) toRemove.push(k);
+      }
+      toRemove.forEach((k) => { try { localStorage.removeItem(k); } catch {} });
+    } catch {}
+  }
+
+  function extractFormValues(form, cfg) {
+    const vals = {};
+    let hasContent = false;
+    for (const el of form.elements) {
+      const name = el.name;
+      if (!name || !cfg.fields.includes(name)) continue;
+      if (el.type === 'password' || el.type === 'file' || el.type === 'hidden') continue;
+      if (SENSITIVE_NAME.test(name)) continue;
+      const val = el.type === 'checkbox' ? (el.checked ? '1' : '') : String(el.value ?? '');
+      vals[name] = val;
+      if (val.trim()) hasContent = true;
+    }
+    return { vals, hasContent };
+  }
+
+  function captureBaseline(form, cfg) {
+    if (form._draftBase) return form._draftBase;
+    const { vals } = extractFormValues(form, cfg);
+    form._draftBase = vals;
+    return vals;
+  }
+
+  function differsFromBaseline(vals, base) {
+    for (const [k, v] of Object.entries(vals)) {
+      if (String(v ?? '') !== String(base?.[k] ?? '')) return true;
+    }
+    return false;
+  }
+
+  function saveDraftForForm(form, immediate) {
+    const df = form?.dataset?.form;
+    const cfg = DRAFT_FORMS[df];
+    if (!cfg || !draftUid()) return;
+    const scope = cfg.scope(form);
+    if (!scope) return;
+    const runSave = () => {
+      const base = captureBaseline(form, cfg);
+      const { vals, hasContent } = extractFormValues(form, cfg);
+      if (!hasContent || (cfg.compareBaseline && !differsFromBaseline(vals, base))) {
+        deleteDraft(scope);
+        return;
+      }
+      writeDraft(scope, vals);
+    };
+    if (immediate) { clearTimeout(form._draftTimer); runSave(); return; }
+    clearTimeout(form._draftTimer);
+    form._draftTimer = setTimeout(runSave, 220);
+  }
+
+  function injectDraftBar(form, scope, compact) {
+    if (form.querySelector('[data-draft-bar]') || form.previousElementSibling?.matches?.('[data-draft-bar]')) return;
+    const bar = document.createElement('div');
+    bar.className = 'kl-draft-bar' + (compact ? ' compact' : '');
+    bar.setAttribute('role', 'status');
+    bar.setAttribute('data-draft-bar', scope);
+    bar.innerHTML = '<span class="kl-draft-txt">Draft restored</span>'
+      + '<button type="button" class="kl-draft-discard" data-action="draft-discard" data-scope="' + esc(scope) + '">Discard</button>';
+    if (compact && form.parentNode) form.parentNode.insertBefore(bar, form);
+    else form.prepend(bar);
+  }
+
+  function removeDraftBars(scope) {
+    document.querySelectorAll('[data-draft-bar="' + CSS.escape(scope) + '"]').forEach((el) => el.remove());
+  }
+
+  function restoreDraftsIn(root) {
+    if (!root || !draftUid()) return;
+    root.querySelectorAll('form[data-form]').forEach((form) => {
+      const df = form.dataset?.form;
+      const cfg = DRAFT_FORMS[df];
+      if (!cfg) return;
+      const scope = cfg.scope(form);
+      if (!scope) return;
+      const base = captureBaseline(form, cfg);
+      if (form.dataset.draftApplied === scope) return;
+      form.dataset.draftApplied = scope;
+      const saved = readDraft(scope);
+      if (!saved?.v) return;
+      if (cfg.compareBaseline && !differsFromBaseline(saved.v, base)) { deleteDraft(scope); return; }
+      let applied = false;
+      for (const el of form.elements) {
+        const name = el.name;
+        if (!name || !cfg.fields.includes(name) || !(name in saved.v)) continue;
+        if (el.type === 'password' || el.type === 'file' || el.type === 'hidden' || SENSITIVE_NAME.test(name)) continue;
+        const val = String(saved.v[name] ?? '');
+        if (el.type === 'checkbox') el.checked = val === '1';
+        else el.value = val;
+        if (val.trim()) applied = true;
+      }
+      if (applied) injectDraftBar(form, scope, cfg.compact);
+    });
+  }
+
+  document.addEventListener('input', (e) => {
+    const f = e.target?.closest?.('form[data-form]');
+    if (f && DRAFT_FORMS[f.dataset.form]) saveDraftForForm(f, false);
+  }, true);
+  document.addEventListener('change', (e) => {
+    const f = e.target?.closest?.('form[data-form]');
+    if (f && DRAFT_FORMS[f.dataset.form]) saveDraftForForm(f, false);
+  }, true);
+  window.addEventListener('pagehide', () => {
+    document.querySelectorAll('form[data-form]').forEach((f) => {
+      if (DRAFT_FORMS[f.dataset.form]) saveDraftForForm(f, true);
+    });
+  });
+
+  // Restore drafts after every render()
+  const origRender163 = render;
+  render = function () {
+    const res = origRender163.apply(this, arguments);
+    try {
+      restoreDraftsIn(document.getElementById('view'));
+      const dlg = document.getElementById('sheet');
+      if (dlg && dlg.open) restoreDraftsIn(dlg);
+    } catch {}
+    return res;
+  };
+
+  // Discard button action
+  ACTIONS['draft-discard'] = (d) => {
+    const scope = d?.scope; if (!scope) return;
+    deleteDraft(scope);
+    removeDraftBars(scope);
+    document.querySelectorAll('form[data-form]').forEach((form) => {
+      const cfg = DRAFT_FORMS[form.dataset?.form];
+      if (!cfg || cfg.scope(form) !== scope) return;
+      const base = form._draftBase || {};
+      for (const el of form.elements) {
+        const name = el.name;
+        if (!name || !cfg.fields.includes(name)) continue;
+        if (el.type === 'password' || el.type === 'file' || el.type === 'hidden') continue;
+        if (el.type === 'checkbox') el.checked = base[name] === '1';
+        else el.value = String(base[name] ?? '');
+      }
+    });
+    toast('Draft discarded');
+  };
+
+  // Clear draft automatically on successful form submit
+  Object.entries(DRAFT_FORMS).forEach(([name, cfg]) => {
+    const orig = FORMS[name];
+    if (typeof orig !== 'function') return;
+    FORMS[name] = async function (fd, form) {
+      const scope = form ? cfg.scope(form) : null;
+      const out = await orig.apply(this, arguments);
+      try {
+        if (scope && cfg.succeeded(form)) {
+          deleteDraft(scope);
+          removeDraftBars(scope);
+        }
+      } catch {}
+      return out;
+    };
+  });
+
+  // Purge drafts on logout and account switch (never keep drafts across accounts)
+  const origSignOutAction163 = ACTIONS['sign-out'];
+  if (origSignOutAction163) {
+    ACTIONS['sign-out'] = async function () {
+      purgeAllDrafts();
+      S.mfaPending = false;
+      S.mfaCheckedFor = null;
+      return origSignOutAction163.apply(this, arguments);
+    };
+  }
+  const origSignOut163 = KallusAPI.signOut?.bind(KallusAPI);
+  if (origSignOut163) {
+    KallusAPI.signOut = async function () {
+      purgeAllDrafts();
+      S.mfaPending = false;
+      S.mfaCheckedFor = null;
+      return origSignOut163.apply(KallusAPI, arguments);
+    };
+  }
+  if (KallusAPI.adapter?.signOut) {
+    const origAdapterSignOut163 = KallusAPI.adapter.signOut.bind(KallusAPI.adapter);
+    KallusAPI.adapter.signOut = async function () {
+      purgeAllDrafts();
+      S.mfaPending = false;
+      S.mfaCheckedFor = null;
+      return origAdapterSignOut163.apply(KallusAPI.adapter, arguments);
+    };
+  }
+  if (LIVE) {
+    let lastUid = S.session?.user?.id || null;
+    try {
+      KallusAPI.onAuth((evt, session) => {
+        const nextUid = session?.user?.id || null;
+        if (evt === 'SIGNED_OUT' || (lastUid && nextUid !== lastUid)) {
+          purgeAllDrafts();
+          MFA.loadedFor = null;
+          MFA.factors = [];
+          MFA.recoveryRemaining = 0;
+          MFA.recentEvents = [];
+          SESS.loadedFor = null;
+          SESS.rows = [];
+        }
+        lastUid = nextUid;
+      });
+    } catch {}
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. TOTP Two-Factor Authentication (MFA AAL2) & Signed-In Devices Manager
+  // ---------------------------------------------------------------------------
+  if (Array.isArray(BARE) && !BARE.includes('mfa')) BARE.push('mfa');
+
+  const MFA = {
+    loadedFor: null,
+    loading: false,
+    factors: [],
+    recoveryRemaining: 0,
+    recentEvents: [],
+    // Setup state
+    setupBusy: false,
+    setupFactorId: null,
+    setupQr: '',
+    setupSecret: '',
+    setupUri: '',
+    setupErr: '',
+    setupStep: 'enroll', // 'enroll' | 'codes'
+    recoveryCodes: [],
+    // Manage state
+    manageBusy: false,
+    manageErr: '',
+    unenrollOpen: false,
+    // Login challenge state
+    challengeBusy: false,
+    challengeErr: '',
+    challengeMode: 'totp', // 'totp' | 'recovery'
+  };
+
+  const SESS = {
+    loadedFor: null,
+    loading: false,
+    busy: false,
+    rows: [],
+    err: '',
+    confirmAll: false,
+  };
+
+  const sbClient = () => (LIVE ? (KallusAPI.adapter && KallusAPI.adapter.sb) || null : null);
+
+  function verifiedTotpFactor() {
+    return (MFA.factors || []).find((f) => f.factor_type === 'totp' && f.status === 'verified') || null;
+  }
+
+  function formatSecret(s) {
+    return String(s || '').replace(/\s+/g, '').replace(/(.{4})/g, '$1 ').trim();
+  }
+
+  function parseUserAgent(ua) {
+    const s = String(ua || '');
+    if (!s) return { device: 'Unknown device', browser: 'Session' };
+    let device = 'Desktop';
+    if (/iPhone/i.test(s)) device = 'iPhone';
+    else if (/iPad/i.test(s)) device = 'iPad';
+    else if (/Android/i.test(s)) device = 'Android';
+    else if (/Macintosh|Mac OS X/i.test(s)) device = 'Mac';
+    else if (/Windows/i.test(s)) device = 'Windows PC';
+    else if (/Linux/i.test(s)) device = 'Linux';
+
+    let browser = 'Browser';
+    if (/Kallus/i.test(s)) browser = 'Kallus App';
+    else if (/Edg\//i.test(s)) browser = 'Edge';
+    else if (/Firefox\//i.test(s)) browser = 'Firefox';
+    else if (/CriOS|Chrome\//i.test(s)) browser = 'Chrome';
+    else if (/Safari\//i.test(s)) browser = 'Safari';
+    else if (/AppleWebKit/i.test(s) && /iPhone|iPad/i.test(s)) browser = 'Kallus iOS App';
+
+    return { device, browser };
+  }
+
+  function relTime(iso) {
+    if (!iso) return 'Recently';
+    const ms = Date.now() - new Date(iso).getTime();
+    if (!Number.isFinite(ms) || ms < 60000) return 'Just now';
+    const mins = Math.floor(ms / 60000);
+    if (mins < 60) return mins + 'm ago';
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return hrs + 'h ago';
+    const days = Math.floor(hrs / 24);
+    if (days < 30) return days + 'd ago';
+    return fmtDate(iso, { month: 'short', day: 'numeric' });
+  }
+
+  const EVENT_LABELS = {
+    mfa_enrolled: 'Two-factor login turned on',
+    mfa_unenrolled: 'Two-factor login turned off',
+    mfa_recovery_regenerated: 'New recovery codes generated',
+    mfa_recovery_used: 'Recovery code used to sign in',
+    sessions_signed_out_others: 'Signed out other devices',
+    sessions_signed_out_all: 'Signed out all devices',
+  };
+
+  async function loadMfaStatus(force) {
+    const sb = sbClient();
+    const uid = S.session?.user?.id;
+    if (!sb || !uid) return;
+    if (!force && (MFA.loading || MFA.loadedFor === uid)) return;
+    MFA.loading = true;
+    try {
+      const [{ data: fl }, { data: st }] = await Promise.all([
+        sb.auth.mfa.listFactors(),
+        sb.rpc('mfa_security_status'),
+      ]);
+      MFA.factors = fl?.all || fl?.totp || [];
+      MFA.recoveryRemaining = Number(st?.recovery_remaining || 0);
+      MFA.recentEvents = Array.isArray(st?.recent_events) ? st.recent_events : [];
+      MFA.loadedFor = uid;
+    } catch (e) {
+      console.warn('mfa status', e);
+    } finally {
+      MFA.loading = false;
+      if (S.route === 'me') render();
+      if (S.sheet?.key === 'mfa-manage') rerenderSheet();
+    }
+  }
+
+  async function loadSessions(force) {
+    const sb = sbClient();
+    const uid = S.session?.user?.id;
+    if (!sb || !uid) return;
+    if (!force && (SESS.loading || SESS.loadedFor === uid)) return;
+    SESS.loading = true;
+    SESS.err = '';
+    try {
+      const { data, error } = await sb.rpc('list_my_sessions');
+      if (error) throw error;
+      SESS.rows = Array.isArray(data) ? data : [];
+      SESS.loadedFor = uid;
+    } catch (e) {
+      SESS.err = e?.message || 'Couldn\u2019t load signed-in devices.';
+    } finally {
+      SESS.loading = false;
+      if (S.route === 'me') render();
+      if (S.sheet?.key === 'sessions') rerenderSheet();
+    }
+  }
+
+  async function startMfaEnroll() {
+    const sb = sbClient();
+    if (!sb) return;
+    MFA.setupBusy = true;
+    MFA.setupErr = '';
+    MFA.setupFactorId = null;
+    MFA.setupQr = '';
+    MFA.setupSecret = '';
+    MFA.setupUri = '';
+    MFA.setupStep = 'enroll';
+    MFA.recoveryCodes = [];
+    if (S.sheet?.key === 'mfa-setup') rerenderSheet();
+    try {
+      // Remove any stale unverified TOTP factors so retries never hit factor limits
+      const { data: fl } = await sb.auth.mfa.listFactors();
+      const unverified = (fl?.all || []).filter((f) => f.factor_type === 'totp' && f.status !== 'verified');
+      for (const f of unverified) {
+        await sb.auth.mfa.unenroll({ factorId: f.id }).catch(() => {});
+      }
+      const { data, error } = await sb.auth.mfa.enroll({
+        factorType: 'totp',
+        issuer: 'Kallus',
+        friendlyName: 'Authenticator app',
+      });
+      if (error) throw error;
+      MFA.setupFactorId = data.id;
+      MFA.setupQr = data.totp?.qr_code || '';
+      MFA.setupSecret = data.totp?.secret || '';
+      MFA.setupUri = data.totp?.uri || '';
+    } catch (e) {
+      MFA.setupErr = e?.message || 'Couldn\u2019t start two-factor setup. Try again.';
+    } finally {
+      MFA.setupBusy = false;
+      if (S.sheet?.key === 'mfa-setup') rerenderSheet();
+    }
+  }
+
+  // Inject Two-factor login & Signed-in devices rows into Me -> Account & Security
+  const vm163 = viewMe;
+  viewMe = function () {
+    let h = vm163.apply(this, arguments);
+    try {
+      if (!S.me || typeof h !== 'string' || !h.includes('id="me-account-security"') || h.includes('data-sheet="mfa-')) return h;
+      if (LIVE && S.session?.user?.id) {
+        if (MFA.loadedFor !== S.session.user.id && !MFA.loading) loadMfaStatus(false);
+        if (SESS.loadedFor !== S.session.user.id && !SESS.loading) loadSessions(false);
+      }
+      const totp = verifiedTotpFactor();
+      const mfaVal = totp
+        ? '<span class="mfa-pill on">On</span>'
+        : '<span class="muted">Off</span>';
+      const mfaSub = totp
+        ? 'Authenticator app active' + (MFA.recoveryRemaining ? ' \u00b7 ' + MFA.recoveryRemaining + ' recovery code' + (MFA.recoveryRemaining === 1 ? '' : 's') + ' left' : '')
+        : 'Protect your account with a 6-digit authenticator code';
+      const mfaSheet = totp ? 'mfa-manage' : 'mfa-setup';
+      const mfaBtn = totp ? 'Manage' : 'Set up';
+
+      const sessCount = SESS.rows.length;
+      const sessVal = LIVE
+        ? (sessCount ? sessCount + ' active device' + (sessCount === 1 ? '' : 's') : 'Active sessions')
+        : '<span class="muted">Demo mode</span>';
+      const sessSub = 'Review devices signed in to your account';
+
+      const makeRow = (label, value, sub, sheet, btn) =>
+        '<div class="as-row"><div class="as-main"><div class="as-lbl">' + label + '</div><div class="as-val">' + value + '</div>'
+        + '<div class="as-sub">' + sub + '</div></div>'
+        + '<button class="btn as-btn" type="button" data-action="as-open" data-sheet="' + sheet + '" aria-label="' + btn + ' ' + label.toLowerCase() + '">' + btn + '</button></div>';
+
+      const rows = makeRow('Two-factor login', mfaVal, mfaSub, mfaSheet, mfaBtn)
+        + makeRow('Signed-in devices', sessVal, sessSub, 'sessions', 'Manage');
+
+      h = h.replace(
+        'Your sign-in email, private phone and password.',
+        'Your sign-in email, phone, password, two-factor login and devices.'
+      );
+      const dataIdx = h.indexOf('data-sheet="data-export"');
+      if (dataIdx >= 0) {
+        const rowStart = h.lastIndexOf('<div class="as-row">', dataIdx);
+        if (rowStart >= 0) return h.slice(0, rowStart) + rows + h.slice(rowStart);
+      }
+      const secEnd = h.indexOf('</section>', h.indexOf('id="me-account-security"'));
+      return secEnd >= 0 ? h.slice(0, secEnd) + rows + h.slice(secEnd) : h;
+    } catch (e) { console.warn('v163 me card', e); return h; }
+  };
+  if (typeof VIEWS === 'object' && VIEWS) VIEWS.me = viewMe;
+
+  // ---- MFA Setup Sheet ----
+  function mfaSetupSheet() {
+    const closeBtn = '<button class="sheet-x" type="button" data-action="close-sheet" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>';
+    const isDemo = !LIVE;
+
+    if (MFA.setupStep === 'codes' && MFA.recoveryCodes.length) {
+      return '<div class="grab" aria-hidden="true"></div>'
+        + '<div class="as-sh-head"><div><h2>Save your recovery codes</h2><p class="xs muted">Two-factor login is now active</p></div>' + closeBtn + '</div>'
+        + '<div class="as-sheet mfa-sheet">'
+        + '<div class="mfa-ok-banner" role="status"><b>Two-factor login is on.</b> Save these 8 one-time recovery codes in a safe place. Each code works once if you lose your authenticator app.</div>'
+        + '<div class="mfa-codes" id="mfa-recovery-grid">' + MFA.recoveryCodes.map((c) => '<code>' + esc(c) + '</code>').join('') + '</div>'
+        + '<div class="de-acts">'
+        + '<div class="de-acts-row">'
+        + '<button class="btn as-cancel" type="button" data-action="mfa-copy-codes">Copy codes</button>'
+        + '<button class="btn as-cancel" type="button" data-action="mfa-save-codes">Save .txt</button>'
+        + '</div>'
+        + '<button class="btn gold block as-submit" type="button" data-action="close-sheet">I\u2019ve saved my codes</button>'
+        + '</div>'
+        + '<p class="xs muted de-foot">These codes won\u2019t be shown again. You can generate a fresh set anytime in Me \u2192 Account &amp; Security.</p>'
+        + '</div>';
+    }
+
+    return '<div class="grab" aria-hidden="true"></div>'
+      + '<div class="as-sh-head"><div><h2>Set up two-factor login</h2><p class="xs muted">Use any authenticator app (Apple Passwords, 1Password, Google Authenticator)</p></div>' + closeBtn + '</div>'
+      + '<div class="as-sheet mfa-sheet">'
+      + (isDemo ? '<div class="as-demo" role="note">Demo mode \u2014 sign in to a real Kallus account to turn on two-factor login.</div>' : '')
+      + (MFA.setupErr ? '<div class="as-err" role="alert">' + esc(MFA.setupErr) + '</div>' : '')
+      + (MFA.setupBusy && !MFA.setupQr
+          ? '<div class="de-prog" role="status"><span class="as-spin dark" aria-hidden="true"></span><span>Generating your setup key\u2026</span></div>'
+          : MFA.setupQr
+            ? '<div class="mfa-qr-wrap"><img class="mfa-qr" src="' + esc(MFA.setupQr) + '" alt="Authenticator app QR code" width="180" height="180"></div>'
+              + '<div class="mfa-key-box">'
+              + '<div class="xs muted">Can\u2019t scan? Enter this key manually:</div>'
+              + '<div class="mfa-key-row"><code class="mfa-secret" id="mfa-secret-val">' + esc(formatSecret(MFA.setupSecret)) + '</code>'
+              + '<button class="btn small" type="button" data-action="mfa-copy-secret">Copy key</button></div>'
+              + (MFA.setupUri ? '<a class="btn small ghost block" style="margin-top:8px" href="' + esc(MFA.setupUri) + '">Open in authenticator app</a>' : '')
+              + '</div>'
+              + '<form data-form="mfa-verify-enroll" class="stack" style="gap:10px" novalidate>'
+              + '<div class="field"><label for="mfa-enroll-code">Enter the 6-digit code from your app</label>'
+              + '<input id="mfa-enroll-code" name="code" class="input mfa-code-in" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" required></div>'
+              + '<button class="btn gold block as-submit" id="mfa-enroll-btn" type="submit"' + (MFA.setupBusy ? ' disabled aria-busy="true"' : '') + '>'
+              + (MFA.setupBusy ? '<span class="as-spin" aria-hidden="true"></span><span>Verifying\u2026</span>' : 'Verify &amp; turn on') + '</button>'
+              + '<button class="btn ghost block as-cancel" type="button" data-action="close-sheet">Cancel</button>'
+              + '</form>'
+            : (!isDemo ? '<button class="btn gold block as-submit" type="button" data-action="mfa-retry-enroll">Try again</button>' : ''))
+      + '</div>';
+  }
+
+  // ---- MFA Manage Sheet ----
+  function mfaManageSheet() {
+    const closeBtn = '<button class="sheet-x" type="button" data-action="close-sheet" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>';
+    const totp = verifiedTotpFactor();
+
+    if (MFA.recoveryCodes.length) {
+      return '<div class="grab" aria-hidden="true"></div>'
+        + '<div class="as-sh-head"><div><h2>New recovery codes</h2><p class="xs muted">Previous unused codes are no longer valid</p></div>' + closeBtn + '</div>'
+        + '<div class="as-sheet mfa-sheet">'
+        + '<div class="mfa-codes" id="mfa-recovery-grid">' + MFA.recoveryCodes.map((c) => '<code>' + esc(c) + '</code>').join('') + '</div>'
+        + '<div class="de-acts">'
+        + '<div class="de-acts-row">'
+        + '<button class="btn as-cancel" type="button" data-action="mfa-copy-codes">Copy codes</button>'
+        + '<button class="btn as-cancel" type="button" data-action="mfa-save-codes">Save .txt</button>'
+        + '</div>'
+        + '<button class="btn gold block as-submit" type="button" data-action="mfa-codes-done">Done</button>'
+        + '</div>'
+        + '</div>';
+    }
+
+    return '<div class="grab" aria-hidden="true"></div>'
+      + '<div class="as-sh-head"><div><h2>Two-factor login</h2><p class="xs muted">Authenticator app protection</p></div>' + closeBtn + '</div>'
+      + '<div class="as-sheet mfa-sheet">'
+      + '<div class="mfa-ok-banner" role="status"><b>Active</b> \u00b7 Authenticator app' + (totp?.created_at ? ' added ' + esc(fmtDate(totp.created_at, { month: 'short', day: 'numeric', year: 'numeric' })) : '') + '</div>'
+      + (MFA.manageErr ? '<div class="as-err" role="alert">' + esc(MFA.manageErr) + '</div>' : '')
+      + '<div class="mfa-box">'
+      + '<div class="row between" style="gap:10px"><div><b class="sm">Recovery codes</b><div class="xs muted">' + MFA.recoveryRemaining + ' of 8 unused codes remaining</div></div>'
+      + '<button class="btn small" type="button" data-action="mfa-regen-codes"' + (MFA.manageBusy ? ' disabled' : '') + '>Regenerate</button></div>'
+      + '</div>'
+      + (MFA.unenrollOpen
+          ? '<form data-form="mfa-unenroll" class="mfa-box stack" style="gap:10px" novalidate>'
+            + '<div class="sm"><b>Confirm turning off two-factor login</b></div>'
+            + '<p class="xs muted" style="margin:0">Enter a current 6-digit code from your authenticator app to confirm.</p>'
+            + '<input id="mfa-unenroll-code" name="code" class="input mfa-code-in" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" required>'
+            + '<div class="de-acts-row">'
+            + '<button class="btn as-cancel" type="button" data-action="mfa-unenroll-cancel">Cancel</button>'
+            + '<button class="btn bad as-cancel" type="submit"' + (MFA.manageBusy ? ' disabled' : '') + '>' + (MFA.manageBusy ? 'Removing\u2026' : 'Turn off 2FA') + '</button>'
+            + '</div></form>'
+          : '<button class="btn ghost block as-cancel mfa-danger-btn" type="button" data-action="mfa-unenroll-open">Turn off two-factor login</button>')
+      + (MFA.recentEvents.length
+          ? '<div class="mfa-ev"><h4>Recent security activity</h4><ul>'
+            + MFA.recentEvents.slice(0, 5).map((ev) => '<li><span>' + esc(EVENT_LABELS[ev.event] || ev.event) + '</span><span class="xs muted">' + esc(relTime(ev.created_at)) + '</span></li>').join('')
+            + '</ul></div>'
+          : '')
+      + '</div>';
+  }
+
+  // ---- Signed-In Devices Sheet ----
+  function sessionsSheet() {
+    const closeBtn = '<button class="sheet-x" type="button" data-action="close-sheet" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>';
+    const isDemo = !LIVE;
+    const otherCount = SESS.rows.filter((r) => !r.is_current).length;
+
+    const listHtml = SESS.loading && !SESS.rows.length
+      ? '<div class="de-prog" role="status"><span class="as-spin dark" aria-hidden="true"></span><span>Loading active devices\u2026</span></div>'
+      : SESS.rows.length
+        ? '<ul class="sess-list">' + SESS.rows.map((r) => {
+            const ua = parseUserAgent(r.user_agent);
+            const activeAt = r.refreshed_at || r.updated_at || r.created_at;
+            return '<li class="sess-row">'
+              + '<div class="sess-main">'
+              + '<div class="sess-title"><b>' + esc(ua.device) + ' \u00b7 ' + esc(ua.browser) + '</b>'
+              + (r.is_current ? ' <span class="mfa-pill on">This device</span>' : '')
+              + (r.aal === 'aal2' ? ' <span class="mfa-pill">2FA</span>' : '')
+              + '</div>'
+              + '<div class="xs muted">Last active ' + esc(relTime(activeAt)) + ' \u00b7 Signed in ' + esc(fmtDate(r.created_at, { month: 'short', day: 'numeric' })) + '</div>'
+              + '</div></li>';
+          }).join('') + '</ul>'
+        : '<p class="xs muted">No active sessions found.</p>';
+
+    return '<div class="grab" aria-hidden="true"></div>'
+      + '<div class="as-sh-head"><div><h2>Signed-in devices</h2><p class="xs muted">Devices currently signed in to your Kallus account</p></div>' + closeBtn + '</div>'
+      + '<div class="as-sheet mfa-sheet">'
+      + (isDemo ? '<div class="as-demo" role="note">Demo mode \u2014 sign in to a real Kallus account to manage devices.</div>' : '')
+      + (SESS.err ? '<div class="as-err" role="alert">' + esc(SESS.err) + '</div>' : '')
+      + (!isDemo ? listHtml : '')
+      + (!isDemo ? '<div class="de-acts">'
+        + '<button class="btn gold block as-submit" type="button" data-action="sess-signout-others"' + (SESS.busy || otherCount === 0 ? ' disabled' : '') + '>'
+        + (SESS.busy ? 'Signing out\u2026' : (otherCount > 0 ? 'Sign out ' + otherCount + ' other device' + (otherCount === 1 ? '' : 's') : 'No other devices signed in')) + '</button>'
+        + (SESS.confirmAll
+            ? '<div class="mfa-box stack" style="gap:8px"><div class="xs"><b>Sign out everywhere?</b> This will sign you out on this device too.</div>'
+              + '<div class="de-acts-row"><button class="btn as-cancel" type="button" data-action="sess-cancel-all">Cancel</button>'
+              + '<button class="btn bad as-cancel" type="button" data-action="sess-signout-all"' + (SESS.busy ? ' disabled' : '') + '>Sign out all</button></div></div>'
+            : '<button class="btn ghost block as-cancel mfa-danger-btn" type="button" data-action="sess-ask-all"' + (SESS.busy ? ' disabled' : '') + '>Sign out everywhere</button>')
+        + '</div>' : '')
+      + '</div>';
+  }
+
+  // ---- MFA Login Challenge View (AAL1 -> AAL2) ----
+  function viewMfa() {
+    const email = S.session?.user?.email || '';
+    const isRec = MFA.challengeMode === 'recovery';
+    return '<div class="auth-wrap"><section class="card auth-card mfa-chal-card">'
+      + '<div class="auth-brand"><svg width="26" height="26" aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></div>'
+      + '<h1 style="margin:10px 0 4px;font-size:22px">' + (isRec ? 'Use a recovery code' : 'Two-factor verification') + '</h1>'
+      + '<p class="sm muted" style="margin:0 0 16px">'
+      + (isRec
+          ? 'Enter one of the 8-character recovery codes you saved when turning on two-factor login. Using a recovery code resets 2FA so you can sign in and set it up again.'
+          : 'Enter the 6-digit code from your authenticator app' + (email ? ' for <b>' + esc(email) + '</b>' : '') + '.')
+      + '</p>'
+      + (MFA.challengeErr ? '<div class="as-err" role="alert" style="margin-bottom:12px">' + esc(MFA.challengeErr) + '</div>' : '')
+      + (isRec
+          ? '<form data-form="mfa-recovery-login" class="stack" style="gap:12px" novalidate>'
+            + '<div class="field"><label for="mfa-rec-in">Recovery code</label>'
+            + '<input id="mfa-rec-in" name="code" class="input mfa-code-in" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX" required></div>'
+            + '<button class="btn gold block as-submit" type="submit"' + (MFA.challengeBusy ? ' disabled aria-busy="true"' : '') + '>'
+            + (MFA.challengeBusy ? '<span class="as-spin" aria-hidden="true"></span><span>Checking\u2026</span>' : 'Verify recovery code') + '</button>'
+            + '<button class="btn ghost block as-cancel" type="button" data-action="mfa-mode-totp">Use authenticator app instead</button>'
+            + '</form>'
+          : '<form data-form="mfa-challenge-login" class="stack" style="gap:12px" novalidate>'
+            + '<div class="field"><label for="mfa-chal-in">6-digit authenticator code</label>'
+            + '<input id="mfa-chal-in" name="code" class="input mfa-code-in" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" required></div>'
+            + '<button class="btn gold block as-submit" type="submit"' + (MFA.challengeBusy ? ' disabled aria-busy="true"' : '') + '>'
+            + (MFA.challengeBusy ? '<span class="as-spin" aria-hidden="true"></span><span>Verifying\u2026</span>' : 'Verify') + '</button>'
+            + '<button class="btn ghost block as-cancel" type="button" data-action="mfa-mode-recovery">Lost your authenticator? Use a recovery code</button>'
+            + '</form>')
+      + '<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">'
+      + '<button class="btn ghost block as-cancel" type="button" data-action="sign-out">Sign out</button>'
+      + '</div></section></div>';
+  }
+  if (typeof VIEWS === 'object' && VIEWS) VIEWS.mfa = viewMfa;
+
+  // Hook renderSheet
+  const rs163 = renderSheet;
+  renderSheet = function (s) {
+    if (s?.key === 'mfa-setup') return mfaSetupSheet();
+    if (s?.key === 'mfa-manage') return mfaManageSheet();
+    if (s?.key === 'sessions') return sessionsSheet();
+    return rs163.apply(this, arguments);
+  };
+
+  // Hook as-open for mfa-setup, mfa-manage, sessions
+  const prevAsOpen163 = ACTIONS['as-open'];
+  ACTIONS['as-open'] = (d) => {
+    if (d?.sheet === 'mfa-setup') {
+      MFA.setupStep = 'enroll';
+      MFA.setupErr = '';
+      MFA.recoveryCodes = [];
+      sheetKey = null;
+      setState((s) => { s.sheet = { key: 'mfa-setup' }; });
+      if (LIVE) startMfaEnroll();
+      return;
+    }
+    if (d?.sheet === 'mfa-manage') {
+      MFA.manageErr = '';
+      MFA.unenrollOpen = false;
+      MFA.recoveryCodes = [];
+      sheetKey = null;
+      setState((s) => { s.sheet = { key: 'mfa-manage' }; });
+      if (LIVE) loadMfaStatus(true);
+      return;
+    }
+    if (d?.sheet === 'sessions') {
+      SESS.err = '';
+      SESS.confirmAll = false;
+      sheetKey = null;
+      setState((s) => { s.sheet = { key: 'sessions' }; });
+      if (LIVE) loadSessions(true);
+      return;
+    }
+    return prevAsOpen163 ? prevAsOpen163(d) : setState((s) => { s.sheet = { key: d.sheet }; });
+  };
+
+  function copyText(txt, btn, label) {
+    try {
+      navigator.clipboard.writeText(txt).then(() => { if (btn) flashCopied(btn); toast(label || 'Copied'); }).catch(() => toast('Select and copy manually.', true));
+    } catch { toast('Select and copy manually.', true); }
+  }
+
+  Object.assign(ACTIONS, {
+    'mfa-retry-enroll': () => { if (LIVE) startMfaEnroll(); },
+    'mfa-copy-secret': (_d, el) => { if (MFA.setupSecret) copyText(MFA.setupSecret, el, 'Setup key copied'); },
+    'mfa-copy-codes': (_d, el) => { if (MFA.recoveryCodes.length) copyText('Kallus Recovery Codes\n' + MFA.recoveryCodes.join('\n'), el, 'Recovery codes copied'); },
+    'mfa-save-codes': async () => {
+      if (!MFA.recoveryCodes.length) return;
+      const body = 'KALLUS TWO-FACTOR RECOVERY CODES\nKeep these in a safe place. Each code works once.\n\n' + MFA.recoveryCodes.join('\n') + '\n';
+      const isIosPwa = !!(navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches && /iPhone|iPad|iPod/i.test(navigator.userAgent || '')));
+      if (isIosPwa && typeof navigator.share === 'function') {
+        try {
+          const f = new File([body], 'kallus-recovery-codes.txt', { type: 'text/plain' });
+          if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [f] })) {
+            await navigator.share({ files: [f], title: 'Kallus Recovery Codes' });
+            toast('Recovery codes shared');
+            return;
+          }
+          await navigator.share({ title: 'Kallus Recovery Codes', text: body });
+          toast('Recovery codes shared');
+          return;
+        } catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+      download('kallus-recovery-codes.txt', body, 'text/plain;charset=utf-8');
+      toast('Recovery codes saved');
+    },
+    'mfa-codes-done': () => { MFA.recoveryCodes = []; rerenderSheet(); },
+    'mfa-regen-codes': async () => {
+      const sb = sbClient(); if (!sb || MFA.manageBusy) return;
+      MFA.manageBusy = true; MFA.manageErr = ''; rerenderSheet();
+      try {
+        const { data, error } = await sb.rpc('generate_mfa_recovery_codes');
+        if (error) throw error;
+        MFA.recoveryCodes = Array.isArray(data) ? data : [];
+        MFA.recoveryRemaining = MFA.recoveryCodes.length;
+        loadMfaStatus(true);
+      } catch (e) {
+        MFA.manageErr = e?.message || 'Couldn\u2019t generate new recovery codes.';
+      } finally {
+        MFA.manageBusy = false; rerenderSheet();
+      }
+    },
+    'mfa-unenroll-open': () => { MFA.unenrollOpen = true; MFA.manageErr = ''; rerenderSheet(); },
+    'mfa-unenroll-cancel': () => { MFA.unenrollOpen = false; MFA.manageErr = ''; rerenderSheet(); },
+    'mfa-mode-recovery': () => { MFA.challengeMode = 'recovery'; MFA.challengeErr = ''; render(); },
+    'mfa-mode-totp': () => { MFA.challengeMode = 'totp'; MFA.challengeErr = ''; render(); },
+    'sess-signout-others': async () => {
+      const sb = sbClient(); if (!sb || SESS.busy) return;
+      SESS.busy = true; SESS.err = ''; rerenderSheet();
+      try {
+        const { error } = await sb.auth.signOut({ scope: 'others' });
+        if (error) throw error;
+        try { await sb.rpc('log_my_security_event', { p_event: 'sessions_signed_out_others' }); } catch {}
+        toast('Signed out all other devices');
+        await loadSessions(true);
+      } catch (e) {
+        SESS.err = e?.message || 'Couldn\u2019t sign out other devices.';
+      } finally {
+        SESS.busy = false; rerenderSheet();
+      }
+    },
+    'sess-ask-all': () => { SESS.confirmAll = true; rerenderSheet(); },
+    'sess-cancel-all': () => { SESS.confirmAll = false; rerenderSheet(); },
+    'sess-signout-all': async () => {
+      const sb = sbClient(); if (!sb || SESS.busy) return;
+      SESS.busy = true; SESS.err = ''; rerenderSheet();
+      try {
+        try { await sb.rpc('log_my_security_event', { p_event: 'sessions_signed_out_all' }); } catch {}
+        purgeAllDrafts();
+        swrPurgeAll();
+        await sb.auth.signOut({ scope: 'global' });
+        S.sheet = null;
+        toast('Signed out everywhere');
+      } catch (e) {
+        SESS.busy = false;
+        SESS.err = e?.message || 'Couldn\u2019t sign out everywhere.';
+        rerenderSheet();
+      }
+    },
+  });
+
+  Object.assign(FORMS, {
+    'mfa-verify-enroll': async (fd) => {
+      const sb = sbClient(); if (!sb || MFA.setupBusy || !MFA.setupFactorId) return;
+      const code = String(fd.get('code') || '').replace(/\D+/g, '');
+      if (code.length !== 6) { MFA.setupErr = 'Enter the 6-digit code from your authenticator app.'; rerenderSheet(); return; }
+      MFA.setupBusy = true; MFA.setupErr = ''; rerenderSheet();
+      try {
+        const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: MFA.setupFactorId, code });
+        if (error) throw error;
+        const { data: sessData } = await sb.auth.getSession();
+        if (sessData?.session) { S.session = sessData.session; S.mfaPending = false; S.mfaCheckedFor = sessData.session.access_token; }
+        try { await sb.rpc('log_my_security_event', { p_event: 'mfa_enrolled', p_meta: { method: 'totp' } }); } catch {}
+        let codes = [];
+        try { const rc = await sb.rpc('generate_mfa_recovery_codes'); if (!rc.error && Array.isArray(rc.data)) codes = rc.data; } catch {}
+        MFA.recoveryCodes = Array.isArray(codes) ? codes : [];
+        MFA.setupStep = MFA.recoveryCodes.length ? 'codes' : 'enroll';
+        await loadMfaStatus(true);
+        if (!MFA.recoveryCodes.length) { S.sheet = null; render(); toast('Two-factor login turned on'); }
+        else rerenderSheet();
+      } catch (e) {
+        MFA.setupErr = 'That code didn\u2019t work. Check the time on your device and try the current 6-digit code.';
+        rerenderSheet();
+      } finally {
+        MFA.setupBusy = false;
+        if (S.sheet?.key === 'mfa-setup') rerenderSheet();
+      }
+    },
+    'mfa-unenroll': async (fd) => {
+      const sb = sbClient(); const totp = verifiedTotpFactor();
+      if (!sb || !totp || MFA.manageBusy) return;
+      const code = String(fd.get('code') || '').replace(/\D+/g, '');
+      if (code.length !== 6) { MFA.manageErr = 'Enter the 6-digit code from your authenticator app to confirm.'; rerenderSheet(); return; }
+      MFA.manageBusy = true; MFA.manageErr = ''; rerenderSheet();
+      try {
+        // Re-verify fresh TOTP code before unenrolling
+        const { error: ve } = await sb.auth.mfa.challengeAndVerify({ factorId: totp.id, code });
+        if (ve) throw new Error('That code didn\u2019t work. Try the current 6-digit code.');
+        const { error: ue } = await sb.auth.mfa.unenroll({ factorId: totp.id });
+        if (ue) throw ue;
+        try { await sb.rpc('clear_mfa_recovery_codes'); } catch {}
+        try { await sb.rpc('log_my_security_event', { p_event: 'mfa_unenrolled', p_meta: { method: 'totp' } }); } catch {}
+        await sb.auth.refreshSession().catch(() => {});
+        const { data: sessData } = await sb.auth.getSession();
+        if (sessData?.session) { S.session = sessData.session; S.mfaPending = false; S.mfaCheckedFor = sessData.session.access_token; }
+        MFA.unenrollOpen = false;
+        await loadMfaStatus(true);
+        S.sheet = null;
+        render();
+        toast('Two-factor login turned off');
+      } catch (e) {
+        MFA.manageErr = e?.message || 'Couldn\u2019t turn off two-factor login.';
+        rerenderSheet();
+      } finally {
+        MFA.manageBusy = false;
+        if (S.sheet?.key === 'mfa-manage') rerenderSheet();
+      }
+    },
+    'mfa-challenge-login': async (fd) => {
+      const sb = sbClient(); if (!sb || MFA.challengeBusy) return;
+      const code = String(fd.get('code') || '').replace(/\D+/g, '');
+      if (code.length !== 6) { MFA.challengeErr = 'Enter the 6-digit code from your authenticator app.'; render(); return; }
+      MFA.challengeBusy = true; MFA.challengeErr = ''; render();
+      try {
+        const { data: fl, error: fle } = await sb.auth.mfa.listFactors();
+        if (fle) throw fle;
+        const totp = (fl?.totp || []).find((f) => f.status === 'verified') || (fl?.all || []).find((f) => f.factor_type === 'totp' && f.status === 'verified');
+        if (!totp) throw new Error('No authenticator app found for this account.');
+        const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: totp.id, code });
+        if (error) throw error;
+        const { data: sessData } = await sb.auth.getSession();
+        if (sessData?.session) { S.session = sessData.session; S.mfaPending = false; S.mfaCheckedFor = sessData.session.access_token; }
+        MFA.challengeMode = 'totp';
+        MFA.challengeErr = '';
+        go(takeNext() || '#/proof');
+      } catch {
+        MFA.challengeErr = 'That code didn\u2019t work. Check your authenticator app and try again.';
+        render();
+      } finally {
+        MFA.challengeBusy = false;
+        if (S.route === 'mfa') render();
+      }
+    },
+    'mfa-recovery-login': async (fd) => {
+      const sb = sbClient(); if (!sb || MFA.challengeBusy) return;
+      const code = String(fd.get('code') || '').trim();
+      if (!code) { MFA.challengeErr = 'Enter one of your recovery codes.'; render(); return; }
+      MFA.challengeBusy = true; MFA.challengeErr = ''; render();
+      try {
+        const tok = (await sb.auth.getSession()).data.session?.access_token;
+        if (!tok) throw new Error('Sign in again first.');
+        const resp = await fetch(CONFIG.supabaseUrl + '/functions/v1/kallus-account', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok, apikey: CONFIG.supabaseKey },
+          body: JSON.stringify({ action: 'use_recovery_code', code }),
+        });
+        const j = await resp.json().catch(() => ({}));
+        if (!resp.ok || !j?.ok) throw new Error(j?.error || 'That recovery code isn\u2019t valid.');
+        const { data: ref } = await sb.auth.refreshSession();
+        if (ref?.session) { S.session = ref.session; S.mfaPending = false; S.mfaCheckedFor = ref.session.access_token; }
+        MFA.challengeMode = 'totp';
+        MFA.challengeErr = '';
+        MFA.loadedFor = null;
+        toast('Recovery code accepted. Set up 2FA again in Me \u2192 Account & Security.');
+        go(takeNext() || '#/proof');
+      } catch (e) {
+        MFA.challengeErr = e?.message || 'That recovery code isn\u2019t valid.';
+        render();
+      } finally {
+        MFA.challengeBusy = false;
+        if (S.route === 'mfa') render();
+      }
+    },
+  });
+})();
+
