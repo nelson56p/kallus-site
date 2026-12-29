@@ -6,165 +6,294 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; style-src 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="theme-color" content="#0A0A0C">
 <meta name="color-scheme" content="light">
-<title>FERPA Data Processing &amp; Privacy Agreement (Template) · Kallus</title>
-<meta name="description" content="Draft FERPA Data Processing and Privacy Agreement template for trade schools and CTE programs piloting Kallus. Pending attorney review.">
+<title>Student Data Privacy Agreement (FERPA / SDPC NDPA-Aligned Template) · Kallus</title>
+<meta name="description" content="SDPC NDPA-aligned FERPA Data Processing and Student Data Privacy Agreement template with Exhibits A through H for trade schools, technical colleges, and CTE programs evaluating Kallus. Pending attorney review.">
 <link rel="canonical" href="https://kallus.app/ferpa-dpa">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <style>/* v134: self-hosted Inter (SIL OFL 1.1, see /fonts/OFL-LICENSES.txt) */
-@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("/fonts/inter-latin-wght-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}</style>
-<style>
-:root{--bg:#f2f3f5;--card:#fff;--gold:#1f2329;--gold-t:#1f2329;--ink:#0a0a0c;--muted:#4b525c;--line:#d8dce2}
+@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("/fonts/inter-latin-wght-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root{--bg:#f2f3f5;--card:#fff;--gold:#1f2329;--gold-t:#1f2329;--ink:#0a0a0c;--muted:#4b525c;--line:#d8dce2;--soft:#f7f8fa}
 *{box-sizing:border-box}
 html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
-main{max-width:720px;margin:0 auto}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px max(28px,env(safe-area-inset-bottom));-webkit-text-size-adjust:100%}
+main{max-width:760px;margin:0 auto}
 .top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 16px}
 .brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:800;letter-spacing:.18em;font-size:15px}
 .brand img{width:32px;height:32px;border-radius:8px}
 .back{color:var(--gold-t);font-weight:600;text-decoration:none;font-size:15px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 18px;margin:0 0 14px}
-h1{font-size:26px;line-height:1.2;margin:0 0 6px}
-h2{font-size:18px;margin:22px 0 6px}
-h2:first-child{margin-top:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 22px;margin:0 0 14px}
+h1{font-size:26px;line-height:1.22;margin:0 0 8px;letter-spacing:-.015em}
+h2{font-size:18px;line-height:1.3;margin:26px 0 8px;padding-top:14px;border-top:1px solid #eceff3}
+h2:first-of-type{border-top:none;padding-top:0}
+h3{font-size:15.5px;line-height:1.35;margin:16px 0 6px;color:var(--ink)}
 p,li{color:#1c1f24}
-ul{padding-left:20px;margin:6px 0}
-li{margin:4px 0}
+p{margin:8px 0}
+ul,ol{padding-left:20px;margin:8px 0}
+li{margin:5px 0}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px;background:#eef0f4;padding:1px 5px;border-radius:4px;word-break:break-word}
 .muted{color:var(--muted);font-size:14px}
-a{color:var(--gold-t)}
-.callout{background:#e8ebef;border:1px solid #c9cfd8;border-radius:12px;padding:12px 14px;margin:10px 0}
-table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--muted);font-weight:600}
-.legal{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;font-size:14px;margin:18px 0 6px}
-.legal a{font-weight:600;text-decoration:none}
-.btn{display:inline-block;background:var(--gold-t);color:#fff;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:12px}
-</style>
-<style>
-.badge-warn{display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:4px 10px;border-radius:999px;margin-bottom:10px}
+.sm{font-size:14.5px}
+a{color:var(--gold-t);text-underline-offset:2px}
+.callout{background:#eef1f5;border:1px solid #cbd2dc;border-radius:12px;padding:13px 15px;margin:12px 0 16px;font-size:15px}
+.badge-warn{display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:4px 10px;border-radius:999px;margin-bottom:10px}
 .warn-box{background:#fffbeb;border:1px solid #f59e0b;border-left:4px solid #d97706;border-radius:10px;padding:14px 16px;margin:14px 0 18px;font-size:14.5px;color:#78350f}
 .warn-box b{color:#78350f}
 .actions{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 20px}
-.btn-ghost{display:inline-block;background:#fff;color:var(--ink);border:1px solid var(--line);text-decoration:none;font-weight:700;padding:11px 16px;border-radius:12px}
-.sig-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:16px}
-.sig-box{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--bg)}
-.sig-line{border-bottom:1px solid #a1a1aa;height:28px;margin:8px 0 6px}
-*{box-sizing:border-box}a,code{overflow-wrap:anywhere}.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:12px 0 16px}
-.tbl-wrap table{margin:0;width:100%}
-@media (max-width:640px){
+.btn{display:inline-block;background:var(--gold-t);color:#fff;text-decoration:none;font-weight:700;font-size:14.5px;padding:11px 16px;border-radius:11px}
+.btn-ghost{display:inline-block;background:#fff;color:var(--ink);border:1px solid var(--line);text-decoration:none;font-weight:600;font-size:14.5px;padding:10px 15px;border-radius:11px}
+.tbl-wrap{overflow-x:auto;margin:10px 0 14px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;background:var(--soft)}
+.toc{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 28px;padding-left:0;list-style-position:inside;margin:10px 0 14px;font-size:14.5px}
+.toc a{text-decoration:none;font-weight:500}
+.toc a:hover{text-decoration:underline}
+.glance{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:14px 0 16px}
+.glance h2{margin:0 0 6px;padding:0;border:none;font-size:16px}
+.caps{font-size:14px;line-height:1.55;letter-spacing:.01em;text-transform:uppercase;color:#111318}
+.exhibit{border:1px solid var(--line);border-radius:12px;padding:16px 16px;margin:16px 0;background:#fcfcfd}
+.exhibit h2{margin-top:0;padding-top:0;border-top:none;font-size:17px}
+.ex-tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#374151;background:#e5e7eb;padding:3px 8px;border-radius:6px;margin-bottom:6px}
+.sig-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.sig-box{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--soft)}
+.sig-line{border-bottom:1px solid var(--ink);height:26px;margin:8px 0 4px}
+.legal{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;font-size:14px;margin:18px 0 6px}
+.legal a{font-weight:600;text-decoration:none}
+@media (max-width:600px){
+  .card{padding:18px 15px}
+  h1{font-size:23px}
   .sig-grid{grid-template-columns:1fr}
-  .tbl-wrap table,.tbl-wrap tbody,.tbl-wrap tr,.tbl-wrap td{display:block;width:100%}
-  .tbl-wrap tr:first-child{display:none}
-  .tbl-wrap tr{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:var(--bg)}
-  .tbl-wrap td{border:0;padding:4px 0;font-size:13.5px}
-  .tbl-wrap td::before{content:attr(data-lbl);display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:2px}
+  table,thead,tbody,th,td,tr{display:block;width:100%}
+  tr:first-child{display:none}
+  tr{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:#fff}
+  td{border:none;padding:4px 0;font-size:14px}
+  td::before{content:attr(data-lbl);display:block;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:2px}
 }
 @media print{
-  body{background:#fff;font-size:11.5px;line-height:1.48}
-  main{max-width:none;padding:0}
-  .top,.actions,.legal,.no-print{display:none!important}
-  .card{border:none;box-shadow:none;padding:0}
-  h2{page-break-after:avoid;margin-top:16px}
-  .sig-box,table{page-break-inside:avoid}
-}
-</style>
+  @page{margin:0.65in 0.6in}
+  body{background:#fff;padding:0;font-size:10.5pt;line-height:1.45}
+  main{max-width:none}
+  .top,.no-print,.legal{display:none!important}
+  .card{border:none;padding:0;margin:0}
+  .exhibit{break-inside:avoid;border:1px solid #cbd2dc;padding:12px 14px;margin:12px 0;background:#fff}
+  .sig-grid{break-inside:avoid;grid-template-columns:1fr 1fr}
+  h1{font-size:18pt}
+  h2{font-size:12.5pt;margin:14pt 0 5pt;padding-top:8pt;break-after:avoid}
+  h3{font-size:11pt;margin:10pt 0 4pt;break-after:avoid}
+  table{font-size:9.5pt}
+  tr{break-inside:avoid}
+  a{color:#0a0a0c;text-decoration:none}
+}</style>
 </head>
 <body>
 <main>
 <div class="top"><a class="brand" href="/"><img src="/icon-192.png" alt="" width="32" height="32">KALLUS</a><a class="back" href="/schools">For Trade Schools ›</a></div>
 <article class="card">
-<span class="badge-warn">Template · Pending Attorney Review</span>
-<h1>FERPA Data Processing &amp; Privacy Agreement (Template)</h1>
-<p class="muted">Template version 1.0 · Prepared December 28, 2026 · Operator: <b>Kallus LLC</b> (Montana Secretary of State filing <code>C1704345</code>, Bozeman, Montana, USA).</p>
+<span class="badge-warn">Template v2.0 · Pending Attorney Review</span>
+<h1>Student Data Privacy Agreement (FERPA &amp; SDPC NDPA-Aligned Template)</h1>
+<p class="muted">Template version 2.0 · Prepared December 28, 2026 · Operator: <b>Kallus LLC</b> (Montana Secretary of State filing <code>C1704345</code>, formation/filing status in progress; founded by Preston Nelson, Bozeman, Montana, USA).</p>
 
 <div class="warn-box">
-  <b>Notice — Template Pending Legal Review:</b> This document is a working draft template provided to help trade schools, technical colleges, and Career &amp; Technical Education (CTE) programs evaluate Kallus. It has <b>not yet been finalized by legal counsel</b> and should be reviewed by qualified education-privacy attorneys for both parties before execution.
+  <b>Notice — Template Pending Attorney Review:</b> This document is a draft Student Data Privacy Agreement (“DPA”) structured to mirror the <b>Student Data Privacy Consortium (SDPC) National Data Privacy Agreement (NDPA v1/v2)</b> framework (Standard Clauses plus Exhibits A–H) so trade schools, technical colleges, and Career &amp; Technical Education (CTE) programs can review Kallus rapidly. It is original text provided for evaluation only, has <b>not yet been finalized by legal counsel</b>, and must be reviewed by qualified education-privacy counsel for both parties before execution. <b>Using the official SDPC NDPA?</b> Schools and districts that prefer to execute the official SDPC NDPA standard form may do so directly and attach Kallus’s Exhibits A, B, D, F, and H below.
 </div>
 
 <div class="actions no-print">
   <a class="btn" href="/kallus-ferpa-dpa-template.pdf" download="Kallus-FERPA-DPA-Template.pdf">Download PDF Template</a>
   <a class="btn-ghost" href="/subprocessors">View Subprocessors</a>
   <a class="btn-ghost" href="/privacy">Privacy Policy</a>
+  <a class="btn-ghost" href="/terms">Terms of Service</a>
 </div>
 
-<h2>1. Parties &amp; Purpose</h2>
-<p>This Data Processing and Privacy Agreement (“Agreement”) is entered into between <b>[School / Institution Name]</b> (“Institution”) and <b>Kallus LLC</b>, a Montana limited liability company (Montana filing <code>C1704345</code>, Bozeman, Montana) (“Provider”), operator of the Kallus web and mobile platform at <code>kallus.app</code> (“Service”). This Agreement governs the handling of any student data associated with Institution-sponsored cohorts or instructor endorsements on the Service.</p>
+<div class="glance no-print">
+<h2>Structure at a Glance (SDPC NDPA-Aligned)</h2>
+<ol class="toc">
+  <li><a href="#s1">Article I: Parties, Purpose &amp; Architecture</a></li>
+  <li><a href="#s2">Article II: FERPA, PPRA, COPPA &amp; Eligible Students</a></li>
+  <li><a href="#s3">Article III: Ownership &amp; Control of Student Data</a></li>
+  <li><a href="#s4">Article IV: Strict Prohibitions (No Sale, Ads, AI Training)</a></li>
+  <li><a href="#s5">Article V: Subprocessors &amp; Flow-Down</a></li>
+  <li><a href="#s6">Article VI: Data Security, Privacy Controls &amp; Audit</a></li>
+  <li><a href="#s7">Article VII: Breach Notification &amp; Incident Response</a></li>
+  <li><a href="#s8">Article VIII: Student Rights, Return &amp; Destruction</a></li>
+  <li><a href="#s9">Article IX: Term, Governing Law &amp; Signatures</a></li>
+  <li><a href="#ex-a">Exhibits A–H (Services, Data, Destruction, Security, State &amp; CTE Addenda)</a></li>
+</ol>
+</div>
 
-<h2>2. Student-Owned Account Architecture (Zero Roster Uploads)</h2>
+<h2 id="s1">Article I. Parties, Purpose &amp; Student-Owned Architecture</h2>
+<p>This Student Data Privacy Agreement (“DPA” or “Agreement”) is entered into as of the Effective Date set forth below by and between <b>[Local Education Agency / Trade School / Technical College Name]</b> (“Institution” or “LEA”) and <b>Kallus LLC</b> (Montana Secretary of State filing <code>C1704345</code>, Bozeman, Montana, USA) (“Provider”), operator of the Kallus web and mobile platform at <code>kallus.app</code> and iOS App Store ID <code>6762303525</code> (“Service”).</p>
 <ul>
-  <li><b>No bulk student record transfers:</b> Kallus does not require or accept bulk SIS exports, Social Security numbers, student ID numbers, grades, disciplinary files, or financial aid records.</li>
-  <li><b>Student-initiated accounts:</b> Students voluntarily create and own their own Kallus Passport accounts (confirming age 18+, or 16–17 with parent/guardian agreement to the <a href="/terms">Terms of Service</a> and <a href="/privacy">Privacy Policy</a>) and join a class cohort via QR code or invite link.</li>
-  <li><b>Portability after graduation:</b> Because the account belongs to the student, their work Passport and earned instructor endorsements remain portable after graduation without ongoing school dependency.</li>
+  <li><b>Zero bulk SIS or roster uploads:</b> Kallus is designed around student-owned accounts. Institution is never required to—and must not—upload bulk Student Information System (SIS) exports, Social Security numbers, state student IDs, grades, GPA, disciplinary records, IEP/504 files, health/medical records, or financial aid records to Kallus.</li>
+  <li><b>Student-initiated accounts:</b> Students voluntarily create and own their own Kallus Passport accounts (confirming age 18+, or age 16–17 with parent/legal guardian review and agreement to the <a href="/terms">Terms of Service</a> and <a href="/privacy">Privacy Policy</a>) and join an Institution-sponsored class cohort (“School Cohort”) via QR code, private invite link, or instructor-approved join request.</li>
+  <li><b>Portability after graduation:</b> Because each Passport belongs to the student, the student’s personal work photos, tools, credentials, and earned instructor endorsements remain portable after graduation without ongoing school dependency or vendor lock-in.</li>
 </ul>
 
-<h2>3. FERPA Designation &amp; Scope</h2>
-<p>To the extent any cohort roster membership, school-verified cohort metadata, or instructor skill endorsement created on the Service constitutes an “education record” under the Family Educational Rights and Privacy Act (20 U.S.C. § 1232g; 34 CFR Part 99) (“FERPA”), Institution designates Provider as a “School Official” with a legitimate educational interest under 34 CFR § 99.31(a)(1)(i)(B). Provider agrees that with respect to such Institution-controlled education records:</p>
+<h2 id="s2">Article II. Statutory Compliance (FERPA, PPRA, COPPA &amp; Eligible Students)</h2>
 <ul>
-  <li>Provider remains under the direct control of Institution regarding the use and maintenance of those records.</li>
-  <li>Provider uses such records solely to deliver the Service for Institution’s program and will not re-disclose personally identifiable information from education records to third parties except as permitted by FERPA (34 CFR § 99.33) or directed by the eligible student / parent.</li>
-  <li>Institution instructors may revoke any instructor endorsement they issued at any time directly inside the Service.</li>
+  <li><b>FERPA School Official designation (20 U.S.C. § 1232g; 34 CFR § 99.31(a)(1)(i)(B)):</b> To the extent any School Cohort membership metadata, school-verified cohort badge, or instructor skill endorsement created on the Service constitutes an “education record” under FERPA (“Institution Records”), Institution designates Provider as a “School Official” with a legitimate educational interest. With respect to Institution Records, Provider: (a) performs an institutional service or function for which Institution would otherwise use employees; (b) remains under the direct control of Institution with respect to the use and maintenance of Institution Records; and (c) will use Institution Records solely to provide the Service for Institution’s program and will not re-disclose personally identifiable information (“PII”) from Institution Records to third parties except as authorized by Institution, permitted by FERPA (34 CFR § 99.33), or directed by the Eligible Student or parent/legal guardian.</li>
+  <li><b>Eligible Students (18+ and Postsecondary / Adult CTE, 34 CFR § 99.3 &amp; § 99.5):</b> Under FERPA, when a student reaches 18 years of age or attends an institution of postsecondary education (including adult trade schools, technical colleges, and apprenticeship programs), FERPA rights transfer from the parent to the <b>Eligible Student</b>. Where Institution serves Eligible Students, those students exercise direct control over their Kallus Passports, privacy toggles, employer roster opt-in, data export, and account deletion.</li>
+  <li><b>PPRA (20 U.S.C. § 1232h):</b> Provider does not administer surveys, analyses, or evaluations concerning protected topics under the Protection of Pupil Rights Amendment, and does not collect Student Data for marketing or commercial sales.</li>
+  <li><b>COPPA (15 U.S.C. § 6501 et seq.) &amp; Age Policy:</b> Public signup on Kallus is strictly <b>18 and older</b>. Individuals aged <b>16–17</b> may join only through a valid, active School Cohort private invite link or QR code with parent/legal guardian review and agreement (enforced server-side), and automatically receive private-by-default Passport visibility and direct messages restricted to shared School Cohort members. Kallus is not directed to children under 13 and does not knowingly permit anyone under 16. Provider does not knowingly collect personal information from anyone under 16 and will promptly delete any account identified as belonging to a person under 16.</li>
+  <li><b>State Student Privacy Laws:</b> Provider complies with applicable state student data privacy statutes to the extent applicable to Institution’s program, including the Montana Pupil Online Personal Information Protection Act (Mont. Code Ann. §§ 20-7-1323 to 20-7-1326) and California SOPIPA / AB 1584 (Cal. Bus. &amp; Prof. Code § 22584; Cal. Educ. Code § 49073.1), as further detailed in <b>Exhibit G</b>.</li>
 </ul>
 
-<h2>4. Strict Prohibitions</h2>
-<p>Provider will <b>never</b>:</p>
+<h2 id="s3">Article III. Data Ownership, Cohort Privacy &amp; Control</h2>
 <ul>
-  <li>Sell, rent, or trade student personal data or education records.</li>
-  <li>Use student data for targeted advertising, behavioral profiling, or third-party ad tracking.</li>
-  <li>Use student photos, posts, or cohort records to train external or third-party AI models. (Optional in-app AI caption/tool helpers are off by default, require explicit user opt-in, and run statelessly on Cloudflare Workers AI with zero data retention.)</li>
+  <li><b>Ownership:</b> As between Institution and Provider, all Institution Records remain the sole property of Institution, and all student-created Passport content remains owned by the student. Provider acquires no ownership interest in Institution Records or Student Data.</li>
+  <li><b>Private employer roster by default:</b> School Cohort employer rosters are <b>private by default</b> (<code>public_roster = false</code>). No student appears on a shareable employer roster link unless the cohort is enabled by the instructor and the individual student explicitly opts in.</li>
+  <li><b>Crew-only privacy &amp; join approval:</b> School Cohorts configured as “Crew only” restrict cohort posts to approved members and require instructor/owner approval or a private owner-issued invite link to join, preventing unauthorized strangers from viewing private class work.</li>
+  <li><b>Instructor revocation:</b> Instructors may revoke any instructor skill endorsement they issued at any time directly inside the Service.</li>
+  <li><b>No implied official transcript:</b> School Cohort pages and QR posters display a clear notice that Kallus is a student-owned portfolio group and not an official academic transcript or accreditation record.</li>
 </ul>
 
-<h2>5. Categories of Data Processed</h2>
-<div class="tbl-wrap"><table>
-<tr><th>Category</th><th>Examples</th><th>Control</th></tr>
-<tr><td data-lbl="Category"><b>Account &amp; Profile</b></td><td data-lbl="Examples">Name, @username, email, trade, town/state, optional profile photo</td><td data-lbl="Control">Student-owned; editable or deletable anytime</td></tr>
-<tr><td data-lbl="Category"><b>Cohort &amp; Endorsements</b></td><td data-lbl="Examples">Class cohort membership, school/program name, instructor skill endorsements (module, note, optional hours/level)</td><td data-lbl="Control">Instructor can endorse/revoke; student controls Passport visibility</td></tr>
-<tr><td data-lbl="Category"><b>Work Proof &amp; Media</b></td><td data-lbl="Examples">Student-uploaded work photos, video clips, tool lists, license/certification entries (license numbers &amp; uploaded docs are private by default)</td><td data-lbl="Control">Student-owned; individual items support “Only me” privacy</td></tr>
-<tr><td data-lbl="Category"><b>Consent &amp; Audit</b></td><td data-lbl="Examples">Terms/Privacy acceptance timestamp &amp; version; immutable server-side admin/moderation audit log</td><td data-lbl="Control">Maintained for safety and compliance</td></tr>
-</table></div>
-
-<h2>6. Subprocessors</h2>
-<p>Provider uses a limited list of infrastructure subprocessors strictly to deliver the Service (currently Supabase, Cloudflare, Resend, Apple APNs / Web Push, and k-anonymity leaked-password checking via Supabase Auth). The current, verified list is published at <a href="/subprocessors">https://kallus.app/subprocessors</a>. Provider will update that page before onboarding any new subprocessor that handles personal data.</p>
-
-<h2>7. Security &amp; Access Controls</h2>
+<h2 id="s4">Article IV. Strict Prohibitions</h2>
+<p>Provider shall <b>never</b>:</p>
 <ul>
-  <li><b>Encryption:</b> All data is encrypted in transit (HTTPS/TLS) and at rest by Provider’s cloud database and storage infrastructure.</li>
-  <li><b>Database isolation:</b> PostgreSQL Row-Level Security (RLS) restricts every record to authorized users; private license documents and direct-message media require authenticated, time-limited signed URLs.</li>
-  <li><b>Authentication hardening:</b> Passwords are stored hashed, minimum 8 characters with letters and numbers, checked against known breached password lists (Have I Been Pwned k-anonymity), and protected by server-side re-authentication on password changes.</li>
-  <li><b>Immutable audit log:</b> Administrative and moderation actions are written to an append-only server-side audit log (<code>private.admin_audit_log</code>) that prohibits updates and deletions.</li>
+  <li><b>Sell, rent, or trade</b> Student Data or Institution Records to any third party.</li>
+  <li><b>Use Student Data for targeted advertising</b>, behavioral profiling, retargeting, or third-party ad tracking, or display third-party advertising within the Service.</li>
+  <li><b>Build commercial profiles</b> of students for any non-educational purpose.</li>
+  <li><b>Train AI models on Student Data:</b> Provider will never use student photos, videos, posts, credentials, or cohort records to train external or third-party AI models. Optional in-app AI caption, headline, and tool helpers are <b>off by default</b>, require explicit user opt-in, and run statelessly on Cloudflare Workers AI (<code>@cf/mistralai/mistral-small-3.1-24b-instruct</code>) with zero data retention and no model training. (Scrubbed writing-style snippets used internally only draw from opted-in adult/public outcomes with names, locations, numbers, and contact info stripped.)</li>
 </ul>
 
-<h2>8. Security Incident Notification</h2>
-<p>In the event Provider becomes aware of an unauthorized disclosure or security breach affecting Institution’s cohort records or student personal data, Provider will notify Institution’s designated contact without unreasonable delay and no later than <b>72 hours</b> after confirmation, providing known scope, affected categories, and remediation steps.</p>
-
-<h2>9. Student Rights: Access, Export &amp; Deletion</h2>
+<h2 id="s5">Article V. Subprocessors &amp; Flow-Down Obligations</h2>
 <ul>
-  <li><b>Self-service data export:</b> Any signed-in student can download a complete copy of their data (Passport, credentials, tools, posts, crews, messages, consents, and media links) as a ZIP archive at any time via <b>Me → Account &amp; Security → Download my data</b>.</li>
-  <li><b>Self-service deletion:</b> Any student can permanently delete their account and associated media (including Cloudflare Stream videos) at any time via <b>Me → Account → Delete my account</b>.</li>
-  <li><b>Institution termination:</b> Upon written request from Institution at the end of a pilot or term, Provider will remove Institution’s school-cohort designation and any Institution-controlled endorsements within 30 days, while preserving independent student-owned accounts unless deletion is requested by the student or legally required.</li>
+  <li><b>Authorized Subprocessors:</b> Provider uses a minimal set of verified infrastructure subprocessors strictly to deliver the Service, published at <a href="/subprocessors">https://kallus.app/subprocessors</a> (currently Supabase, Cloudflare, Resend, Apple APNs / Web Push, and stateless HIBP k-anonymity password checking via Supabase Auth).</li>
+  <li><b>Flow-down:</b> Provider binds its subprocessors to written data-protection and security terms no less protective of Student Data than applicable law and this DPA, and remains responsible for their performance of Service obligations.</li>
+  <li><b>30-day advance notice &amp; objection:</b> Provider will update <a href="/subprocessors">kallus.app/subprocessors</a> at least <b>30 calendar days</b> before onboarding a new subprocessor that processes Student Data. Institution may object in writing on reasonable data-protection grounds within 15 days; if unresolved, Institution may terminate this DPA and its School Cohort without penalty.</li>
 </ul>
 
-<h2>10. Term, Governing Law &amp; Signatures (Template)</h2>
-<p>This template is drafted for review under applicable U.S. federal law (including FERPA) and the laws of the State of Montana (or as mutually revised by counsel for Institution’s state). Contact: <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off-->.</p>
+<h2 id="s6">Article VI. Data Security, Access Controls &amp; Audit Rights</h2>
+<ul>
+  <li><b>Technical safeguards:</b> Provider maintains the administrative, technical, and physical safeguards set forth in <b>Exhibit F</b>, including encryption in transit (TLS 1.2+) and at rest, PostgreSQL Row-Level Security (RLS) on every user table, authenticated time-limited signed URLs for private license documents and DM media, HIBP k-anonymity leaked-password blocking, server-side re-authentication on password changes, PII-scrubbed client error logs pruned automatically after 30 days (<code>private.client_error_logs</code>), and an immutable append-only server-side admin/moderation audit log (<code>private.admin_audit_log</code>).</li>
+  <li><b>Audit &amp; compliance verification:</b> Upon Institution’s written request (no more than once per 12-month period, or following a confirmed Security Incident affecting Institution), Provider will supply written security documentation, responses to Institution’s reasonable security questionnaire, and relevant summaries of Provider’s automated security and RLS test results within 15 business days.</li>
+</ul>
+
+<h2 id="s7">Article VII. Security Incident &amp; Breach Notification</h2>
+<ul>
+  <li><b>72-hour notice:</b> In the event Provider confirms an unauthorized disclosure, acquisition, or security breach affecting Institution Records or Student Data (“Security Incident”), Provider will notify Institution’s designated privacy/security contact without unreasonable delay and <b>no later than 72 hours</b> after confirmation (or sooner if required by applicable state law).</li>
+  <li><b>Notice contents &amp; cooperation:</b> Notice will include, to the extent known: (a) nature and date/time of the incident; (b) categories and approximate count of affected students/records; (c) containment and remediation steps taken; and (d) Provider’s point of contact. Provider will cooperate reasonably with Institution’s statutory breach-notification duties (including state Attorney General notices such as Mont. Code Ann. § 30-14-1704 where applicable).</li>
+  <li><b>Operational readiness note (pending counsel/pilot sign-off):</b> Prior to executing this DPA with any Institution, Provider will maintain a documented written Incident Response Plan (IRP) and designate a named Incident Response Lead for Institution’s emergency contact sheet.</li>
+</ul>
+
+<h2 id="s8">Article VIII. Student Rights, Data Return &amp; Directed Destruction</h2>
+<ul>
+  <li><b>Self-service data export:</b> Any signed-in student may export a complete, portable copy of their account data (Passport, work entries, credentials, tools, posts, crews, messages, consents, and media links) as a ZIP archive (machine-readable JSON + readable summary) at any time via <b>Me → Account &amp; Security → Download my data</b> (rate-limited to 5 exports per hour; private media signed URLs valid for 1 hour).</li>
+  <li><b>Self-service deletion:</b> Any student may permanently delete their account and associated media (including Supabase Storage files and Cloudflare Stream videos) at any time via <b>Me → Account → Delete my account</b>.</li>
+  <li><b>Institution-directed destruction (Exhibit D):</b> Upon written request from Institution at the end of a term, pilot, or Agreement (using <b>Exhibit D</b>), Provider will remove Institution’s School Cohort designation, disassociate Institution metadata, and delete Institution-controlled instructor endorsements within <b>30 calendar days</b> and provide written certification of completion. Independent student-owned accounts and student-authored Passport items remain with the student unless deletion is requested by the student (or parent/guardian of a minor) or legally required. Encrypted infrastructure backups roll off within approximately 30 days.</li>
+  <li><b>Non-identifying legal audit record:</b> On account deletion, a minimal cryptographic hash of Terms acceptance timestamp and version is retained solely for statutory contract/dispute defense and contains no student name, email, or education record.</li>
+</ul>
+
+<h2 id="s9">Article IX. Term, Termination, Governing Law &amp; Signatures</h2>
+<ul>
+  <li><b>Term &amp; termination:</b> This DPA takes effect on the Effective Date and remains in force for so long as Institution operates a School Cohort on the Service or Provider retains Institution Records. Either party may terminate for convenience on 30 days’ written notice, or immediately upon uncured material breach.</li>
+  <li><b>Precedence:</b> In the event of a conflict between this DPA and Provider’s general <a href="/terms">Terms of Service</a> or <a href="/privacy">Privacy Policy</a> with respect to Institution Records or Student Data, this DPA controls.</li>
+  <li><b>Governing law:</b> Unless revised by counsel for Institution’s public-agency requirements in Exhibit G, this DPA is governed by applicable U.S. federal law (including FERPA) and the laws of the State of Montana.</li>
+  <li><b>Contacts:</b> Institutional &amp; DPA requests: <!--email_off--><a href="mailto:p@kallus.app">p@kallus.app</a><!--/email_off--> and <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off-->. Security disclosures: <code>https://kallus.app/.well-known/security.txt</code>.</li>
+</ul>
 
 <div class="sig-grid">
   <div class="sig-box">
-    <b>Institution</b>
+    <b>Institution / LEA</b>
     <div class="sig-line"></div>
     <div class="muted" style="font-size:12.5px">Authorized Signature</div>
     <div class="sig-line"></div>
-    <div class="muted" style="font-size:12.5px">Name, Title &amp; Date</div>
+    <div class="muted" style="font-size:12.5px">Printed Name &amp; Title</div>
+    <div class="sig-line"></div>
+    <div class="muted" style="font-size:12.5px">Institution Name, State &amp; Effective Date</div>
   </div>
   <div class="sig-box">
     <b>Kallus LLC</b> (MT Filing C1704345)
     <div class="sig-line"></div>
     <div class="muted" style="font-size:12.5px">Authorized Signature</div>
     <div class="sig-line"></div>
-    <div class="muted" style="font-size:12.5px">Name, Title &amp; Date</div>
+    <div class="muted" style="font-size:12.5px">Printed Name &amp; Title</div>
+    <div class="sig-line"></div>
+    <div class="muted" style="font-size:12.5px">Bozeman, Montana · Date</div>
   </div>
 </div>
+
+<!-- EXHIBITS A THROUGH H (SDPC NDPA STRUCTURE) -->
+<section class="exhibit" id="ex-a">
+  <span class="ex-tag">Exhibit A</span>
+  <h2>Description of Services</h2>
+  <p><b>Service Name:</b> Kallus (<code>https://kallus.app</code> and Kallus iOS App, App Store ID <code>6762303525</code>).</p>
+  <p><b>Description:</b> A student- and worker-owned trade portfolio (“Passport”) and crew networking platform enabling trade students to document hands-on builds, tools, and credentials; join Institution-sponsored School Cohorts via QR code or private invite; receive optional instructor skill endorsements (module, note, optional hours/level); and optionally opt into an employer-shareable class roster. No bulk SIS integration or roster upload is used.</p>
+</section>
+
+<section class="exhibit" id="ex-b">
+  <span class="ex-tag">Exhibit B</span>
+  <h2>Schedule of Data (Categories of Student Data)</h2>
+  <div class="tbl-wrap"><table>
+    <tr><th>Data Category</th><th>Collected?</th><th>Specific Elements &amp; Control</th></tr>
+    <tr><td data-lbl="Data Category"><b>Account &amp; Contact</b></td><td data-lbl="Collected?">Yes (student-provided)</td><td data-lbl="Specific Elements &amp; Control">Name, @username, email address, hashed password, optional phone number (private). Student-owned; editable/deletable anytime.</td></tr>
+    <tr><td data-lbl="Data Category"><b>Profile &amp; Trade Info</b></td><td data-lbl="Collected?">Yes (student-provided)</td><td data-lbl="Specific Elements &amp; Control">Trade, title, town/state/country (typed, no live GPS), bio, optional profile photo.</td></tr>
+    <tr><td data-lbl="Data Category"><b>School Cohort &amp; Endorsements</b></td><td data-lbl="Collected?">Yes (Institution-linked)</td><td data-lbl="Specific Elements &amp; Control">Class cohort membership, school/program name, instructor skill endorsements (module, note, optional hours/level). Instructor can revoke; student controls Passport visibility; employer roster is private by default.</td></tr>
+    <tr><td data-lbl="Data Category"><b>Work Proof &amp; Credentials</b></td><td data-lbl="Collected?">Yes (student-provided)</td><td data-lbl="Specific Elements &amp; Control">Work photos (EXIF stripped client-side), short clips/walkthrough videos, tool lists, self-entered licenses/certifications (license numbers &amp; uploaded docs private by default). Supports “Only me” privacy.</td></tr>
+    <tr><td data-lbl="Data Category"><b>SIS IDs, SSNs, Grades, Discipline, IEP/504, Health, Financial Aid, Biometrics</b></td><td data-lbl="Collected?"><b>No — Prohibited</b></td><td data-lbl="Specific Elements &amp; Control">Not collected, requested, or accepted by the Service.</td></tr>
+    <tr><td data-lbl="Data Category"><b>Consent, Safety &amp; Error Logs</b></td><td data-lbl="Collected?">Yes (operational)</td><td data-lbl="Specific Elements &amp; Control">Terms/Privacy acceptance version &amp; timestamp; immutable admin/moderation audit log; PII-scrubbed client error logs pruned automatically after 30 days.</td></tr>
+  </table></div>
+</section>
+
+<section class="exhibit" id="ex-c">
+  <span class="ex-tag">Exhibit C</span>
+  <h2>Definitions</h2>
+  <ul>
+    <li><b>“Eligible Student”</b> has the meaning given in 34 CFR § 99.3 (a student who has reached 18 years of age or is attending a postsecondary educational institution).</li>
+    <li><b>“Institution Records”</b> means School Cohort metadata, verified school-cohort designations, and instructor-issued skill endorsements generated in connection with Institution’s program.</li>
+    <li><b>“Student Data”</b> means any personally identifiable information directly related to an identifiable student that is maintained by Provider in connection with Institution’s School Cohort, whether provided by Institution, an instructor, or a student.</li>
+    <li><b>“De-identified Data”</b> means data from which all direct and indirect personal identifiers have been removed such that the data cannot reasonably be used to identify an individual student or linked back to an individual.</li>
+    <li><b>“Security Incident”</b> means confirmed unauthorized access to, acquisition of, or disclosure of unencrypted Student Data or Institution Records compromising confidentiality, integrity, or availability.</li>
+  </ul>
+</section>
+
+<section class="exhibit" id="ex-d">
+  <span class="ex-tag">Exhibit D</span>
+  <h2>Directive for Disposition of Data (Directed Destruction)</h2>
+  <p>Institution may submit a written Disposition Directive to <!--email_off--><a href="mailto:p@kallus.app">p@kallus.app</a><!--/email_off--> and <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off--> specifying the School Cohort name/URL, requested action (removal of school-cohort designation and/or deletion of instructor endorsements), and authorized Institution signer. Provider shall execute the directive within <b>30 calendar days</b> and return a signed written Certificate of Disposition confirming completion, subject only to (a) independent student-owned Passport accounts outside Institution’s control and (b) encrypted rolling infrastructure backups purged within ~30 days.</p>
+</section>
+
+<section class="exhibit" id="ex-e">
+  <span class="ex-tag">Exhibit E</span>
+  <h2>General Offer of Privacy Terms (Optional Piggybacking)</h2>
+  <p>Where permitted by state procurement rules and mutually checked upon execution of an Originating LEA agreement, Provider may extend substantially identical privacy terms and Exhibits A–H to other public school districts, technical colleges, or CTE consortia within the same state upon written subscription notice to Provider, subject to review by Provider’s counsel and each subscribing institution’s legal counsel.</p>
+</section>
+
+<section class="exhibit" id="ex-f">
+  <span class="ex-tag">Exhibit F</span>
+  <h2>Data Security Requirements</h2>
+  <ul>
+    <li><b>Encryption:</b> TLS 1.2+ in transit for all web, API, and mobile traffic; AES-256 encryption at rest in Supabase (AWS <code>us-west-2</code>) and Cloudflare infrastructure.</li>
+    <li><b>Access &amp; Tenant Isolation:</b> PostgreSQL Row-Level Security (RLS) enforced on all user-facing tables; private license documents and DM media served only via authenticated, time-limited signed URLs (1-hour expiry on data exports).</li>
+    <li><b>Authentication Hardening:</b> Hashed password storage (bcrypt), minimum 8 characters with letters and numbers, k-anonymity leaked-password blocking via Have I Been Pwned (5-char SHA-1 prefix only), and server-side re-authentication on password changes.</li>
+    <li><b>Logging &amp; Immutability:</b> Append-only server-side admin/moderation audit log (<code>private.admin_audit_log</code>) prohibiting updates/deletes; PII-scrubbed client error logs (<code>private.client_error_logs</code>) automatically pruned after 30 days.</li>
+    <li><b>Application Security:</b> Strict Content Security Policy (CSP), Subresource Integrity (SRI) on app scripts, automated security/privacy E2E test suites, and public vulnerability reporting at <code>/.well-known/security.txt</code>.</li>
+  </ul>
+</section>
+
+<section class="exhibit" id="ex-g">
+  <span class="ex-tag">Exhibit G</span>
+  <h2>Supplemental State Privacy Terms (Montana, California &amp; General State Model)</h2>
+  <ul>
+    <li><b>Montana (Mont. Code Ann. §§ 20-7-1323 to 20-7-1326, Pupil Online Personal Information Protection Act):</b> To the extent Kallus is used in a Montana K–12 CTE program, Provider shall not engage in targeted advertising, amass student profiles except for educational purposes, sell pupil information, or disclose protected information except as permitted by MCA § 20-7-1325; shall maintain reasonable security procedures; and shall delete protected information upon request of the school or district. For minors under 18 in Montana, Provider also observes the minors’ duty-of-care and privacy protections of the Montana Consumer Data Privacy Act as amended by SB 297 (MCA §§ 30-14-2811, 30-14-2818, 30-14-2819).</li>
+    <li><b>California (SOPIPA, Cal. Bus. &amp; Prof. Code § 22584; AB 1584, Cal. Educ. Code § 49073.1):</b> For California K–12 LEAs, pupil records remain the property of and under the control of the LEA; students retain ownership and control of pupil-generated content; Provider will not use pupil information for targeted advertising or non-educational profiling; parents/eligible pupils may inspect and correct erroneous pupil records via in-app controls or Institution; and Provider will cooperate in breach notice under Cal. Civ. Code § 1798.82.</li>
+    <li><b>Other U.S. States:</b> Where Institution is located in another U.S. state with a state-specific SDPC NDPA Exhibit G addendum, the parties may attach the applicable state’s official SDPC Exhibit G upon counsel review.</li>
+  </ul>
+</section>
+
+<section class="exhibit" id="ex-h">
+  <span class="ex-tag">Exhibit H</span>
+  <h2>Trade School, Technical College &amp; Adult CTE Addendum</h2>
+  <ul>
+    <li><b>Postsecondary / Adult Eligible Students:</b> For programs serving adults (18+) or postsecondary students, the parties acknowledge that students hold direct FERPA rights as Eligible Students (34 CFR § 99.5) and independently control their Kallus Passports, privacy toggles, employer roster opt-in, and post-graduation portability.</li>
+    <li><b>No Verification or Licensing Guarantee:</b> Instructor endorsements on Kallus represent the endorsing instructor’s attestation of shop/program performance and do not constitute state trade licensing, third-party certification, or an official academic transcript.</li>
+    <li><b>Optional Employer Roster:</b> Employer-shareable cohort links remain off by default and include only students who affirmatively opt in.</li>
+  </ul>
+</section>
+
 </article>
 <nav class="legal" aria-label="Legal"><a href="/terms">Terms</a><span aria-hidden="true">·</span><a href="/privacy">Privacy</a><span aria-hidden="true">·</span><a href="/subprocessors">Subprocessors</a><span aria-hidden="true">·</span><a href="/ferpa-dpa">School FERPA DPA</a><span aria-hidden="true">·</span><a href="/support">Support</a><span aria-hidden="true">·</span><a href="/help">How Kallus works</a></nav>
-<p class="muted" style="text-align:center">Kallus LLC (Montana filing C1704345), Bozeman, Montana, USA.</p>
+<p class="muted" style="text-align:center">Kallus LLC (Montana Secretary of State filing C1704345; founded by Preston Nelson), Bozeman, Montana, USA.</p>
 </main>
 </body>
 </html>

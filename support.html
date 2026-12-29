@@ -6,63 +6,111 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; style-src 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="theme-color" content="#0A0A0C">
 <meta name="color-scheme" content="light">
-<title>Support · Kallus</title>
-<meta name="description" content="Get help with Kallus: contact, reporting content, and deleting your account.">
+<title>Support &amp; Safety · Kallus</title>
+<meta name="description" content="Get help with Kallus, report abusive content, block users, download your data, submit a privacy request, or permanently delete your account.">
 <link rel="canonical" href="https://kallus.app/support">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <style>/* v134: self-hosted Inter (SIL OFL 1.1, see /fonts/OFL-LICENSES.txt) */
-@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("/fonts/inter-latin-wght-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}</style>
-<style>
-:root{--bg:#f2f3f5;--card:#fff;--gold:#1f2329;--gold-t:#1f2329;--ink:#0a0a0c;--muted:#4b525c;--line:#d8dce2}
+@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("/fonts/inter-latin-wght-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root{--bg:#f2f3f5;--card:#fff;--gold:#1f2329;--gold-t:#1f2329;--ink:#0a0a0c;--muted:#4b525c;--line:#d8dce2;--soft:#f7f8fa}
 *{box-sizing:border-box}
 html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
-main{max-width:720px;margin:0 auto}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px max(28px,env(safe-area-inset-bottom));-webkit-text-size-adjust:100%}
+main{max-width:760px;margin:0 auto}
 .top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 16px}
 .brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:800;letter-spacing:.18em;font-size:15px}
 .brand img{width:32px;height:32px;border-radius:8px}
 .back{color:var(--gold-t);font-weight:600;text-decoration:none;font-size:15px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 18px;margin:0 0 14px}
-h1{font-size:26px;line-height:1.2;margin:0 0 6px}
-h2{font-size:18px;margin:22px 0 6px}
-h2:first-child{margin-top:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 22px;margin:0 0 14px}
+h1{font-size:26px;line-height:1.22;margin:0 0 8px;letter-spacing:-.015em}
+h2{font-size:18px;line-height:1.3;margin:26px 0 8px;padding-top:14px;border-top:1px solid #eceff3}
+h2:first-of-type{border-top:none;padding-top:0}
+h3{font-size:15.5px;line-height:1.35;margin:16px 0 6px;color:var(--ink)}
 p,li{color:#1c1f24}
-ul{padding-left:20px;margin:6px 0}
-li{margin:4px 0}
+p{margin:8px 0}
+ul,ol{padding-left:20px;margin:8px 0}
+li{margin:5px 0}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px;background:#eef0f4;padding:1px 5px;border-radius:4px;word-break:break-word}
 .muted{color:var(--muted);font-size:14px}
-a{color:var(--gold-t)}
-.callout{background:#e8ebef;border:1px solid #c9cfd8;border-radius:12px;padding:12px 14px;margin:10px 0}
+.sm{font-size:14.5px}
+a{color:var(--gold-t);text-underline-offset:2px}
+.callout{background:#eef1f5;border:1px solid #cbd2dc;border-radius:12px;padding:13px 15px;margin:12px 0 16px;font-size:15px}
+.badge-warn{display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:4px 10px;border-radius:999px;margin-bottom:10px}
+.warn-box{background:#fffbeb;border:1px solid #f59e0b;border-left:4px solid #d97706;border-radius:10px;padding:14px 16px;margin:14px 0 18px;font-size:14.5px;color:#78350f}
+.warn-box b{color:#78350f}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 20px}
+.btn{display:inline-block;background:var(--gold-t);color:#fff;text-decoration:none;font-weight:700;font-size:14.5px;padding:11px 16px;border-radius:11px}
+.btn-ghost{display:inline-block;background:#fff;color:var(--ink);border:1px solid var(--line);text-decoration:none;font-weight:600;font-size:14.5px;padding:10px 15px;border-radius:11px}
+.tbl-wrap{overflow-x:auto;margin:10px 0 14px}
 table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--muted);font-weight:600}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;background:var(--soft)}
+.toc{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 28px;padding-left:0;list-style-position:inside;margin:10px 0 14px;font-size:14.5px}
+.toc a{text-decoration:none;font-weight:500}
+.toc a:hover{text-decoration:underline}
+.glance{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:14px 0 16px}
+.glance h2{margin:0 0 6px;padding:0;border:none;font-size:16px}
+.caps{font-size:14px;line-height:1.55;letter-spacing:.01em;text-transform:uppercase;color:#111318}
+.exhibit{border:1px solid var(--line);border-radius:12px;padding:16px 16px;margin:16px 0;background:#fcfcfd}
+.exhibit h2{margin-top:0;padding-top:0;border-top:none;font-size:17px}
+.ex-tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#374151;background:#e5e7eb;padding:3px 8px;border-radius:6px;margin-bottom:6px}
+.sig-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.sig-box{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--soft)}
+.sig-line{border-bottom:1px solid var(--ink);height:26px;margin:8px 0 4px}
 .legal{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;font-size:14px;margin:18px 0 6px}
 .legal a{font-weight:600;text-decoration:none}
-.btn{display:inline-block;background:var(--gold-t);color:#fff;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:12px}
-</style>
+@media (max-width:600px){
+  .card{padding:18px 15px}
+  h1{font-size:23px}
+  .sig-grid{grid-template-columns:1fr}
+  table,thead,tbody,th,td,tr{display:block;width:100%}
+  tr:first-child{display:none}
+  tr{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:#fff}
+  td{border:none;padding:4px 0;font-size:14px}
+  td::before{content:attr(data-lbl);display:block;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:2px}
+}
+@media print{
+  @page{margin:0.65in 0.6in}
+  body{background:#fff;padding:0;font-size:10.5pt;line-height:1.45}
+  main{max-width:none}
+  .top,.no-print,.legal{display:none!important}
+  .card{border:none;padding:0;margin:0}
+  .exhibit{break-inside:avoid;border:1px solid #cbd2dc;padding:12px 14px;margin:12px 0;background:#fff}
+  .sig-grid{break-inside:avoid;grid-template-columns:1fr 1fr}
+  h1{font-size:18pt}
+  h2{font-size:12.5pt;margin:14pt 0 5pt;padding-top:8pt;break-after:avoid}
+  h3{font-size:11pt;margin:10pt 0 4pt;break-after:avoid}
+  table{font-size:9.5pt}
+  tr{break-inside:avoid}
+  a{color:#0a0a0c;text-decoration:none}
+}</style>
 </head>
 <body>
 <main>
 <div class="top"><a class="brand" href="/"><img src="/icon-192.png" alt="" width="32" height="32">KALLUS</a><a class="back" href="/">Open Kallus ›</a></div>
 <article class="card">
-<h1>Kallus Support</h1>
-<p>We’re a small team and we read every message.</p>
-<p><!--email_off--><a class="btn" href="mailto:support@kallus.app">Email support@kallus.app</a><!--/email_off--></p>
-<p class="muted">We usually reply within 1–2 business days. Reports of abuse or objectionable content are reviewed and acted on promptly, typically within 24 hours.</p>
+<h1>Support &amp; Safety</h1>
+<p class="muted">Need help with Kallus, want to report something, or have a privacy or school compliance question? You’re in the right place.</p>
 
-<h2>Something broken?</h2>
-<p>In the app, go to <b>Me → Report a problem</b>. Add a screenshot if you can. It tells us which screen you were on so we can fix it fast.</p>
+<div class="callout">
+<b>Contact us:</b> <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off--><br>
+<span class="muted">School DPA &amp; institutional inquiries: <!--email_off--><a href="mailto:p@kallus.app">p@kallus.app</a><!--/email_off--> · Security reports: <code>/.well-known/security.txt</code></span>
+</div>
 
-<h2>Report a post, comment, crew, company, dispatch, message or person</h2>
+<h2>Report abuse or objectionable content</h2>
 <ul>
-<li>Tap the <b>⋯</b> or <b>Report</b> control on any post, profile, crew, company page, company photo/clip, Project Dispatch listing, tool, comment or conversation, and choose a reason.</li>
-<li>Reports are private. The person isn’t told who reported them.</li>
-<li>We act promptly, typically within 24 hours: we remove or hide content and can suspend accounts.</li>
-<li>If it’s urgent or you can’t sign in, email <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off--> with a link or screenshot.</li>
+<li>Tap the <b>⋯</b> or <b>Report</b> control on any post, profile, crew, company page, company photo/clip, Project Dispatch listing, tool, comment, or conversation, and choose a reason.</li>
+<li>Reports are private. The reported person is never told who submitted the report.</li>
+<li>We review reports promptly, typically within 24 hours, and may hide or remove content or suspend/delete accounts.</li>
+<li>If it is urgent or you cannot sign in, email <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off--> with a link or screenshot.</li>
 </ul>
 
 <h2>Block someone</h2>
-<p>Open their profile or your chat with them, tap <b>⋯</b>, then <b>Block</b>. To undo it, go to <b>Me → Account → Blocked accounts</b>.</p>
+<p>Open their profile or your chat with them, tap <b>⋯</b>, then <b>Block</b>. To manage blocked accounts, go to <b>Me → Account → Blocked accounts</b>.</p>
+
+<h2>Download your data (ZIP export)</h2>
+<p>You can download a complete, portable ZIP copy of your Passport, credentials, tools, posts, crews, messages, consents, and media links anytime in <b>Me → Account &amp; Security → Download my data</b> (up to 5 exports per hour; private media links expire after 1 hour for security). For privacy requests, parent/guardian minor inquiries, or privacy appeals, email <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off-->.</p>
 
 <h2>Delete your account</h2>
 <ol>
@@ -70,13 +118,16 @@ th{color:var(--muted);font-weight:600}
 <li>Go to <b>Me → Account → Delete my account</b>.</li>
 <li>Enter your password, type <b>DELETE</b>, and confirm.</li>
 </ol>
-<p>This permanently deletes your profile, Passport, posts, photos, clips, documents, comments, messages and connections. If you can’t sign in, email <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off--> from the address on your account and we’ll delete it for you.</p>
+<p>This permanently deletes your profile, Passport, posts, photos, clips, walkthrough and company videos (including Cloudflare Stream assets), documents, comments, messages, push tokens, connections, and crews you started. Only a minimal, non-identifying cryptographic hash of your Terms acceptance record is retained for statutory legal defense (see our <a href="/privacy">Privacy Policy</a>). If you cannot sign in, email <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off--> from your account email.</p>
 
 <h2>Forgot your password?</h2>
-<p>On the sign-in screen, enter your email and tap <b>Forgot password?</b>. We’ll email you a link to choose a new one.</p>
+<p>On the sign-in screen, enter your email and tap <b>Forgot password?</b>. We’ll email you a reset link.</p>
+
+<h2>Trade schools &amp; CTE programs</h2>
+<p>Review our <a href="/schools">Trade Schools overview</a>, verified <a href="/subprocessors">Subprocessors list</a>, and SDPC NDPA-aligned <a href="/ferpa-dpa">FERPA DPA template</a> (PDF available for attorney review).</p>
 </article>
 <nav class="legal" aria-label="Legal"><a href="/terms">Terms</a><span aria-hidden="true">·</span><a href="/privacy">Privacy</a><span aria-hidden="true">·</span><a href="/subprocessors">Subprocessors</a><span aria-hidden="true">·</span><a href="/ferpa-dpa">School FERPA DPA</a><span aria-hidden="true">·</span><a href="/support">Support</a><span aria-hidden="true">·</span><a href="/help">How Kallus works</a></nav>
-<p class="muted" style="text-align:center">Kallus is run by Preston Nelson, Bozeman, Montana, USA.</p>
+<p class="muted" style="text-align:center">Kallus LLC (Montana Secretary of State filing C1704345; founded by Preston Nelson), Bozeman, Montana, USA.</p>
 </main>
 </body>
 </html>

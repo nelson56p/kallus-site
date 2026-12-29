@@ -1,5 +1,6 @@
 Contact: mailto:support@kallus.app
-Expires: 2027-12-27T23:59:59.000Z
+Contact: mailto:p@kallus.app
+Expires: 2027-12-28T23:59:59.000Z
 Preferred-Languages: en
 Canonical: https://kallus.app/.well-known/security.txt
-Policy: https://kallus.app/privacy.html
+Policy: https://kallus.app/privacy

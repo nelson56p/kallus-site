@@ -1447,7 +1447,7 @@ class SupabaseAdapter {
   async getSession() { const { data } = await this.sb.auth.getSession(); return data.session; }
   onAuth(cb) { this.sb.auth.onAuthStateChange((evt, session) => cb(evt, session)); }
   _redirect() { return location.origin + location.pathname; }
-  async signUp({ email, password, displayName, kind, agreed }) { if (agreed !== true) throw new Error('Please confirm you’re 18+ (or 16–17 with parent/guardian agreement) and agree to the Terms of Service, Liability Waiver, and Privacy Policy.'); const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: { display_name: displayName, kind, age_confirmed: true, terms_version: TERMS_VERSION } } }); if (error) throw error; return { needsConfirm: !data.session }; }
+  async signUp({ email, password, displayName, kind, agreed, ageBracket = '18+', cohortInviteToken = null }) { if (agreed !== true) throw new Error(ageBracket === '16-17' ? 'Please confirm parent/guardian agreement and agree to the Terms of Service, Liability Waiver, and Privacy Policy.' : 'Please confirm you’re 18 or older and agree to the Terms of Service, Liability Waiver, and Privacy Policy.'); const meta = { display_name: displayName, kind, age_confirmed: true, age_bracket: ageBracket === '16-17' ? '16-17' : '18+', terms_version: TERMS_VERSION }; if (ageBracket === '16-17' && cohortInviteToken) meta.cohort_invite_token = cohortInviteToken; const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: meta } }); if (error) throw error; return { needsConfirm: !data.session }; }
   async signIn({ email, password }) { const { error } = await this.sb.auth.signInWithPassword({ email, password }); if (error) throw error; }
   async sendMagicLink(email) { const { error } = await this.sb.auth.signInWithOtp({ email, options: { emailRedirectTo: this._redirect(), shouldCreateUser: false } }); if (error) throw error; }
   // password reset (v50): email links to kallus.app/auth/confirm?type=recovery, which signs in and asks for a new password
@@ -1957,7 +1957,7 @@ const LIVE = CONFIG.adapter === 'supabase';
 // /api/telemetry/error, which stores them in a private Supabase table. Never sends query strings, tokens or emails;
 // never runs on localhost or in Demo Mode; deduplicated per session and capped at 5 reports per page load;
 // fully silent, so it can never slow the app down or cause a feedback loop.
-const KALLUS_RELEASE = 'v161';
+const KALLUS_RELEASE = 'v162';
 (() => {
   try {
     const h = location.hostname;
@@ -2172,9 +2172,11 @@ const setState = (fn) => { fn(S); render(); };
 // 9. view helpers -------------------------------------------------------------------
 const icon = (id, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
 const seal = (v) => (v ? `<span class="vbadge" title="Verified: confirmed email + 3 completed-work entries with photos" aria-label="Verified">${icon('i-seal')}</span>` : '');
-const avIn = (name, src) => (src ? `<img class="av-img" src="${esc(src)}" alt="" loading="lazy" decoding="async" data-ini="${esc(initials(name || '?'))}">` : esc(initials(name || '?')));
-const av = (u, size = '') => `<a href="#/u/${esc(u.id)}" class="av ${size}${u.avatarUrl ? ' has-img' : ''}" style="background:${safeColor(u.color)}" aria-label="${esc(u.displayName)} profile"${u.id === meId() ? ' data-av-me' : ''}>${avIn(u.displayName, u.avatarUrl)}</a>`;
-const avBox = (name, color, src, size = '', me = false) => `<div class="av ${size}${src ? ' has-img' : ''}" style="background:${safeColor(color)}" aria-hidden="true"${me ? ' data-av-me' : ''}>${avIn(name, src)}</div>`;
+const BROKEN_AVATARS = new Set();
+const avUrlSafe = (src) => (src && !BROKEN_AVATARS.has(src) ? src : '');
+const avIn = (name, src) => { const s = avUrlSafe(src); return s ? `<img class="av-img" src="${esc(s)}" alt="" loading="lazy" decoding="async" data-ini="${esc(initials(name || '?'))}">` : esc(initials(name || '?')); };
+const av = (u, size = '') => { const s = avUrlSafe(u.avatarUrl); return `<a href="#/u/${esc(u.id)}" class="av ${size}${s ? ' has-img' : ''}" style="background:${safeColor(u.color)}" aria-label="${esc(u.displayName)} profile"${u.id === meId() ? ' data-av-me' : ''}>${avIn(u.displayName, s)}</a>`; };
+const avBox = (name, color, src, size = '', me = false) => { const s = avUrlSafe(src); return `<div class="av ${size}${s ? ' has-img' : ''}" style="background:${safeColor(color)}" aria-hidden="true"${me ? ' data-av-me' : ''}>${avIn(name, s)}</div>`; };
 const avPickBtn = (label = 'Add photo', cls = 'btn small') => `<label class="${cls}">${icon('i-camera')} ${label}<input type="file" accept="image/*" class="sr-only" data-action="pick-avatar"></label>`;
 const nameB = (u) => `<a href="#/u/${esc(u.id)}" class="name">${esc(u.displayName)}</a>${seal(u.badge?.verified)}`;
 const isFollowing = (type, id) => S.follows.some((f) => f.targetType === type && f.targetId === id);
@@ -3039,7 +3041,7 @@ function viewUser() {
       <span class="kl-reg bl" aria-hidden="true"></span><span class="kl-reg br" aria-hidden="true"></span>
       <div class="kl-tbar"><span>${u.kind === 'worker' ? 'KALLUS · WORK PASSPORT' : 'KALLUS · MEMBER'}</span><div class="kl-tbar-r">${bd.verified ? '<span class="kl-tbadge ok">VERIFIED</span>' : ''}${!mine && meId() ? `<button class="iconbtn kl-umenu" type="button" data-action="user-menu" data-id="${esc(u.id)}" data-name="${esc(u.displayName)}" aria-label="More options for ${esc(u.displayName)}">${icon('i-more')}</button>` : ''}</div></div>
       <div class="kl-trow">
-        ${avUrl ? `<button type="button" class="kl-med has-img kl-av-zoom" data-avatar-zoom data-av-src="${esc(avUrl)}" data-av-name="${esc(u.displayName)}" data-av-handle="${esc(u.handle || '')}" aria-label="Enlarge profile photo"><img class="av-img" data-ini="${esc(ini)}" src="${esc(avUrl)}" alt=""></button>` : `<div class="kl-med">${esc(ini)}</div>`}
+        ${avUrlSafe(avUrl) ? `<button type="button" class="kl-med has-img kl-av-zoom" data-avatar-zoom data-av-src="${esc(avUrl)}" data-av-name="${esc(u.displayName)}" data-av-handle="${esc(u.handle || '')}" aria-label="Enlarge profile photo"><img class="av-img" data-ini="${esc(ini)}" src="${esc(avUrl)}" alt=""></button>` : `<div class="kl-med">${esc(ini)}</div>`}
         <div class="kl-tid">
           <h2 class="kl-tname">${esc(u.displayName)}${seal(bd.verified)}</h2>
           ${(u.handle || roleLine) ? `<div class="kl-tsub">${[u.handle ? `@${esc(u.handle)}` : '', esc(roleLine)].filter(Boolean).join(' · ')}</div>` : ''}
@@ -3343,7 +3345,7 @@ function viewPassport() {   // passport trim (v30)
       <div class="kl-tbar"><span>KALLUS · WORK PASSPORT</span>${b.verified ? '<span class="kl-tbadge ok">VERIFIED</span>' : `<span class="kl-tbadge">${pct}% VERIFIED</span>`}</div>
       <div class="kl-trow">
         <div class="av-hero kl-pp-av">
-          ${avUrl ? `<button type="button" class="kl-med has-img kl-av-zoom" data-avatar-zoom data-av-own="1" data-av-src="${esc(avUrl)}" data-av-name="${esc(me.displayName)}" data-av-handle="${esc(me.handle || '')}" aria-label="Enlarge profile photo"><img class="av-img" data-ini="${esc(ini)}" src="${esc(avUrl)}" alt=""></button>` : `<div class="kl-med">${esc(ini)}</div>`}
+          ${avUrlSafe(avUrl) ? `<button type="button" class="kl-med has-img kl-av-zoom" data-avatar-zoom data-av-own="1" data-av-src="${esc(avUrl)}" data-av-name="${esc(me.displayName)}" data-av-handle="${esc(me.handle || '')}" aria-label="Enlarge profile photo"><img class="av-img" data-ini="${esc(ini)}" src="${esc(avUrl)}" alt=""></button>` : `<div class="kl-med">${esc(ini)}</div>`}
           <label class="av-edit" title="${me.avatarUrl ? 'Change photo' : 'Add a photo'}">${icon('i-camera')}<span class="sr-only">${me.avatarUrl ? 'Change profile photo' : 'Add a profile photo'}</span><input type="file" accept="image/*" class="sr-only" data-action="pick-avatar"></label>
         </div>
         <div class="kl-tid">
@@ -3430,7 +3432,7 @@ function viewMe() {
     <span class="kl-reg bl" aria-hidden="true"></span><span class="kl-reg br" aria-hidden="true"></span>
     <div class="kl-tbar"><span>KALLUS · WORK PASSPORT</span>${me.badge?.verified ? '<span class="kl-tbadge ok">VERIFIED</span>' : (!worker ? '<span class="kl-tbadge">COMPANY</span>' : '<span class="kl-tbadge">@' + esc(me.handle || 'member') + '</span>')}</div>
     <div class="kl-trow">
-      <div class="kl-med${avUrl ? ' has-img' : ''}" aria-hidden="true">${avUrl ? `<img src="${esc(avUrl)}" alt="">` : esc(klInitials(me.displayName))}</div>
+      <div class="kl-med${avUrlSafe(avUrl) ? ' has-img' : ''}" aria-hidden="true">${avUrlSafe(avUrl) ? `<img class="av-img" data-ini="${esc(klInitials(me.displayName))}" src="${esc(avUrl)}" alt="">` : esc(klInitials(me.displayName))}</div>
       <div class="kl-tid">
         <h2 class="kl-tname">${esc(me.displayName)}${seal(me.badge?.verified)}</h2>
         <div class="kl-tsub">${esc(meSub)}</div>
@@ -3668,7 +3670,7 @@ function viewShare() {
           <span class="kl-reg bl" aria-hidden="true"></span><span class="kl-reg br" aria-hidden="true"></span>
           <div class="kl-tbar"><span>KALLUS · WORK PASSPORT</span>${p.badge?.verified ? '<span class="kl-tbadge ok">VERIFIED</span>' : '<span class="kl-tbadge">SHARED</span>'}</div>
           <div class="kl-trow">
-            <div class="kl-med${avUrl ? ' has-img' : ''}" aria-hidden="true">${avUrl ? `<img src="${esc(avUrl)}" alt="">` : esc(klInitials(p.displayName))}</div>
+            <div class="kl-med${avUrlSafe(avUrl) ? ' has-img' : ''}" aria-hidden="true">${avUrlSafe(avUrl) ? `<img class="av-img" data-ini="${esc(klInitials(p.displayName))}" src="${esc(avUrl)}" alt="">` : esc(klInitials(p.displayName))}</div>
             <div class="kl-tid">
               <h1 class="kl-tname">${esc(p.displayName || 'Tradesperson')}${seal(p.badge?.verified)}</h1>
               ${(roleLine || loc) ? `<div class="kl-tsub">${esc(roleLine)}${roleLine && loc ? '<span class="dotsep"> · </span>' : ''}${loc ? `<span class="loc">${esc(loc)}</span>` : ''}</div>` : ''}
@@ -3739,10 +3741,68 @@ function maybePromptHandle() {   // existing users: ask once
 }
 
 // 16b. Auth & onboarding (live) ----------------------------------------------------------
-// Consent checkbox (sign-up form and the one-time screen for existing users). Unchecked by default; the error is shown inline, never as a toast.
-const agreeRow = (id) => '<label class="agree-row" for="' + id + '"><input id="' + id + '" name="agree" type="checkbox" aria-describedby="' + id + '-err"><span>I’m 18 or older (or 16–17 with a parent or legal guardian’s review and agreement) and I agree to the <a href="/terms" data-legal="terms">Terms of Service</a>, <a href="/terms" data-legal="terms">Liability Waiver</a>, and <a href="/privacy" data-legal="privacy">Privacy Policy</a></span></label><p id="' + id + '-err" class="agree-err" role="alert" hidden>Please tick this box to continue. Kallus is for people 18+ (or 16–17 with parent/guardian agreement).</p>';
-function agreeCheck(form) { const cb = form.querySelector('input[name="agree"]'), er = form.querySelector('.agree-err'); if (cb?.checked) { if (er) er.hidden = true; cb.removeAttribute('aria-invalid'); return true; } if (er) er.hidden = false; if (cb) { cb.setAttribute('aria-invalid', 'true'); cb.focus(); } return false; }
-document.addEventListener('change', (e) => { if (e.target?.name === 'agree' && e.target.checked) { const er = e.target.closest('form')?.querySelector('.agree-err'); if (er) er.hidden = true; e.target.removeAttribute('aria-invalid'); } });
+// v162: Age eligibility & consent (18+ public signup; 16-17 allowed ONLY via a valid school cohort invite token).
+function cohortInviteCtx() {
+  const inv = S.invite;
+  if (!inv || !inv.is_school_cohort || inv.invite_valid !== true) return null;
+  let tok = inv.inviteToken || null;
+  if (!tok) { try { tok = new URLSearchParams(location.search).get('invite') || JSON.parse(localStorage.getItem('kallus.joinCrew') || 'null')?.token || null; } catch {} }
+  if (!tok || !/^[A-Za-z0-9_-]{16,48}$/.test(tok)) return null;
+  return { crewId: inv.id, name: inv.school_name || inv.name || 'your school cohort', token: tok };
+}
+const agreeRow = (id, opts = {}) => {
+  const minor = !!opts.cohortMinor;
+  const text = minor
+    ? 'I’m 16–17, joining through my school’s cohort invite, and my parent or legal guardian has reviewed and agreed to the <a href="/terms" data-legal="terms">Terms of Service</a>, <a href="/terms" data-legal="terms">Liability Waiver</a>, and <a href="/privacy" data-legal="privacy">Privacy Policy</a>'
+    : 'I’m 18 or older and I agree to the <a href="/terms" data-legal="terms">Terms of Service</a>, <a href="/terms" data-legal="terms">Liability Waiver</a>, and <a href="/privacy" data-legal="privacy">Privacy Policy</a>';
+  const err = minor
+    ? 'Please tick this box to confirm parent or legal guardian agreement to the Terms and Privacy Policy.'
+    : 'Please tick this box to continue. Kallus is 18+ for public signup.';
+  return '<label class="agree-row" for="' + id + '"><input id="' + id + '" name="agree" type="checkbox" aria-describedby="' + id + '-err"><span>' + text + '</span></label><p id="' + id + '-err" class="agree-err" role="alert" hidden>' + err + '</p>';
+};
+function agePickerRow(cohort) {
+  const sel = S.signupAge === '16-17' ? '16-17' : '18+';
+  const blocked = sel === '16-17' && !cohort;
+  const badge = cohort ? '<span class="age-cohort-pill">School cohort invite verified</span>' : '';
+  const note = blocked
+    ? '<div class="age-block-note" role="status"><b>Kallus is 18+ for public signup.</b><p>Students aged 16–17 can join only through their trade school or CTE program’s private cohort invite link or shop-wall QR code. Ask your instructor for your school’s invite link, or come back when you turn 18.</p></div>'
+    : (sel === '16-17' && cohort
+      ? '<div class="age-minor-note" role="status"><b>Joining via ' + esc(cohort.name) + ' cohort invite.</b> Your Passport starts private by default and direct messages are limited to your school cohort.</div>'
+      : '');
+  return '<fieldset class="age-gate"><div class="age-gate-head"><legend class="lbl">Your age</legend>' + badge + '</div>'
+    + '<div class="age-opts" role="radiogroup" aria-label="Age eligibility">'
+    + '<label class="age-opt' + (sel === '18+' ? ' on' : '') + '"><input type="radio" name="ageBracket" value="18+"' + (sel === '18+' ? ' checked' : '') + '><span>18 or older</span></label>'
+    + '<label class="age-opt' + (sel === '16-17' ? ' on' : '') + '"><input type="radio" name="ageBracket" value="16-17"' + (sel === '16-17' ? ' checked' : '') + '><span>16–17</span></label>'
+    + '</div>' + note + '</fieldset>';
+}
+function agreeCheck(form) {
+  const ab = form.querySelector('input[name="ageBracket"]:checked')?.value || '18+';
+  if (ab === '16-17' && !cohortInviteCtx()) {
+    const blk = form.querySelector('.age-block-note');
+    if (blk) blk.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return false;
+  }
+  const cb = form.querySelector('input[name="agree"]'), er = form.querySelector('.agree-err');
+  if (cb?.checked) { if (er) er.hidden = true; cb.removeAttribute('aria-invalid'); return true; }
+  if (er) er.hidden = false; if (cb) { cb.setAttribute('aria-invalid', 'true'); cb.focus(); } return false;
+}
+document.addEventListener('change', (e) => {
+  if (e.target?.name === 'agree' && e.target.checked) { const er = e.target.closest('form')?.querySelector('.agree-err'); if (er) er.hidden = true; e.target.removeAttribute('aria-invalid'); }
+  if (e.target?.name === 'ageBracket') {
+    S.signupAge = e.target.value === '16-17' ? '16-17' : '18+';
+    const form = e.target.closest('form');
+    if (form) {
+      const snap = { n: form.querySelector('#su-name')?.value || '', e: form.querySelector('#su-email')?.value || '', p: form.querySelector('#su-pw')?.value || '' };
+      render();
+      const nf = document.querySelector('form[data-form="sign-up"]');
+      if (nf) {
+        if (nf.querySelector('#su-name')) nf.querySelector('#su-name').value = snap.n;
+        if (nf.querySelector('#su-email')) nf.querySelector('#su-email').value = snap.e;
+        if (nf.querySelector('#su-pw')) nf.querySelector('#su-pw').value = snap.p;
+      }
+    }
+  }
+});
 function viewAuth() {
   const tab = S.authTab, msg = S.authMsg;
   return `<div style="max-width:420px;margin:0 auto;padding-top:24px">
@@ -3764,8 +3824,7 @@ function viewAuth() {
       <div class="field"><label for="su-name">Full name (real names only)</label><input id="su-name" name="displayName" class="input" autocomplete="name" required minlength="2" maxlength="80"></div>
       <div class="field"><label for="su-email">Email</label><input id="su-email" name="email" type="email" class="input" autocomplete="email" required></div>
       <div class="field"><label for="su-pw">Password (8+ characters, with a letter and a number)</label><input id="su-pw" name="password" type="password" class="input" autocomplete="new-password" required minlength="8"></div>
-      <div class="agree-box">${agreeRow('su-agree')}</div>
-      <button class="btn gold block" type="submit">Create account</button>
+      ${(() => { const coh = cohortInviteCtx(), isMinor = S.signupAge === '16-17', blk = isMinor && !coh; return agePickerRow(coh) + (blk ? '' : '<div class="agree-box">' + agreeRow('su-agree', { cohortMinor: isMinor && !!coh }) + '</div>') + '<button class="btn gold block" type="submit"' + (blk ? ' disabled aria-disabled="true"' : '') + '>Create account</button>'; })()}
       <p class="xs muted" style="margin:0">We’ll email you a link to confirm your address.</p></form>`}
 </div>`;
 }
@@ -4133,7 +4192,7 @@ function renderSheet(sh) {
       <fieldset style="border:0;padding:0;margin:0"><legend class="lbl" style="margin-bottom:6px">Trades</legend><div class="row wrap">${Object.entries(TRADES).map(([t, l]) => `<label class="chip" style="cursor:pointer"><input type="checkbox" name="trades" value="${t}" ${(s.trades || []).includes(t) ? 'checked' : ''} class="sr-only"> ${esc(l)}</label>`).join('')}</div></fieldset>
       <div class="field"><label for="ow-n">Short note (optional)</label><input id="ow-n" name="note" class="input" maxlength="280" value="${esc(s.note || '')}" placeholder="e.g. Looking for commercial work, have my own truck"></div>
       <button class="btn gold block" type="submit">Save</button>
-      <p class="xs muted" style="margin:0">Employers see your name, trade, town, Verified status and credential count. Other members can see your licenses and certs (name, issuer and expiry) and your connections, and you can turn either off under Me → Passport privacy. Your license numbers, documents and confirmed hours stay private until you apply or share them.</p></form>`;
+      <p class="xs muted" style="margin:0">Employers see your name, trade, town, Active Passport status and credential count. Other members can see your licenses and certs (name, issuer and expiry) and your connections, and you can turn either off under Me → Passport privacy. Your license numbers, documents and confirmed hours stay private until you apply or share them.</p></form>`;
   }
   if (k === 'reach-out') {
     const s = (S.seekers || []).find((x) => x.workerId === sh.id); const w = s?.worker; const emp = S.employers.find((e) => e.id === S.me?.employerId);
@@ -4155,6 +4214,7 @@ function render() {
   const v = document.getElementById('view');
   v.innerHTML = S.error ? empty(esc(S.error)) : (VIEWS[S.route] || viewCrew)();
   v.querySelectorAll('.ig-ph img').forEach((img) => { if (img.complete && img.naturalWidth > 0) img.classList.add('loaded'); });
+  sweepBrokenAvatars(v);
   afterRenderDM();
   if (keep) { const el = document.getElementById(keep.id); if (el) { el.focus(); try { el.setSelectionRange(keep.s, keep.s); } catch {} } }
   if (S.focusComment && S.comments) { const el = document.getElementById(`c-${S.focusComment}`); S.focusComment = null; if (el) { el.classList.add('flash'); setTimeout(() => el.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60); } }
@@ -4478,8 +4538,40 @@ async function saveAvatar(src) {
   document.querySelectorAll('[data-av-remove]').forEach((b) => (b.hidden = !S.me.avatarUrl));
   if (!S.sheet && S.route !== 'onboard') render();
 }
-// A photo that fails to load falls back to initials.
-document.addEventListener('error', (e) => { const t = e.target; if (t?.tagName === 'IMG' && t.classList.contains('av-img')) { const a = t.parentElement; a?.classList.remove('has-img'); t.replaceWith(document.createTextNode(t.dataset.ini || '')); } }, true);
+// v162: Global robust avatar fallback — any broken/undecodable avatar photo falls back to initials everywhere.
+function avFallback(img) {
+  if (!img || img.dataset.avDone) return;
+  img.dataset.avDone = '1';
+  const rawSrc = img.getAttribute('src');
+  if (rawSrc) BROKEN_AVATARS.add(rawSrc);
+  if (img.currentSrc) BROKEN_AVATARS.add(img.currentSrc);
+  const box = img.closest('.av, .kl-med') || img.parentElement;
+  const fallbackName = (box?.getAttribute('data-av-name') || box?.getAttribute('aria-label') || '').replace(/\s+(profile|photo)$/i, '');
+  const ini = img.dataset.ini || initials(fallbackName || '?');
+  if (box) {
+    box.classList.remove('has-img', 'kl-av-zoom');
+    box.removeAttribute('data-avatar-zoom');
+    box.removeAttribute('data-av-src');
+    if (box.tagName === 'BUTTON' && box.classList.contains('kl-med')) {
+      const div = document.createElement('div');
+      div.className = box.className;
+      div.textContent = ini;
+      box.replaceWith(div);
+      return;
+    }
+  }
+  img.replaceWith(document.createTextNode(ini));
+}
+function sweepBrokenAvatars(root = document) {
+  if (!root?.querySelectorAll) return;
+  root.querySelectorAll('.av img, .kl-med img').forEach((img) => {
+    if (img.complete && img.naturalWidth === 0) avFallback(img);
+  });
+}
+document.addEventListener('error', (e) => {
+  const t = e.target;
+  if (t?.tagName === 'IMG' && (t.classList.contains('av-img') || t.closest('.av, .kl-med'))) avFallback(t);
+}, true);
 // Social runtime: connection map, notifications (realtime when signed in, polling otherwise) ---------
 let notifUnsub = null, notifTimer = null, notifUser = null;
 const workCmLoading = new Set();
@@ -4786,10 +4878,12 @@ const takeNext = () => { try { const v = JSON.parse(localStorage.getItem(NEXT_KE
 // Signed-out visitor holding a crew invite link: show which crew they're joining on the auth screen.
 function loadInvite() {
   let h = null; try { h = JSON.parse(localStorage.getItem(NEXT_KEY) || 'null')?.h; } catch {}
-  const m = /^#\/crews\/([^/?]+)/.exec(h || ''); const key = m && decodeURIComponent(m[1]);
+  const m = /^#\/crews\/([^/?]+)/.exec(h || ''); let key = m && decodeURIComponent(m[1]);
+  let jc = null; try { const v = JSON.parse(localStorage.getItem('kallus.joinCrew') || 'null'); if (v?.slug && (!v.t || Date.now() - v.t < 30 * 864e5)) jc = v; } catch {}
+  if (!key && jc?.slug) key = jc.slug;
   if (!key || key === 'new') { S.invite = null; return; }
-  if (S.invite?.key === key) return;
-  let tok = null; try { tok = new URLSearchParams(location.search).get('invite') || JSON.parse(localStorage.getItem('kallus.joinCrew') || 'null')?.token || null; } catch {}
+  let tok = null; try { tok = new URLSearchParams(location.search).get('invite') || (jc && jc.slug === key ? jc.token : null) || null; } catch {}
+  if (S.invite?.key === key && (S.invite?.inviteToken || null) === (tok || null)) return;
   KallusAPI.crewPreview(key, tok).then((c) => { if (c && c.name) { const first = !S.invite; S.invite = { ...c, key, inviteToken: tok || null }; if (first && !S.authMsg) S.authTab = 'signup'; if (S.route === 'auth') render(); } }).catch(() => {});
 }
 async function route() {
@@ -5261,9 +5355,13 @@ const FORMS = {
   'set-password': async (fd) => { const a = String(fd.get('password') || ''), b = String(fd.get('password2') || ''); if (a.length < 8 || !/[A-Za-z]/.test(a) || !/[0-9]/.test(a)) return toast('Use 8+ characters with at least one letter and one number.', true); if (a !== b) return toast('The two passwords don’t match.', true); try { await KallusAPI.setPassword(a); toast('Password updated'); localStorage.removeItem('kallus-set-pw'); setState((s) => { s.sheet = null; }); } catch (e) { toast(authErr(e), true); } },
   'sign-in': async (fd) => { try { await KallusAPI.signIn({ email: fd.get('email').trim(), password: fd.get('password') }); S.authMsg = null; } catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); } },
   'sign-up': async (fd, form) => {
-    if (!agreeCheck(form)) return;   // consent gate: no account without the box ticked
-    try { const r = await KallusAPI.signUp({ agreed: true, email: fd.get('email').trim(), password: fd.get('password'), displayName: fd.get('displayName').trim(), kind: 'worker' });
-      if (!r.needsConfirm) recordTos('signup');   // v115: instant session -> log acceptance now (email-confirm sign-ups are logged at account creation and re-checked on first sign-in)
+    if (!agreeCheck(form)) return;   // consent & age gate
+    const coh = cohortInviteCtx();
+    const ageBracket = (fd.get('ageBracket') === '16-17' && coh) ? '16-17' : '18+';
+    const cohortInviteToken = ageBracket === '16-17' ? coh.token : null;
+    try { const r = await KallusAPI.signUp({ agreed: true, email: fd.get('email').trim(), password: fd.get('password'), displayName: fd.get('displayName').trim(), kind: 'worker', ageBracket, cohortInviteToken });
+      if (!r.needsConfirm) recordTos('signup', { ageBracket, cohortInviteToken });
+      S.signupAge = '18+';
       setState((s) => { s.authTab = 'signin'; s.authMsg = { text: r.needsConfirm ? `Almost there! We sent a confirmation link to ${fd.get('email').trim()}. Open it on this device to finish.` : 'Account created.' }; }); }
     catch (e) { setState((s) => { s.authMsg = { err: true, text: authErr(e) }; }); }
   },
@@ -6821,9 +6919,11 @@ Object.assign(ACTIONS, { 'go-help': () => { S.sheet = null; go('#/help'); }, 'he
 // in-app account deletion, legal links, text filter v2 (mirrors public.kallus_text_level, migration 028). -----------------
 const tosUA = () => { try { return String(navigator.userAgent || '').slice(0, 400); } catch { return null; } };
 // v115: write the server-side acceptance (tos_acceptances + profiles.tos_version) once a session exists.
-async function recordTos(context) {
+async function recordTos(context, opts = {}) {
   if (!LIVE) return;
-  try { await sbCall((sb) => sb.rpc('accept_tos', { p_version: TERMS_VERSION, p_user_agent: tosUA(), p_context: context || 'app' })); S.consentOk = true; }
+  const params = { p_version: TERMS_VERSION, p_user_agent: tosUA(), p_context: context || 'app', p_age_bracket: opts.ageBracket === '16-17' ? '16-17' : '18+' };
+  if (opts.cohortInviteToken) params.p_cohort_invite_token = opts.cohortInviteToken;
+  try { await sbCall((sb) => sb.rpc('accept_tos', params)); S.consentOk = true; }
   catch (e) { console.warn('tos record', e); }
 }
 
@@ -7033,7 +7133,7 @@ async function loadMyBlocks() { S.myBlocks = await sbCall((sb) => sb.rpc('my_blo
 // Account deletion --------------------------------------------------------------------------------------------------------
 function deleteSheet() {
   return sheetHead('Delete my account') + '<form data-form="delete-account" class="stack del-acct" autocomplete="off">'
-    + '<div class="del-warn"><b>This can’t be undone.</b><p class="sm" style="margin:6px 0 0">We’ll permanently delete your profile, Passport, posts, photos and clips, comments, messages, connections and crews you started. People you messaged will no longer see your messages.</p></div>'
+    + '<div class="del-warn"><b>This can’t be undone.</b><p class="sm" style="margin:6px 0 0">We’ll permanently delete your profile, Passport, posts, photos and clips, comments, messages, connections and crews you started. People you messaged will no longer see your messages. A minimal, non-identifying cryptographic hash of your Terms acceptance date is kept solely for legal record defense.</p></div>'
     + (S.isAdmin ? '<div class="del-warn admin"><b>This is the Kallus admin account.</b><p class="sm" style="margin:6px 0 0">If you delete it, nobody will be able to review reports or see the Admin stats until a new admin is added.</p><label class="check-row" style="margin-top:8px"><input type="checkbox" name="adminAck"> I understand. Delete the admin account anyway.</label></div>' : '')
     + '<div class="field"><label for="da-pw">Your password</label><input id="da-pw" name="password" type="password" class="input" autocomplete="current-password" required></div>'
     + '<div class="field"><label for="da-c">Type <b>DELETE</b> to confirm</label><input id="da-c" name="confirm" class="input" autocapitalize="characters" spellcheck="false" required placeholder="DELETE"></div>'
@@ -7521,9 +7621,12 @@ Object.assign(ACTIONS, {
   const refBits = (p) => [tradeLabel(p.trade) || p.title, [p.city, p.region].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
 
   // sign-up carries the referral in the account metadata, so it survives the confirm-email round trip on any device
-  SupabaseAdapter.prototype.signUp = async function ({ email, password, displayName, kind, agreed }) {
-    if (agreed !== true) throw new Error('Please confirm you’re 16 or older and agree to the Terms of Service, Liability Waiver, and Privacy Policy.');
-    const meta = { display_name: displayName, kind, age_confirmed: true, terms_version: TERMS_VERSION, tos_user_agent: tosUA() }; const ref = refGet(); if (ref) { meta.ref = ref; if (refSrc()) meta.ref_src = refSrc(); }
+  SupabaseAdapter.prototype.signUp = async function ({ email, password, displayName, kind, agreed, ageBracket = '18+', cohortInviteToken = null }) {
+    const ab = ageBracket === '16-17' ? '16-17' : '18+';
+    if (agreed !== true) throw new Error(ab === '16-17' ? 'Please confirm parent/guardian agreement and agree to the Terms of Service, Liability Waiver, and Privacy Policy.' : 'Please confirm you’re 18 or older and agree to the Terms of Service, Liability Waiver, and Privacy Policy.');
+    const meta = { display_name: displayName, kind, age_confirmed: true, age_bracket: ab, terms_version: TERMS_VERSION, tos_user_agent: tosUA() };
+    if (ab === '16-17' && cohortInviteToken) meta.cohort_invite_token = cohortInviteToken;
+    const ref = refGet(); if (ref) { meta.ref = ref; if (refSrc()) meta.ref_src = refSrc(); }
     const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: this._redirect(), data: meta } }); if (error) throw error; return { needsConfirm: !data.session };
   };
 
@@ -8286,7 +8389,7 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   const JOIN_KEY = 'kallus.joinCrew', JOIN_TTL = 30 * 864e5;
   const tsSlug = (c) => encodeURIComponent(c?.slug || c?.id || '');
   const tsJoinUrl = (c) => {
-    if (c?.crew_only && S.crewInviteTok?.crewId === c.id && S.crewInviteTok?.token) {
+    if ((c?.crew_only || c?.is_school_cohort) && S.crewInviteTok?.crewId === c.id && S.crewInviteTok?.token) {
       return CONFIG.publicBase + '/crews/' + tsSlug(c) + '?invite=' + encodeURIComponent(S.crewInviteTok.token);
     }
     return CONFIG.publicBase + '/crews/' + tsSlug(c) + '?join=1';
@@ -13842,16 +13945,17 @@ function lwDispatchLicCue(d, co, manage) {
   function ferpaDpaSheet() {
     const closeBtn = '<button class="sheet-x" type="button" data-action="close-sheet" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>';
     return '<div class="grab" aria-hidden="true"></div>'
-      + '<div class="as-sh-head"><div><h2>School FERPA DPA</h2><p class="xs muted">Data Processing &amp; Privacy Agreement</p></div>' + closeBtn + '</div>'
+      + '<div class="as-sh-head"><div><h2>School FERPA DPA</h2><p class="xs muted">SDPC NDPA-Aligned Template v2.0 · Pending Attorney Review</p></div>' + closeBtn + '</div>'
       + '<div class="as-sheet fdpa-sheet">'
       + '<div class="fdpa-warn" role="note"><b>Template — Pending Attorney Review.</b> Draft agreement prepared for trade schools and CTE programs evaluating Kallus. Have legal counsel review before signing.</div>'
-      + '<div class="fdpa-meta xs muted">Operator: <b>Kallus LLC</b> (Montana filing <code>C1704345</code>, Bozeman, MT) · Template v1.0</div>'
+      + '<div class="fdpa-meta xs muted">Operator: <b>Kallus LLC</b> (Montana filing <code>C1704345</code>, Bozeman, MT) · Template v2.0</div>'
       + '<div class="fdpa-sec"><h3>Key commitments in this template</h3>'
       + '<ul class="de-list">'
-      + '<li><b>Zero school roster uploads:</b> Students create and own their own Passports and join cohorts via QR code. No SIS dumps, SSNs, or grades.</li>'
+      + '<li><b>SDPC NDPA v2 structure (Exhibits A–H):</b> Mirrors the national standard form (including Montana POPIPA, California SOPIPA, and Adult CTE / Eligible Student addendum).</li>'
+      + '<li><b>Zero school roster uploads &amp; age policy:</b> Public signup is 18+; 16–17 students join only via a verified school cohort invite with private-by-default Passports and cohort-only DMs. No SIS dumps, SSNs, or grades.</li>'
       + '<li><b>FERPA School Official (34 CFR § 99.31):</b> Applies to school-endorsed cohort records and instructor endorsements, under direct school control.</li>'
       + '<li><b>Strict prohibitions:</b> Never sold, never used for ads, and never used to train external AI models.</li>'
-      + '<li><b>Security &amp; auditability:</b> Encrypted in transit and at rest, PostgreSQL RLS, HIBP leaked-password blocking, and an immutable admin audit log.</li>'
+      + '<li><b>Security &amp; auditability:</b> Encrypted in transit and at rest, PostgreSQL RLS, HIBP leaked-password blocking, 30-day PII-scrubbed client error logs, immutable admin audit log, and Crew-only join approval.</li>'
       + '<li><b>72-hour incident notice &amp; self-service rights:</b> Students can export or delete their data anytime in-app.</li>'
       + '</ul></div>'
       + '<div class="de-acts">'

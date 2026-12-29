@@ -7,120 +7,137 @@
 <meta name="theme-color" content="#0A0A0C">
 <meta name="color-scheme" content="light">
 <title>Subprocessors · Kallus</title>
-<meta name="description" content="The third-party infrastructure providers that process data on behalf of Kallus (kallus.app), what they handle, and where data is processed.">
+<meta name="description" content="Verified infrastructure subprocessors used by Kallus (kallus.app), including regions, data processed, retention periods, and advance notice policy.">
 <link rel="canonical" href="https://kallus.app/subprocessors">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <style>/* v134: self-hosted Inter (SIL OFL 1.1, see /fonts/OFL-LICENSES.txt) */
-@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("/fonts/inter-latin-wght-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}</style>
-<style>
-:root{--bg:#f2f3f5;--card:#fff;--gold:#1f2329;--gold-t:#1f2329;--ink:#0a0a0c;--muted:#4b525c;--line:#d8dce2}
+@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("/fonts/inter-latin-wght-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root{--bg:#f2f3f5;--card:#fff;--gold:#1f2329;--gold-t:#1f2329;--ink:#0a0a0c;--muted:#4b525c;--line:#d8dce2;--soft:#f7f8fa}
 *{box-sizing:border-box}
 html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
-main{max-width:720px;margin:0 auto}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px max(28px,env(safe-area-inset-bottom));-webkit-text-size-adjust:100%}
+main{max-width:760px;margin:0 auto}
 .top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 16px}
 .brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:800;letter-spacing:.18em;font-size:15px}
 .brand img{width:32px;height:32px;border-radius:8px}
 .back{color:var(--gold-t);font-weight:600;text-decoration:none;font-size:15px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 18px;margin:0 0 14px}
-h1{font-size:26px;line-height:1.2;margin:0 0 6px}
-h2{font-size:18px;margin:22px 0 6px}
-h2:first-child{margin-top:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 22px;margin:0 0 14px}
+h1{font-size:26px;line-height:1.22;margin:0 0 8px;letter-spacing:-.015em}
+h2{font-size:18px;line-height:1.3;margin:26px 0 8px;padding-top:14px;border-top:1px solid #eceff3}
+h2:first-of-type{border-top:none;padding-top:0}
+h3{font-size:15.5px;line-height:1.35;margin:16px 0 6px;color:var(--ink)}
 p,li{color:#1c1f24}
-ul{padding-left:20px;margin:6px 0}
-li{margin:4px 0}
+p{margin:8px 0}
+ul,ol{padding-left:20px;margin:8px 0}
+li{margin:5px 0}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px;background:#eef0f4;padding:1px 5px;border-radius:4px;word-break:break-word}
 .muted{color:var(--muted);font-size:14px}
-a{color:var(--gold-t)}
-.callout{background:#e8ebef;border:1px solid #c9cfd8;border-radius:12px;padding:12px 14px;margin:10px 0}
-table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--muted);font-weight:600}
-.legal{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;font-size:14px;margin:18px 0 6px}
-.legal a{font-weight:600;text-decoration:none}
-.btn{display:inline-block;background:var(--gold-t);color:#fff;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:12px}
-</style>
-<style>
-.badge-warn{display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:4px 10px;border-radius:999px;margin-bottom:10px}
+.sm{font-size:14.5px}
+a{color:var(--gold-t);text-underline-offset:2px}
+.callout{background:#eef1f5;border:1px solid #cbd2dc;border-radius:12px;padding:13px 15px;margin:12px 0 16px;font-size:15px}
+.badge-warn{display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:4px 10px;border-radius:999px;margin-bottom:10px}
 .warn-box{background:#fffbeb;border:1px solid #f59e0b;border-left:4px solid #d97706;border-radius:10px;padding:14px 16px;margin:14px 0 18px;font-size:14.5px;color:#78350f}
 .warn-box b{color:#78350f}
 .actions{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 20px}
-.btn-ghost{display:inline-block;background:#fff;color:var(--ink);border:1px solid var(--line);text-decoration:none;font-weight:700;padding:11px 16px;border-radius:12px}
-.sig-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:16px}
-.sig-box{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--bg)}
-.sig-line{border-bottom:1px solid #a1a1aa;height:28px;margin:8px 0 6px}
-.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:12px 0 16px}
-.tbl-wrap table{margin:0;width:100%}
-@media (max-width:640px){
+.btn{display:inline-block;background:var(--gold-t);color:#fff;text-decoration:none;font-weight:700;font-size:14.5px;padding:11px 16px;border-radius:11px}
+.btn-ghost{display:inline-block;background:#fff;color:var(--ink);border:1px solid var(--line);text-decoration:none;font-weight:600;font-size:14.5px;padding:10px 15px;border-radius:11px}
+.tbl-wrap{overflow-x:auto;margin:10px 0 14px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;background:var(--soft)}
+.toc{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 28px;padding-left:0;list-style-position:inside;margin:10px 0 14px;font-size:14.5px}
+.toc a{text-decoration:none;font-weight:500}
+.toc a:hover{text-decoration:underline}
+.glance{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:14px 0 16px}
+.glance h2{margin:0 0 6px;padding:0;border:none;font-size:16px}
+.caps{font-size:14px;line-height:1.55;letter-spacing:.01em;text-transform:uppercase;color:#111318}
+.exhibit{border:1px solid var(--line);border-radius:12px;padding:16px 16px;margin:16px 0;background:#fcfcfd}
+.exhibit h2{margin-top:0;padding-top:0;border-top:none;font-size:17px}
+.ex-tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#374151;background:#e5e7eb;padding:3px 8px;border-radius:6px;margin-bottom:6px}
+.sig-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.sig-box{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--soft)}
+.sig-line{border-bottom:1px solid var(--ink);height:26px;margin:8px 0 4px}
+.legal{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;font-size:14px;margin:18px 0 6px}
+.legal a{font-weight:600;text-decoration:none}
+@media (max-width:600px){
+  .card{padding:18px 15px}
+  h1{font-size:23px}
   .sig-grid{grid-template-columns:1fr}
-  .tbl-wrap table,.tbl-wrap tbody,.tbl-wrap tr,.tbl-wrap td{display:block;width:100%}
-  .tbl-wrap tr:first-child{display:none}
-  .tbl-wrap tr{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:var(--bg)}
-  .tbl-wrap td{border:0;padding:4px 0;font-size:13.5px}
-  .tbl-wrap td::before{content:attr(data-lbl);display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:2px}
+  table,thead,tbody,th,td,tr{display:block;width:100%}
+  tr:first-child{display:none}
+  tr{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:#fff}
+  td{border:none;padding:4px 0;font-size:14px}
+  td::before{content:attr(data-lbl);display:block;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:2px}
 }
 @media print{
-  body{background:#fff;font-size:11.5px;line-height:1.48}
-  main{max-width:none;padding:0}
-  .top,.actions,.legal,.no-print{display:none!important}
-  .card{border:none;box-shadow:none;padding:0}
-  h2{page-break-after:avoid;margin-top:16px}
-  .sig-box,table{page-break-inside:avoid}
-}
-</style>
+  @page{margin:0.65in 0.6in}
+  body{background:#fff;padding:0;font-size:10.5pt;line-height:1.45}
+  main{max-width:none}
+  .top,.no-print,.legal{display:none!important}
+  .card{border:none;padding:0;margin:0}
+  .exhibit{break-inside:avoid;border:1px solid #cbd2dc;padding:12px 14px;margin:12px 0;background:#fff}
+  .sig-grid{break-inside:avoid;grid-template-columns:1fr 1fr}
+  h1{font-size:18pt}
+  h2{font-size:12.5pt;margin:14pt 0 5pt;padding-top:8pt;break-after:avoid}
+  h3{font-size:11pt;margin:10pt 0 4pt;break-after:avoid}
+  table{font-size:9.5pt}
+  tr{break-inside:avoid}
+  a{color:#0a0a0c;text-decoration:none}
+}</style>
 </head>
 <body>
 <main>
 <div class="top"><a class="brand" href="/"><img src="/icon-192.png" alt="" width="32" height="32">KALLUS</a><a class="back" href="/">Open Kallus ›</a></div>
 <article class="card">
 <h1>Subprocessors</h1>
-<p class="muted">Last updated December 28, 2026.</p>
-<div class="callout"><b>No ad networks, no data brokers.</b> Kallus uses a small, focused set of infrastructure vendors strictly to host the app, store your Passport and media, send account emails, and deliver notifications you opt into. We do not sell user data or share it with advertisers.</div>
+<p class="muted">Last updated December 28, 2026 · Operator: <b>Kallus LLC</b> (Montana filing <code>C1704345</code>, Bozeman, Montana, USA).</p>
+<div class="callout"><b>No ad networks, no data brokers, no cross-app trackers.</b> Kallus uses a small, verified set of infrastructure vendors strictly to host the app, store your Passport and media, send transactional account emails, and deliver notifications you opt into. We do not sell user data or share it with advertisers.</div>
 
 <h2>Active infrastructure subprocessors</h2>
-<p>Every vendor below is verified against the live Kallus application and server configuration:</p>
+<p>Every vendor below is verified against the live Kallus application, database, and server configuration:</p>
 <div class="tbl-wrap"><table>
-<tr><th>Provider</th><th>Role in Kallus</th><th>Data processed</th><th>Location &amp; retention</th></tr>
+<tr><th>Provider</th><th>Role in Kallus</th><th>Data processed</th><th>Region &amp; retention</th></tr>
 <tr>
   <td data-lbl="Provider"><b>Supabase, Inc.</b></td>
-  <td data-lbl="Role in Kallus">Primary PostgreSQL database, user authentication, Row-Level Security, Edge Functions, and file storage</td>
-  <td data-lbl="Data processed">Account credentials (hashed passwords), profiles, Passport records, posts, crews, messages, consent records, and uploaded photos/clips/documents</td>
-  <td data-lbl="Location &amp; retention">United States. Deleted immediately upon user account deletion (encrypted backups roll off within ~30 days).</td>
+  <td data-lbl="Role in Kallus">Primary PostgreSQL database, user authentication, Row-Level Security (RLS), Edge Functions (<code>kallus-account</code>, <code>kallus-push</code>), and file storage</td>
+  <td data-lbl="Data processed">Account credentials (hashed passwords), profiles, private contact phone numbers, Passport records, posts, crews, messages, consent records, uploaded photos/clips/documents, PII-scrubbed client error logs (<code>private.client_error_logs</code>), and immutable admin/moderation audit logs (<code>private.admin_audit_log</code>)</td>
+  <td data-lbl="Region &amp; retention">United States (AWS <code>us-west-2</code>, Oregon). User data is deleted immediately on account deletion (encrypted backups roll off within ~30 days). Client error logs auto-prune after 30 days. A non-identifying hashed Terms acceptance audit record is retained for up to 8 years for contract/dispute defense.</td>
 </tr>
 <tr>
   <td data-lbl="Provider"><b>Cloudflare, Inc.</b></td>
-  <td data-lbl="Role in Kallus">Website hosting &amp; CDN (Cloudflare Pages), serverless edge routing, <b>Cloudflare Stream</b> (jobsite walkthrough &amp; company video playback), and <b>Cloudflare Workers AI</b> (optional, opt-in caption/tool/headline suggestions)</td>
-  <td data-lbl="Data processed">HTTP delivery metadata; uploaded walkthrough/company video assets in Stream; and — only when a member explicitly opts in and taps AI fill — a downscaled photo (up to 768px) or draft text</td>
-  <td data-lbl="Location &amp; retention">Global edge / United States. Stream videos are purged when deleted by the member or on account deletion. Workers AI requests are stateless with zero data retention and no model training.</td>
+  <td data-lbl="Role in Kallus">Website hosting &amp; CDN (Cloudflare Pages), serverless edge routing (Workers), <b>Cloudflare Stream</b> (jobsite walkthrough &amp; company video playback), and <b>Cloudflare Workers AI</b> (optional, opt-in caption/tool/headline suggestions via <code>@cf/mistralai/mistral-small-3.1-24b-instruct</code>)</td>
+  <td data-lbl="Data processed">HTTP delivery metadata; uploaded walkthrough and company video assets in Stream; and—only when a member explicitly opts in and taps AI fill—a downscaled photo (up to 768px) or draft text</td>
+  <td data-lbl="Region &amp; retention">Global edge / United States. Stream videos are purged when deleted by the member or on account deletion. Workers AI requests are stateless with zero data retention and no model training.</td>
 </tr>
 <tr>
   <td data-lbl="Provider"><b>Resend, Inc.</b></td>
-  <td data-lbl="Role in Kallus">Transactional email delivery (SMTP &amp; API)</td>
-  <td data-lbl="Data processed">Member email address for signup confirmations, password resets, and email-change confirmations; admin email for moderation report alerts</td>
-  <td data-lbl="Location &amp; retention">United States. Processed only to deliver transactional email.</td>
+  <td data-lbl="Role in Kallus">Transactional email delivery (sending only; open tracking and click tracking are disabled)</td>
+  <td data-lbl="Data processed">Member email address and transactional email content for signup confirmations, magic sign-in links, password resets, and email-change confirmations</td>
+  <td data-lbl="Region &amp; retention">United States (AWS <code>us-east-1</code>, Virginia). Processed solely to deliver transactional email; standard delivery logs roll off per vendor retention.</td>
 </tr>
 <tr>
   <td data-lbl="Provider"><b>Apple Inc. (APNs) &amp; Browser Web Push Services</b></td>
-  <td data-lbl="Role in Kallus">Optional push notification delivery (iOS APNs via <code>kallus-push</code>; standard Web Push endpoints for opted-in web browsers)</td>
-  <td data-lbl="Data processed">Device push token and notification payload when a member explicitly enables push notifications</td>
-  <td>United States / provider edge. Tokens are deleted when notifications are disabled or the account is deleted.</td>
+  <td data-lbl="Role in Kallus">Optional push notification delivery (iOS APNs for App Store ID <code>6762303525</code> and RFC 8291 Web Push via <code>kallus-push</code>)</td>
+  <td data-lbl="Data processed">Device push token and notification payload only when a member explicitly enables push notifications</td>
+  <td data-lbl="Region &amp; retention">United States / provider edge. Tokens are deleted immediately when notifications are disabled or the account is deleted.</td>
 </tr>
 <tr>
   <td data-lbl="Provider"><b>Have I Been Pwned (via Supabase Auth)</b></td>
   <td data-lbl="Role in Kallus">Leaked-password protection during signup and password changes</td>
-  <td data-lbl="Data processed">Only a 5-character SHA-1 hash prefix (k-anonymity model). Full passwords and emails are never transmitted</td>
-  <td data-lbl="Location &amp; retention">Stateless check; no password or account identifier is stored.</td>
+  <td data-lbl="Data processed">Only a 5-character SHA-1 hash prefix (k-anonymity model). Full passwords, full hashes, and email addresses are never transmitted</td>
+  <td data-lbl="Region &amp; retention">Stateless check; no password or account identifier is stored.</td>
 </tr>
 </table></div>
 
 <h2>Trade schools &amp; FERPA documentation</h2>
-<p>Kallus is built around student-owned accounts so schools never have to upload bulk student rosters. Trade schools and CTE programs reviewing Kallus can read our <a href="/ferpa-dpa">FERPA Data Processing &amp; Privacy Agreement (Template)</a> or download the <a href="/kallus-ferpa-dpa-template.pdf">PDF template</a> for legal review.</p>
+<p>Kallus is built around student-owned accounts so schools never have to upload bulk student rosters. Trade schools, technical colleges, and CTE programs reviewing Kallus can read our SDPC NDPA-aligned <a href="/ferpa-dpa">Student Data Privacy Agreement (FERPA DPA Template)</a> or download the <a href="/kallus-ferpa-dpa-template.pdf">PDF template</a> for attorney review.</p>
 
-<h2>Changes to this list</h2>
-<p>Before adding a new subprocessor that handles member personal data, we update this page and its effective date. Questions or school compliance requests: <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off-->.</p>
+<h2>Advance notice of subprocessor changes</h2>
+<p>Before onboarding any new subprocessor that processes member or student personal data, we update this page and its effective date at least <b>30 calendar days</b> in advance (and honor school objection rights under our FERPA DPA). Questions, compliance questionnaires, or notice subscriptions: <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off--> or <!--email_off--><a href="mailto:p@kallus.app">p@kallus.app</a><!--/email_off-->.</p>
 </article>
 <nav class="legal" aria-label="Legal"><a href="/terms">Terms</a><span aria-hidden="true">·</span><a href="/privacy">Privacy</a><span aria-hidden="true">·</span><a href="/subprocessors">Subprocessors</a><span aria-hidden="true">·</span><a href="/ferpa-dpa">School FERPA DPA</a><span aria-hidden="true">·</span><a href="/support">Support</a><span aria-hidden="true">·</span><a href="/help">How Kallus works</a></nav>
-<p class="muted" style="text-align:center">Kallus LLC (Montana filing C1704345), Bozeman, Montana, USA.</p>
+<p class="muted" style="text-align:center">Kallus LLC (Montana Secretary of State filing C1704345; founded by Preston Nelson), Bozeman, Montana, USA.</p>
 </main>
 </body>
 </html>

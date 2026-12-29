@@ -7,107 +7,183 @@
 <meta name="theme-color" content="#0A0A0C">
 <meta name="color-scheme" content="light">
 <title>Privacy Policy · Kallus</title>
-<meta name="description" content="What Kallus collects, why, who processes it, and how to delete your account.">
+<meta name="description" content="How Kallus (kallus.app) collects, uses, retains, and protects your data—including data export, deletion, AI suggestions, 18+ public signup and 16–17 school cohorts, U.S. state privacy rights, and international privacy notices.">
 <link rel="canonical" href="https://kallus.app/privacy">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <style>/* v134: self-hosted Inter (SIL OFL 1.1, see /fonts/OFL-LICENSES.txt) */
-@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("/fonts/inter-latin-wght-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}</style>
-<style>
-:root{--bg:#f2f3f5;--card:#fff;--gold:#1f2329;--gold-t:#1f2329;--ink:#0a0a0c;--muted:#4b525c;--line:#d8dce2}
+@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("/fonts/inter-latin-wght-normal.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root{--bg:#f2f3f5;--card:#fff;--gold:#1f2329;--gold-t:#1f2329;--ink:#0a0a0c;--muted:#4b525c;--line:#d8dce2;--soft:#f7f8fa}
 *{box-sizing:border-box}
 html,body{margin:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
-main{max-width:720px;margin:0 auto}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px max(28px,env(safe-area-inset-bottom));-webkit-text-size-adjust:100%}
+main{max-width:760px;margin:0 auto}
 .top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 16px}
 .brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:800;letter-spacing:.18em;font-size:15px}
 .brand img{width:32px;height:32px;border-radius:8px}
 .back{color:var(--gold-t);font-weight:600;text-decoration:none;font-size:15px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 18px;margin:0 0 14px}
-h1{font-size:26px;line-height:1.2;margin:0 0 6px}
-h2{font-size:18px;margin:22px 0 6px}
-h2:first-child{margin-top:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 22px;margin:0 0 14px}
+h1{font-size:26px;line-height:1.22;margin:0 0 8px;letter-spacing:-.015em}
+h2{font-size:18px;line-height:1.3;margin:26px 0 8px;padding-top:14px;border-top:1px solid #eceff3}
+h2:first-of-type{border-top:none;padding-top:0}
+h3{font-size:15.5px;line-height:1.35;margin:16px 0 6px;color:var(--ink)}
 p,li{color:#1c1f24}
-ul{padding-left:20px;margin:6px 0}
-li{margin:4px 0}
+p{margin:8px 0}
+ul,ol{padding-left:20px;margin:8px 0}
+li{margin:5px 0}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.5px;background:#eef0f4;padding:1px 5px;border-radius:4px;word-break:break-word}
 .muted{color:var(--muted);font-size:14px}
-a{color:var(--gold-t)}
-.callout{background:#e8ebef;border:1px solid #c9cfd8;border-radius:12px;padding:12px 14px;margin:10px 0}
+.sm{font-size:14.5px}
+a{color:var(--gold-t);text-underline-offset:2px}
+.callout{background:#eef1f5;border:1px solid #cbd2dc;border-radius:12px;padding:13px 15px;margin:12px 0 16px;font-size:15px}
+.badge-warn{display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:4px 10px;border-radius:999px;margin-bottom:10px}
+.warn-box{background:#fffbeb;border:1px solid #f59e0b;border-left:4px solid #d97706;border-radius:10px;padding:14px 16px;margin:14px 0 18px;font-size:14.5px;color:#78350f}
+.warn-box b{color:#78350f}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 20px}
+.btn{display:inline-block;background:var(--gold-t);color:#fff;text-decoration:none;font-weight:700;font-size:14.5px;padding:11px 16px;border-radius:11px}
+.btn-ghost{display:inline-block;background:#fff;color:var(--ink);border:1px solid var(--line);text-decoration:none;font-weight:600;font-size:14.5px;padding:10px 15px;border-radius:11px}
+.tbl-wrap{overflow-x:auto;margin:10px 0 14px}
 table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--muted);font-weight:600}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;background:var(--soft)}
+.toc{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 28px;padding-left:0;list-style-position:inside;margin:10px 0 14px;font-size:14.5px}
+.toc a{text-decoration:none;font-weight:500}
+.toc a:hover{text-decoration:underline}
+.glance{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:14px 0 16px}
+.glance h2{margin:0 0 6px;padding:0;border:none;font-size:16px}
+.caps{font-size:14px;line-height:1.55;letter-spacing:.01em;text-transform:uppercase;color:#111318}
+.exhibit{border:1px solid var(--line);border-radius:12px;padding:16px 16px;margin:16px 0;background:#fcfcfd}
+.exhibit h2{margin-top:0;padding-top:0;border-top:none;font-size:17px}
+.ex-tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#374151;background:#e5e7eb;padding:3px 8px;border-radius:6px;margin-bottom:6px}
+.sig-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.sig-box{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--soft)}
+.sig-line{border-bottom:1px solid var(--ink);height:26px;margin:8px 0 4px}
 .legal{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;font-size:14px;margin:18px 0 6px}
 .legal a{font-weight:600;text-decoration:none}
-.btn{display:inline-block;background:var(--gold-t);color:#fff;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:12px}
-</style>
+@media (max-width:600px){
+  .card{padding:18px 15px}
+  h1{font-size:23px}
+  .sig-grid{grid-template-columns:1fr}
+  table,thead,tbody,th,td,tr{display:block;width:100%}
+  tr:first-child{display:none}
+  tr{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:#fff}
+  td{border:none;padding:4px 0;font-size:14px}
+  td::before{content:attr(data-lbl);display:block;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:2px}
+}
+@media print{
+  @page{margin:0.65in 0.6in}
+  body{background:#fff;padding:0;font-size:10.5pt;line-height:1.45}
+  main{max-width:none}
+  .top,.no-print,.legal{display:none!important}
+  .card{border:none;padding:0;margin:0}
+  .exhibit{break-inside:avoid;border:1px solid #cbd2dc;padding:12px 14px;margin:12px 0;background:#fff}
+  .sig-grid{break-inside:avoid;grid-template-columns:1fr 1fr}
+  h1{font-size:18pt}
+  h2{font-size:12.5pt;margin:14pt 0 5pt;padding-top:8pt;break-after:avoid}
+  h3{font-size:11pt;margin:10pt 0 4pt;break-after:avoid}
+  table{font-size:9.5pt}
+  tr{break-inside:avoid}
+  a{color:#0a0a0c;text-decoration:none}
+}</style>
 </head>
 <body>
 <main>
 <div class="top"><a class="brand" href="/"><img src="/icon-192.png" alt="" width="32" height="32">KALLUS</a><a class="back" href="/">Open Kallus ›</a></div>
 <article class="card">
+<span class="badge-warn">Draft Revision · Pending Attorney Review</span>
 <h1>Privacy Policy</h1>
-<p class="muted">Last updated December 28, 2026 (<span style="white-space:nowrap">version 2026-12-22</span>).</p>
-<div class="callout"><b>The short version:</b> Kallus collects what you put into it so the app can work. We don’t sell your data, we don’t show ads, and we don’t track you across other apps or websites. You can delete your account and everything in it from inside the app at any time.</div>
+<p class="muted">Last updated December 28, 2026 (<span style="white-space:nowrap">version 2026-12-28</span>; applies worldwide).</p>
+<div class="callout"><b>The short version:</b> Kallus collects what you put into it so the app works. We do <b>not</b> sell or share your personal data for advertising, we show no third-party ads, and we do not track you across other companies’ apps or websites. You can download a complete ZIP copy of your data or permanently delete your account inside the app at any time.</div>
 
-<h2>Who we are</h2>
-<p>Kallus (kallus.app) is a social network and work Passport for people in the trades. It is run by Preston Nelson in Bozeman, Montana, USA. Questions: <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off-->.</p>
+<h2>1. Who we are &amp; how to reach us</h2>
+<p>Kallus (<code>kallus.app</code> and the Kallus iOS app, App Store ID <code>6762303525</code>) is a worker-owned work Passport and social network for people in the trades. Kallus is operated by <b>Kallus LLC</b> (Montana Secretary of State filing <code>C1704345</code>, formation/filing status in progress; founded by Preston Nelson, Bozeman, Montana, USA). Privacy, data-rights (DSAR), and school compliance inquiries: <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off--> (or <!--email_off--><a href="mailto:p@kallus.app">p@kallus.app</a><!--/email_off--> for institutional/DPA matters).</p>
 
-<h2>What we collect</h2>
-<table>
-<tr><th>What</th><th>Examples</th><th>Why</th></tr>
-<tr><td>Account details</td><td>Email address, password (stored hashed by our login provider), your name, @username</td><td>To create and secure your account and let people find you</td></tr>
-<tr><td>Agreement record</td><td>The date and time you confirmed eligibility (18+ or 16–17 with parent/guardian agreement) and agreed to the Terms of Service, Liability Waiver and Privacy Policy, which version you accepted, where you accepted, and your browser and device type</td><td>To show that you agreed and ask again when Terms change. On account deletion, your profile link is removed and only a minimal, non-identifying hashed audit timestamp is retained for statutory contract/dispute defense</td></tr>
-<tr><td>Push notifications (APNs)</td><td>Apple Push Notification service (APNs) device token (iOS app only, when you opt in)</td><td>To deliver notifications you choose to enable. Deleted when you disable notifications or delete your account</td></tr>
-<tr><td>Profile</td><td>Trade, title, town and state, country, bio, passions, profile photo, work status. Optional phone number</td><td>To show your profile and help people near you and in your trade find you</td></tr>
-<tr><td>What you post</td><td>Photos, short video clips, jobsite walkthrough videos, captions, tags, comments, likes, crews you start or join</td><td>To show your work on Proof and in crews</td></tr>
-<tr><td>Your Passport</td><td>Work entries, “worked with” confirmations, Collections, highlights, licenses and certifications, and any license or certificate document you upload</td><td>To build your work record. License numbers and documents are never shown publicly</td></tr>
-<tr><td>Messages</td><td>Direct messages, crew chat messages and photos you send</td><td>To deliver them to the people you’re talking with</td></tr>
-<tr><td>Connections and safety</td><td>Connections, follows, blocks, reports you make, and moderation decisions</td><td>To run your network and keep Kallus safe</td></tr>
-<tr><td>Jobs</td><td>Job posts, applications, and the Passport details you choose to share when you apply</td><td>To connect workers with people who are hiring</td></tr>
-<tr><td>Support</td><td>Messages you send with “Report a problem”, an optional screenshot, the screen you were on, your device and browser type</td><td>To fix problems</td></tr>
-<tr><td>Usage</td><td>Which days you were active, when you searched, onboarding steps you finished, how you used AI suggestions (kept, edited or discarded)</td><td>To understand what works and improve the app</td></tr>
-<tr><td>Page visits</td><td>Page path, the website that sent you, device type and country. We do <b>not</b> store your IP address: we keep a one-way code made from it that changes every day, so visits can’t be linked across days</td><td>Basic traffic counts</td></tr>
-</table>
-<p><b>Location &amp; uploaded media metadata:</b> Kallus uses the town and state you type in and does not collect live GPS from your device. Photos uploaded through Kallus are resized and re-encoded on your device, which strips camera EXIF metadata. Raw mobile video files (such as .mov or .mp4 clips) uploaded from your phone may retain embedded device or location metadata written by your camera app — review clips before uploading if a jobsite location is sensitive.</p>
-<p><b>What we don’t do:</b> no advertising, no selling or renting your data, no tracking across other companies’ apps or websites, no third-party ad or analytics trackers.</p>
+<h2>2. What we collect &amp; why</h2>
+<div class="tbl-wrap"><table>
+<tr><th>Category</th><th>Examples</th><th>Purpose</th></tr>
+<tr><td data-lbl="Category"><b>Account &amp; security</b></td><td data-lbl="Examples">Email address, password (hashed via Supabase Auth; checked against leaked-password lists using a 5-character SHA-1 prefix only), name, @username, optional private phone number</td><td data-lbl="Purpose">Create, authenticate, and secure your account and let members find you</td></tr>
+<tr><td data-lbl="Category"><b>Agreement &amp; consent audit</b></td><td data-lbl="Examples">Timestamp confirming eligibility (18+, or 16–17 with parent/guardian agreement), Terms/Privacy version accepted, acceptance context, browser/device type</td><td data-lbl="Purpose">Demonstrate agreement and prompt re-acceptance when Terms materially change</td></tr>
+<tr><td data-lbl="Category"><b>Profile</b></td><td data-lbl="Examples">Trade, title, town/state/country (typed by you), bio, passions, profile photo, work availability status</td><td data-lbl="Purpose">Display your profile and help people near you and in your trade find you</td></tr>
+<tr><td data-lbl="Category"><b>Work Proof &amp; crews</b></td><td data-lbl="Examples">Photos, short video clips, jobsite walkthrough and company videos (up to 3 minutes), captions, tags, comments, likes, crews you start or join, crew join requests, school cohort memberships</td><td data-lbl="Purpose">Show your work on Proof, run public and Crew-only crews, and support trade school cohorts</td></tr>
+<tr><td data-lbl="Category"><b>Passport, credentials &amp; Visa Packets</b></td><td data-lbl="Examples">Work entries, Duo Proof “worked with” confirmations, instructor skill endorsements, Collections, tool lists, self-entered licenses/certifications and uploaded documents, Travel Mode and self-assembled Visa Packet entries</td><td data-lbl="Purpose">Build your portable worker-owned record. License numbers, uploaded documents, and private phone numbers are never shown publicly</td></tr>
+<tr><td data-lbl="Category"><b>Messages</b></td><td data-lbl="Examples">Direct messages (DMs), crew chat messages, and photos sent in chat</td><td data-lbl="Purpose">Deliver conversations strictly to the participants</td></tr>
+<tr><td data-lbl="Category"><b>Connections, jobs &amp; safety</b></td><td data-lbl="Examples">Connections, follows, blocks, Project Dispatch listings and applications, content reports, and moderation decisions recorded in an immutable admin audit log (<code>private.admin_audit_log</code>)</td><td data-lbl="Purpose">Run your network, connect workers with hiring contractors, and keep Kallus safe</td></tr>
+<tr><td data-lbl="Category"><b>Push notifications</b></td><td data-lbl="Examples">Apple Push Notification service (APNs) device token (iOS app) or standard Web Push subscription endpoint (browser), only when you opt in</td><td data-lbl="Purpose">Deliver notifications you choose to enable</td></tr>
+<tr><td data-lbl="Category"><b>Diagnostics, support &amp; usage</b></td><td data-lbl="Examples">Support reports you submit; PII-scrubbed client error logs (<code>private.client_error_logs</code>); active days, onboarding completion, and AI suggestion outcomes (kept/edited/discarded); daily-salted, non-identifying page-visit counts (path, referrer, device type, country — raw IP is <b>not</b> stored)</td><td data-lbl="Purpose">Fix crashes and bugs, maintain reliability, and understand what features work</td></tr>
+</table></div>
+<p><b>Location &amp; media metadata:</b> Kallus uses only the town, state, or country you type in and does <b>not</b> collect live GPS or precise device geolocation. Photos uploaded through Kallus are resized and re-encoded on your device, stripping camera EXIF metadata. Raw mobile video files (such as <code>.mov</code> or <code>.mp4</code>) uploaded from your phone may retain embedded device or location metadata written by your camera app—please review clips before uploading if a jobsite location is sensitive.</p>
+<p><b>What we never do:</b> No selling or renting personal data, no “sharing” for cross-context behavioral advertising, no third-party advertising SDKs, and no cross-app or cross-site tracking.</p>
 
-<h2>What other people can see</h2>
-<p>Your profile, posts, Passport work entries and connections list are visible to other Kallus members by default. You can set individual posts and Passport work entries to “Only me”, so only you can see them. You can hide your connections and your licenses and certifications under Me → Passport privacy. License numbers, document images and private contact details are never shown to other members. Messages are only visible to the people in the conversation. Posts you share by link can be seen by anyone with the link.</p>
-
-<h2>AI suggestions</h2>
-<p>AI suggestions are optional and off until you explicitly opt in. They never run automatically before you allow them. If you turn AI suggestions on and use AI fill, tool fill, or the headline helper, only the downscaled photo you picked (up to 768px) or your optional draft caption or profile facts are sent to <b>Cloudflare Workers AI</b> to suggest a caption, headline, or tool details. Cloudflare Workers AI processes these requests statelessly with zero data retention and does not use your data to train its models; the photo is not stored by Cloudflare or by us as part of the AI request. You can turn AI suggestions on or off at any time in <b>Me → AI suggestions</b>. To make suggestions better inside Kallus, we may use captions and lines other members kept as short, scrubbed writing examples (names, places, contact details and numbers removed). We never send other people’s photos.</p>
-
-<h2>Who processes your data for us</h2>
+<h2>3. Visibility &amp; privacy controls</h2>
 <ul>
-<li><b>Supabase</b>: database, login and file storage (photos, clips, documents)</li>
-<li><b>Cloudflare</b>: website hosting and delivery, <b>Cloudflare Stream</b> for storing and playing walkthrough and company video clips (deleted from Stream when you delete the item or your account), and Cloudflare Workers AI for optional AI suggestions (stateless, zero data retention, no model training, only when you opt in)</li>
-<li><b>Apple Push Notification service (APNs)</b>: delivering optional iOS push notifications to your device token via our push service</li>
-<li><b>Resend</b>: sending account emails (confirmations, sign-in links, password resets)</li>
-</ul>
-<p>They process data only to provide their service to Kallus. Your data may be stored and processed in the United States. See our full <a href="/subprocessors">Subprocessors list</a> (and for trade schools, our <a href="/ferpa-dpa">FERPA DPA template</a>).</p>
-
-<h2>How long we keep it</h2>
-<p>We keep your information while your account is open. When you delete your account, your profile, Passport, Collections, posts, photos, clips, walkthrough and company videos (including Cloudflare Stream assets), documents, comments, messages, connections, push tokens and crews you started are deleted right away. A minimal, non-identifying cryptographic hash of your Terms acceptance timestamp and version is retained solely as a legal audit record for statutory contract and dispute defense. Copies may remain in encrypted backups for a short time (up to about 30 days) before they are overwritten. Page-visit counts are kept without anything that identifies you.</p>
-
-<h2>Your choices and rights</h2>
-<ul>
-<li><b>Delete your account:</b> in the app, go to Me → Account → Delete my account. It’s permanent.</li>
-<li><b>Edit or remove</b> your profile, posts, Passport entries, licenses and messages at any time.</li>
-<li><b>Download a copy of your data:</b> in the app, go to <b>Me → Account &amp; Security → Download my data</b> to export a ZIP archive (machine-readable JSON plus a readable summary) of your Passport, posts, crews, messages, consents, and media links at any time. You can also email <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off--> with any privacy question.</li>
-<li>Depending on where you live (for example California, the EU/UK, Australia, New Zealand or Canada), you may have extra rights to access, correct, delete or object to how your data is used. Email us and we’ll help.</li>
+  <li><b>Default visibility:</b> Your profile, public posts, Passport work entries, and connections list are visible to signed-in Kallus members by default. Shared links (posts, profiles, public crews) can be viewed by anyone with the link.</li>
+  <li><b>Per-item &amp; Passport privacy:</b> You can set individual posts and Passport work entries to <b>“Only me”</b>, and hide your connections or licenses/certifications under <b>Me → Passport privacy</b>. License numbers, uploaded license documents, private phone numbers, and direct messages are never public.</li>
+  <li><b>Crew-only crews &amp; join approval:</b> Public crews allow one-tap joining. Crews set to <b>“Crew only”</b> keep posts restricted to approved members and require owner approval or a private owner-issued invite link to join.</li>
+  <li><b>Trade school cohorts:</b> School cohort employer rosters are <b>private by default</b>; students appear on an employer-shareable roster link only if the instructor enables it and the individual student explicitly opts in.</li>
 </ul>
 
-<h2>Children</h2>
-<p>Kallus is for people 18 and older, or 16–17 with a parent or legal guardian’s review and agreement to our Terms on their behalf. You confirm this when you create an account. We don’t knowingly collect data from anyone younger. If we learn that someone under 16 has an account, we delete it and its data. If you believe a child is using Kallus, email us and we’ll delete the account.</p>
+<h2>4. Optional AI suggestions</h2>
+<p>AI suggestions (caption fill, tool fill, and headline helper) are <b>optional and off by default</b>. They never run until you explicitly opt in, and you can turn them on or off anytime in <b>Me → AI suggestions</b>. When you opt in and tap an AI helper, only the downscaled photo you picked (up to 768px) or your draft text/profile facts are sent to <b>Cloudflare Workers AI</b> (<code>@cf/mistralai/mistral-small-3.1-24b-instruct</code>). Cloudflare Workers AI processes each request statelessly with <b>zero data retention</b> and does not use your data to train its models; neither Cloudflare nor Kallus stores the photo for AI processing. To improve in-app phrasing, Kallus may use short captions members chose to keep as scrubbed writing examples (with names, places, numbers, and contact details removed); we never send another member’s photos.</p>
 
-<h2>Security</h2>
-<p>Data travels over encrypted connections. Access to each person’s data is limited by database rules, and only the Kallus admin can review reports.</p>
+<h2>5. Subprocessors &amp; third-party infrastructure</h2>
+<p>We share personal data only with verified infrastructure subprocessors strictly necessary to run Kallus—and never with ad networks or data brokers:</p>
+<ul>
+  <li><b>Supabase, Inc.</b> (AWS <code>us-west-2</code>, Oregon, USA): PostgreSQL database, authentication, RLS, Edge Functions, and file storage.</li>
+  <li><b>Cloudflare, Inc.</b> (global edge / USA): Cloudflare Pages &amp; Workers hosting, <b>Cloudflare Stream</b> (walkthrough and company videos), and optional opt-in <b>Cloudflare Workers AI</b> (stateless, zero data retention).</li>
+  <li><b>Resend, Inc.</b> (AWS <code>us-east-1</code>, Virginia, USA): transactional account emails only (open tracking and click tracking disabled).</li>
+  <li><b>Apple Inc. (APNs) &amp; Browser Web Push Services</b>: optional iOS and web push notification delivery when you opt in.</li>
+  <li><b>Have I Been Pwned (via Supabase Auth)</b>: stateless k-anonymity leaked-password check (5-character SHA-1 hash prefix only; full passwords and emails are never sent).</li>
+</ul>
+<p>Full details, regions, and our 30-day advance change notice are published at <a href="/subprocessors">kallus.app/subprocessors</a>. Trade schools and CTE programs can review our SDPC NDPA-aligned <a href="/ferpa-dpa">FERPA DPA template</a>.</p>
 
-<h2>Changes</h2>
-<p>If we change this policy in a meaningful way, we’ll update the date above and tell you in the app.</p>
+<h2>6. Data retention schedule</h2>
+<div class="tbl-wrap"><table>
+<tr><th>Data type</th><th>Retention period</th></tr>
+<tr><td data-lbl="Data type"><b>Active account, Passport, posts, crews, messages, uploaded files</b></td><td data-lbl="Retention period">Kept while your account is open; permanently deleted immediately when you delete your account (including Supabase Storage files and Cloudflare Stream video assets).</td></tr>
+<tr><td data-lbl="Data type"><b>Push notification tokens (APNs &amp; Web Push)</b></td><td data-lbl="Retention period">Deleted immediately when you disable notifications or delete your account.</td></tr>
+<tr><td data-lbl="Data type"><b>Encrypted database &amp; storage backups</b></td><td data-lbl="Retention period">Automatically overwritten/rolled off within approximately <b>30 days</b>.</td></tr>
+<tr><td data-lbl="Data type"><b>Client error logs (<code>private.client_error_logs</code>)</b></td><td data-lbl="Retention period">PII-scrubbed before storage and automatically pruned after <b>30 days</b>.</td></tr>
+<tr><td data-lbl="Data type"><b>Hashed Terms acceptance audit record</b></td><td data-lbl="Retention period">On account deletion, your profile link is removed and a minimal, non-identifying cryptographic hash of your Terms acceptance timestamp and version is retained for up to <b>8 years</b> (aligned with Montana’s written contract statute of limitations, Mont. Code Ann. § 27-2-202) solely for legal/dispute defense.</td></tr>
+<tr><td data-lbl="Data type"><b>Admin &amp; moderation audit log (<code>private.admin_audit_log</code>)</b></td><td data-lbl="Retention period">Retained in an immutable, append-only server log for platform safety, abuse prevention, and compliance auditing.</td></tr>
+<tr><td data-lbl="Data type"><b>Aggregated page-visit counts</b></td><td data-lbl="Retention period">Kept without personal identifiers (daily-rotating one-way salt; raw IPs are not stored).</td></tr>
+</table></div>
+
+<h2>7. Self-service export, deletion &amp; Apple App Store privacy summary</h2>
+<ul>
+  <li><b>Download my data:</b> Go to <b>Me → Account &amp; Security → Download my data</b> to preview and export a complete ZIP archive (machine-readable JSON + readable summary) of your Passport, credentials, tools, posts, crews, messages, consents, and media links (up to 5 exports per hour; signed links to private documents and DM photos expire after 1 hour for your security).</li>
+  <li><b>Delete my account:</b> Go to <b>Me → Account → Delete my account</b>, enter your password, and type <b>DELETE</b>. Deletion is permanent and immediate. If you cannot sign in, email <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off--> from your account email.</li>
+  <li><b>App Store Privacy Label consistency:</b> Consistent with Apple’s App Store privacy disclosures for Kallus (App Store ID <code>6762303525</code>), Kallus collects only data linked to your account for app functionality (Contact Info, User Content, Identifiers, and coarse typed location) and non-linked crash/error diagnostics. Kallus collects <b>no</b> data used to track you across other companies’ apps or websites, and <b>no</b> data for third-party advertising.</li>
+</ul>
+
+<h2>8. Age Policy, Minors (16–17 via School Cohorts) &amp; Children Under 16</h2>
+<p><b>Public signup on Kallus is strictly for individuals aged 18 and older.</b> Individuals aged <b>16–17</b> may create an account <b>only</b> through a valid, active private invite link or QR code from a verified trade school or CTE cohort (<code>is_school_cohort = true</code>), with a parent or legal guardian’s review and agreement to our <a href="/terms">Terms of Service</a> and this Privacy Policy on their behalf. We enforce this requirement both in the signup flow and server-side on our database. We do not knowingly collect personal information from anyone under 16 (and are not directed to children under 13 under COPPA). For 16–17 year old school cohort members—including in compliance with the minors’ privacy provisions of the Montana Consumer Data Privacy Act (Mont. Code Ann. §§ 30-14-2811, 30-14-2818, 30-14-2819, effective October 1, 2025, which apply regardless of user count)—Kallus applies <b>private-by-default Passport visibility</b> (profile, work, work history, hours, credentials, contact, and connections hidden by default), <b>restricts direct messages to members of their shared school cohort</b>, never sells minors’ data, never serves targeted ads, never profiles minors for decisions with legal or similarly significant effects, and never collects precise geolocation. Parents or legal guardians of a 16–17 year old cohort member may request access to or deletion of their teen’s account at any time by emailing <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off-->. If we learn someone under 16 or an unauthorized minor outside a verified school cohort has an account, we will delete it promptly.</p>
+
+<h2>9. U.S. state privacy rights (CCPA/CPRA, Montana MCDPA &amp; other states)</h2>
+<p><b>Statutory threshold note:</b> Most U.S. comprehensive state privacy laws (such as California’s CCPA/CPRA at $26.625M revenue or 100,000 residents, Virginia’s VCDPA and Colorado’s CPA at 100,000 residents, and Montana’s MCDPA at 25,000 Montana residents or 15,000 with &gt;25% data-sale revenue) have volume thresholds that Kallus LLC does not currently exceed—with the important exception of <b>Montana’s minors’ provisions under SB 297</b> (MCA §§ 30-14-2811–2819), which apply to Montana businesses serving minors regardless of volume. Even where a state statute does not yet legally bind us, Kallus voluntarily extends core privacy rights to all users:</p>
+<ul>
+  <li><b>Right to know &amp; access / portability:</b> Access what personal data we hold and export a portable copy in-app or by email.</li>
+  <li><b>Right to correct:</b> Edit your profile, Passport, posts, and contact details directly in-app, or email us to correct inaccuracies.</li>
+  <li><b>Right to delete:</b> Delete your account and data permanently in-app or by email.</li>
+  <li><b>Right to opt out of sale, sharing, or targeted advertising:</b> Kallus does <b>not</b> sell personal data, share it for cross-context behavioral advertising, or use it for targeted ads (and honors Global Privacy Control / browser opt-out signals by default).</li>
+  <li><b>Non-discrimination:</b> We never penalize or charge you differently for exercising your privacy rights.</li>
+  <li><b>How to submit a request (DSAR) &amp; right to appeal:</b> Email <!--email_off--><a href="mailto:support@kallus.app">support@kallus.app</a><!--/email_off--> (Subject: “Privacy Request”) from the email on your account. We verify identity via your account email and respond within <b>45 calendar days</b> (extendable once by up to 45 additional days for complex requests with notice). If we decline a request, you have the <b>right to appeal</b> by replying with Subject “Privacy Appeal” within 30 days; we will respond in writing within 45–60 days (as required by your state’s law) and provide information on contacting your state Attorney General (for Montana residents: Montana Office of Consumer Protection, <code>dojmt.gov/consumer</code>).</li>
+</ul>
+
+<h2>10. International users (EU/UK, New Zealand, Canada &amp; Australia)</h2>
+<p>Because Kallus supports cross-border trade mobility, members outside the United States have additional notices:</p>
+<ul>
+  <li><b>United States transfers:</b> Your data is stored and processed primarily in the United States (Supabase AWS <code>us-west-2</code>; Resend AWS <code>us-east-1</code>; Cloudflare global edge/US). By using Kallus, you understand your data will be transferred to the United States, where privacy laws may differ from your home country.</li>
+  <li><b>EU &amp; UK (GDPR / UK GDPR):</b> We process personal data under the following lawful bases: (a) <b>Performance of a contract</b> (Art. 6(1)(b)) to provide your Passport, posts, crews, and messages; (b) <b>Consent</b> (Art. 6(1)(a)) for optional AI suggestions, push notifications, and school roster opt-in; (c) <b>Legitimate interests</b> (Art. 6(1)(f)) for platform security, fraud/abuse prevention, and PII-scrubbed error logging; and (d) <b>Legal obligation</b> (Art. 6(1)(c)) for lawful takedowns and statutory record defense. You have rights of access, rectification, erasure, restriction, portability, objection, withdrawal of consent, and the right to lodge a complaint with your local Data Protection Authority or the UK ICO.</li>
+  <li><b>New Zealand (Privacy Act 2020):</b> We handle personal information in line with New Zealand’s Information Privacy Principles (IPPs), including cross-border disclosure transparency (IPP 12). You may request access or correction anytime and may complain to the Office of the Privacy Commissioner (<code>privacy.org.nz</code>).</li>
+  <li><b>Canada (PIPEDA &amp; provincial laws):</b> You may access, correct, or withdraw consent for optional features (such as AI suggestions or push notifications) anytime, and contact the Office of the Privacy Commissioner of Canada if unresolved.</li>
+  <li><b>Australia (Privacy Act 1988 &amp; APPs):</b> You may request access to or correction of your personal information and contact the OAIC if you have an unresolved privacy concern.</li>
+</ul>
+
+<h2>11. Security &amp; changes to this policy</h2>
+<p>Data is encrypted in transit (HTTPS/TLS) and at rest, protected by PostgreSQL Row-Level Security, HIBP leaked-password blocking, signed private media URLs, and an immutable admin audit log. No system is 100% immune to risk; report suspected security vulnerabilities via <code>https://kallus.app/.well-known/security.txt</code>. If we make a meaningful change to this Privacy Policy, we will update the date and version above and notify you in the app.</p>
 </article>
 <nav class="legal" aria-label="Legal"><a href="/terms">Terms</a><span aria-hidden="true">·</span><a href="/privacy">Privacy</a><span aria-hidden="true">·</span><a href="/subprocessors">Subprocessors</a><span aria-hidden="true">·</span><a href="/ferpa-dpa">School FERPA DPA</a><span aria-hidden="true">·</span><a href="/support">Support</a><span aria-hidden="true">·</span><a href="/help">How Kallus works</a></nav>
-<p class="muted" style="text-align:center">Kallus is run by Preston Nelson, Bozeman, Montana, USA.</p>
+<p class="muted" style="text-align:center">Kallus LLC (Montana Secretary of State filing C1704345; founded by Preston Nelson), Bozeman, Montana, USA.</p>
 </main>
 </body>
 </html>

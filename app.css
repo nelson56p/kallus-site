@@ -3550,3 +3550,17 @@ button.co-logo.kl-av-zoom{display:inline-flex;align-items:center;justify-content
   .cjr-acts{width:100%;margin-left:0}
   .cjr-acts .btn{flex:1;justify-content:center}
 }
+
+/* v162: Age eligibility gate (18+ public, 16-17 school cohort invite only) */
+.age-gate{border:0;padding:0;margin:2px 0 0;display:flex;flex-direction:column;gap:8px}
+.age-gate-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.age-gate-head .lbl{margin:0;padding:0}
+.age-cohort-pill{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(184,146,78,.16);color:var(--gold-t,#8a621f);border:1px solid rgba(184,146,78,.4)}
+.age-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.age-opt{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:10px 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font-size:14px;font-weight:600;cursor:pointer;transition:border-color .15s,background .15s;user-select:none}
+.age-opt input{width:16px;height:16px;margin:0;accent-color:var(--gold-t,#8a621f)}
+.age-opt.on{border-color:var(--gold-t,#8a621f);background:rgba(184,146,78,.1)}
+.age-block-note{background:#fffbeb;border:1px solid #f59e0b;border-left:4px solid #d97706;border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.5;color:#1f2329}
+.age-block-note b{display:block;margin-bottom:4px;color:#92400e}
+.age-block-note p{margin:0;color:#374151}
+.age-minor-note{background:rgba(184,146,78,.1);border:1px solid rgba(184,146,78,.35);border-radius:12px;padding:11px 13px;font-size:13px;line-height:1.45;color:var(--ink)}

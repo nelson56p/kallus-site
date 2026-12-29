@@ -3,15 +3,15 @@
  * - HTML shell uses network-with-fast-cache-fallback (450ms race) + background refresh so iOS PWA never stalls.
  * - Supabase, /api/*, and token paths (/c/*, /p/*, /auth/*) always bypass Cache Storage.
  */
-const CACHE = 'kallus-live-v161';
+const CACHE = 'kallus-live-v162';
 const TOKEN_PATH = /^\/(c|p|auth)(\/|$)/;
 const IMMUTABLE_EXT = /\.(?:png|webp|jpg|jpeg|svg|ico|woff2?)$/i;
 const PRECACHE = [
   './',
   './index.html',
   './licensing-rules.js?v=45f75e360d',
-  './app.js?v=3cbd2f5f78',
-  './app.css?v=3f279a0492',
+  './app.js?v=25f5d10b82',
+  './app.css?v=9b44824fef',
   './vendor/supabase-js.mjs',
   './vendor/qrcode.mjs?v=e3793ea824',
   './places.mjs?v=65969f86e3',
@@ -78,32 +78,3 @@ self.addEventListener('push', (e) => {
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const path = (e.notification.data && e.notification.data.url) || '/#/notifications';
-  const target = new URL(path, self.location.origin);
-  e.waitUntil((async () => {
-    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const mine = wins.filter((c) => { try { return new URL(c.url).origin === self.location.origin; } catch { return false; } });
-    const c = mine.find((w) => w.focused) || mine[0];
-    if (c) {
-      try { await c.focus(); } catch {}
-      // Hash-only navigation keeps the running app state; tell the page, and fall back to navigate().
-      try { c.postMessage({ type: 'kallus-push-open', url: target.href }); } catch {}
-      if ('navigate' in c && new URL(c.url).pathname !== target.pathname) { try { await c.navigate(target.href); } catch {} }
-      return;
-    }
-    await self.clients.openWindow(target.href);
-  })());
-});
-self.addEventListener('pushsubscriptionchange', (e) => {
-  e.waitUntil((async () => {
-    try {
-      const old = e.oldSubscription || null;
-      const key = (e.newSubscription && e.newSubscription.options && e.newSubscription.options.applicationServerKey)
-        || (old && old.options && old.options.applicationServerKey) || null;
-      let sub = e.newSubscription || null;
-      if (!sub && key) sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-      const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      for (const c of wins) c.postMessage({ type: 'kallus-push-resub', old: old ? old.endpoint : null, subscription: sub ? sub.toJSON() : null });
-    } catch {}
-  })());
-});
