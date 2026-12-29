@@ -10,7 +10,7 @@ const PRECACHE = [
   './',
   './index.html',
   './licensing-rules.js?v=45f75e360d',
-  './app.js?v=02ff699658',
+  './app.js?v=0a1f71dcd6',
   './app.css?v=2d1ef1c128',
   './vendor/supabase-js.mjs',
   './vendor/qrcode.mjs?v=e3793ea824',

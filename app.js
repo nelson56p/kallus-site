@@ -8855,7 +8855,10 @@ document.addEventListener('keydown', (e) => { if (e.target?.id === 'cl-q' && e.k
   // sign-up screen: make the crew invite card say "Join <crew> on Kallus"
   { const va = viewAuth; viewAuth = () => { let h = va(); const j = joinGet(); if (!LIVE || !j || !S.invite) return h;
     const needApproval = !!S.invite.crew_only && !S.invite.invite_valid;
-    return h.replace('<div class="xs muted">You’re invited to join</div>', '<div class="xs muted ts-join-k">' + (needApproval ? 'Crew only · Approval required' : 'You’re invited') + '</div>').replace('<b style="font-size:16px">' + esc(S.invite.name) + '</b>', '<b style="font-size:16px">' + (needApproval ? 'Request to join ' : 'Join ') + esc(S.invite.name) + ' on Kallus</b>'); }; VIEWS.auth = viewAuth; }
+    const kicker = needApproval ? 'Crew only · Approval required' : 'You’re invited';
+    const title = '<b style="font-size:15px">' + (needApproval ? 'Request to join ' : 'Join ') + esc(S.invite.name) + ' on Kallus</b>';
+    // v164 compact invite card says "Invited to join" with a 15px name; keep the pre-v164 markup working too.
+    return h.replace('<div class="xs muted">Invited to join</div>', '<div class="xs muted ts-join-k">' + kicker + '</div>').replace('<div class="xs muted">You’re invited to join</div>', '<div class="xs muted ts-join-k">' + kicker + '</div>').replace('<b style="font-size:15px">' + esc(S.invite.name) + '</b>', title).replace('<b style="font-size:16px">' + esc(S.invite.name) + '</b>', '<b style="font-size:16px">' + (needApproval ? 'Request to join ' : 'Join ') + esc(S.invite.name) + ' on Kallus</b>'); }; VIEWS.auth = viewAuth; }
 
   const blocked = () => ['auth', 'onboard', 'consent'].includes(S.route);
   let joinBusy = false;
