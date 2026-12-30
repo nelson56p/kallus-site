@@ -1963,7 +1963,7 @@ const LIVE = CONFIG.adapter === 'supabase';
 // /api/telemetry/error, which stores them in a private Supabase table. Never sends query strings, tokens or emails;
 // never runs on localhost or in Demo Mode; deduplicated per session and capped at 5 reports per page load;
 // fully silent, so it can never slow the app down or cause a feedback loop.
-const KALLUS_RELEASE = 'v164';
+const KALLUS_RELEASE = 'v165';
 (() => {
   try {
     const h = location.hostname;
@@ -2391,7 +2391,7 @@ function renderChrome() {
   document.getElementById('top').innerHTML = sub
     ? `<button class="iconbtn" data-action="back" type="button" aria-label="Back">${icon('i-back')}</button><h1 class="title">${sub}</h1><span class="sp"></span>${demoTag('Demo data')}${searchBtn()}${msgBtn()}${bellBtn()}`
     : `<a class="logo" href="#/proof" aria-label="Kallus home"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a><span class="sp"></span>${searchBtn()}${msgBtn()}${bellBtn()}${LIVE ? '' : `
-       <button class="role-chip" data-action="toggle-role" type="button" aria-label="Demo data. Switch demo role, currently ${S.role}">Demo · ${isEmployer() ? 'Employer' : 'Worker'}</button>`}`;
+       <button class="role-chip${isEmployer() ? ' role-chip-employer' : ''}" data-action="toggle-role" type="button" aria-label="Demo data. Switch demo role, currently ${S.role}">Demo · ${isEmployer() ? 'Employer' : 'Worker'}</button>`}`;
   document.getElementById('side').innerHTML = `<a class="logo" href="#/proof"><svg aria-hidden="true"><use href="#i-logo"/></svg><span class="wordmark">KALLUS</span></a>
     ${[...tabs().filter((t) => !t.plus && t.r !== 'search'), ...(isEmployer() ? [] : [{ r: 'jobs', l: 'Jobs', i: 'i-jobs' }])].map((t) => `<a class="nav" href="#/${t.r === 'crew' ? 'proof' : t.r}" ${cur(t.r)}>${icon(t.i)}${t.l}${t.r === 'me' && unread ? ` <span class="pill bad" style="margin-left:auto">${unread}</span>` : ''}</a>`).join('')}
     ${meId() ? `<a class="nav" href="#/search" ${cur('search')}>${icon('i-search')}Search</a><a class="nav" href="#/messages" ${cur('messages')}>${MSG_SVG}Messages${dmBadge() ? ` <span class="pill bad" style="margin-left:auto">${dmBadge()}</span>` : ''}</a><button class="nav" type="button" data-action="open-notifs">${icon('i-bell')}Notifications${notifUnread() ? ` <span class="pill bad" style="margin-left:auto">${notifUnread()}</span>` : ''}</button><a class="nav" href="#/connections" ${cur('connections')}>${icon('i-crew')}Connections</a>` : ''}
@@ -3467,7 +3467,7 @@ function viewMe() {
   ${LIVE ? `<section class="card section"><h3>Account</h3><p class="xs muted" style="margin:4px 0 10px">${esc(S.session?.user?.email || '')}</p>
       ${isEmployer() && S.companyCode ? `<div class="sm" style="margin-bottom:10px">Company code for teammates: <b class="linkbox" style="display:inline-block;padding:4px 8px">${esc(S.companyCode)}</b> <button class="btn small ghost" type="button" data-action="copy" data-text="${esc(S.companyCode)}">Copy</button></div>` : ''}
       <button class="btn small" type="button" data-action="sign-out">Sign out</button></section>`
-    : `<section class="card section"><h3>Demo mode</h3><p class="xs muted" style="margin:4px 0 10px">All people, companies, posts and hours here are invented demo data, stored only in this browser. ${esc(KallusAPI.describe())}.</p><div class="row wrap"><button class="btn small danger" type="button" data-action="reset">Reset demo data</button>${PREVIEW ? '<button class="btn small gold" type="button" data-action="exit-preview">Exit preview · back to my account</button>' : '<button class="btn small gold" type="button" data-action="exit-demo">Exit demo · sign in for real</button>'}</div></section>`}`;
+    : `<section class="card section"><h3>Demo mode</h3><p class="xs muted" style="margin:4px 0 10px">All people, companies, posts and hours here are invented demo data, stored only in this browser.</p><div class="row wrap"><button class="btn small danger" type="button" data-action="reset">Reset demo data</button>${PREVIEW ? '<button class="btn small gold" type="button" data-action="exit-preview">Exit preview · back to my account</button>' : '<button class="btn small gold" type="button" data-action="exit-demo">Exit demo · sign in for real</button>'}</div></section>`}`;
 }
 
 // 14. Jobs ----------------------------------------------------------------------------
@@ -3524,12 +3524,18 @@ function postJobForm() {
     <div class="field"><label for="pj-d">Description</label><textarea id="pj-d" name="description" class="input" maxlength="2000" placeholder="Crew, projects, perks…"></textarea></div>
     <button class="btn gold block" type="submit">Post job</button>${isHiring() ? `<p class="xs muted" style="margin:0">Posted as ${esc(S.employers.find((e) => e.id === S.me?.employerId)?.name || S.me?.businessName || S.me?.displayName || '')}. Turning off Hiring closes your open listings.</p>` : ''}</form>`;
 }
+const REACH_STATUS_LABELS = new Map([
+  ['sent', 'Waiting for a reply'],
+  ['interested', 'Interested'],
+  ['declined', 'Declined'],
+]);
+const reachStatusLabel = (status) => REACH_STATUS_LABELS.get(status) || 'Status unavailable';
 function seekerCard(s) {
   const w = s.worker;
   return `<article class="card" aria-label="${esc(w.displayName)}"><div class="row" style="align-items:flex-start">${av(w)}<div class="grow"><div>${nameB(w)}</div><div class="xs muted">${esc(w.title)} · ${esc(w.city)}${s.distance != null ? ` · ${s.distance} mi` : ''}</div></div><span class="pill ${daysUntil(s.availableFrom) <= 0 ? 'ok' : 'info'}">${daysUntil(s.availableFrom) <= 0 ? 'Available now' : `From ${fmtDate(s.availableFrom, { month: 'short', day: 'numeric' })}`}</span></div>
     <div class="row wrap" style="margin-top:10px;gap:6px">${s.trades.map((t) => `<span class="pill">${esc(tradeLabel(t))}</span>`).join('')}${w.stats ? `${w.badge?.verified ? '<span class="pill gold">Verified</span>' : ''}<span class="pill">${w.stats.activeCreds} credential${w.stats.activeCreds === 1 ? '' : 's'}</span>` : (w.badge?.verified ? '<span class="pill gold">Verified</span>' : '')}<span class="pill">Travels ${s.travelRadiusMi} mi</span></div>
     ${s.note ? `<p class="sm" style="margin:8px 0 0">“${esc(s.note)}”</p>` : ''}
-    <div class="row" style="margin-top:12px">${s.reachedOut ? `<span class="pill ok" style="height:34px;padding:0 12px">✓ Reached out · ${esc(s.reachedOut.status)}</span>` : `<button class="btn gold small" type="button" data-action="open-sheet" data-sheet="reach-out" data-id="${esc(w.id)}">Reach out</button>`}<a class="btn small ghost" href="#/u/${esc(w.id)}">Profile</a></div></article>`;
+    <div class="row" style="margin-top:12px">${s.reachedOut ? `<span class="pill ${s.reachedOut.status === 'interested' ? 'ok' : s.reachedOut.status === 'declined' ? '' : 'info'} seeker-reach-status">✓ Reached out · ${esc(reachStatusLabel(s.reachedOut.status))}</span>` : `<button class="btn gold small" type="button" data-action="open-sheet" data-sheet="reach-out" data-id="${esc(w.id)}">Reach out</button>`}<a class="btn small ghost" href="#/u/${esc(w.id)}">Profile</a></div></article>`;
 }
 function viewJob() {
   const j = S.jobDetail; if (!j) return skel(1);
@@ -3541,10 +3547,10 @@ function viewJob() {
 function viewCompany() {
   const e = S.employers.find((x) => x.id === S.me?.employerId); if (!e || !S.myJobs) return skel(1);
   const apps = sum(S.myJobs, (j) => j.applicantCount);
-  return `<section class="pp"><div class="row" style="gap:12px">${logoSq(e)}<div><div class="kicker">Company</div><h2 style="margin-top:4px">${esc(e.name)}</h2><div class="sm muted">${esc(e.city)}, ${esc(e.region)}${e.verified ? ' · <span style="color:var(--ok)">Verified employer</span>' : ''}</div></div></div>
+  return `<section class="pp company-hero"><div class="row" style="gap:12px">${logoSq(e)}<div class="company-hero-info"><div class="kicker">Company</div><h2 style="margin-top:4px">${esc(e.name)}</h2><div class="sm muted">${esc(e.city)}, ${esc(e.region)}${e.verified ? ' · <span class="company-verified">Verified employer</span>' : ''}</div></div></div>
     <div class="stats" style="grid-template-columns:repeat(3,1fr)"><div class="stat"><b>${S.myJobs.filter((j) => j.status === 'open').length}</b><span>Open jobs</span></div><div class="stat"><b>${apps}</b><span>Applicants</span></div><div class="stat"><b>${(S.reach || []).length}</b><span>Reach-outs</span></div></div></section>
     <div class="row section"><button class="btn gold grow" type="button" data-action="goto-jobtab" data-tab="post">${icon('i-plus')} Post a job</button><button class="btn grow" type="button" data-action="goto-jobtab" data-tab="seekers">Browse seekers</button></div>
-    <div class="sec-h"><h3>Reach-outs sent</h3></div><div class="stack">${(S.reach || []).length ? S.reach.map((r) => `<div class="card" style="padding:12px"><div class="row">${av(r.worker, 'sm')}<div class="grow"><div class="sm">${nameB(r.worker)}</div><div class="xs muted">${ago(r.createdAt)}${r.job ? ` · ${esc(r.job.title)}` : ''}</div></div><span class="pill ${r.status === 'interested' ? 'ok' : r.status === 'declined' ? '' : 'info'}">${esc(r.status)}</span></div><p class="xs muted" style="margin:6px 0 0">${esc(r.message)}</p></div>`).join('') : empty('No reach-outs yet. Browse seekers to start.')}</div>`;
+    <div class="sec-h"><h3>Reach-outs sent</h3></div><div class="stack">${(S.reach || []).length ? S.reach.map((r) => `<div class="card company-reach" style="padding:12px"><div class="row">${av(r.worker, 'sm')}<div class="grow"><div class="sm">${nameB(r.worker)}</div><div class="xs muted">${ago(r.createdAt)}${r.job ? ` · ${esc(r.job.title)}` : ''}</div></div><span class="pill ${r.status === 'interested' ? 'ok' : r.status === 'declined' ? '' : 'info'}">${esc(reachStatusLabel(r.status))}</span></div><p class="xs muted" style="margin:6px 0 0">${esc(r.message)}</p></div>`).join('') : empty('No reach-outs yet. Browse seekers to start.')}</div>`;
 }
 
 // 15. Public pages: foreman confirm & shared passport ------------------------------------
@@ -3999,7 +4005,7 @@ function viewSignupSteps() {
   return '<form data-form="sign-up" data-step="4" class="card su-card stack" novalidate>'
     + suProgress(4)
     + '<div><h2 class="su-h">Enter your 6-digit code</h2>'
-    + '<p class="sm muted" style="margin:4px 0 0">We emailed a 6-digit code to <b>' + esc(u.email) + '</b>. Works right here in the app and on any device.</p></div>'
+    + '<p class="sm muted su-otp-sent">We emailed a 6-digit code to <b class="su-otp-email">' + esc(u.email).replace(/([.+_])(?!$)|(@)/g, (m, sep) => sep ? sep + '<wbr>' : '<wbr>@') + '</b><span class="su-otp-hint">Works right here in the app and on any device.</span></p></div>'
     + '<div class="field"><label for="su-otp">6-digit code</label>'
     + '<input id="su-otp" name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" maxlength="6" placeholder="000000" class="input otp-in"' + (errs.otp ? ' aria-invalid="true"' : '') + ' aria-describedby="su-otp-err">'
     + '<p id="su-otp-err" class="f-err" role="alert"' + (errs.otp ? '' : ' hidden') + '>' + esc(errs.otp || '') + '</p></div>'

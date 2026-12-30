@@ -3653,3 +3653,59 @@ button.co-logo.kl-av-zoom{display:inline-flex;align-items:center;justify-content
 .lx-btn-store:hover{background:rgba(255,255,255,.14)}
 .lx-cta-store{margin-top:2px;width:100%}
 @media (min-width:640px){.lx-cta-store{width:auto}}
+
+/* ===== Targeted readability fixes: employer company header, employer demo navigation, schools hero ===== */
+@media screen{
+  .pp.company-hero{color:var(--card)}
+  .pp.company-hero .company-hero-info{flex:1;min-width:0;overflow-wrap:anywhere}
+  .pp.company-hero h2,.pp.company-hero .stat b{color:var(--card)}
+  .pp.company-hero h2{font-size:20px;line-height:1.25;margin-bottom:6px}
+  .pp.company-hero .kicker{color:var(--line2)}
+  .pp.company-hero .muted,.pp.company-hero .stat span{color:var(--line2)}
+  .pp.company-hero .company-verified{color:var(--ok-b);font-weight:700}
+  .pp.company-hero .logo-sq{border-color:var(--kl-frost-line)}
+  .pp.company-hero .stats{border-top-color:var(--kl-frost-line)}
+  .pp.company-hero .stat{min-width:0}
+  .pp.company-hero .stat span{display:block;margin-top:5px;font-size:10px;letter-spacing:.06em;line-height:1.3;overflow-wrap:anywhere}
+
+  .sch-hero .btn.gold.sch-start,.sch-hero .btn.gold.sch-start:hover{
+    background:var(--card);border-color:var(--card);color:var(--ink);box-shadow:var(--kl-elev-1);
+  }
+  .sch-hero .btn.gold.sch-start:hover{background:var(--bg);border-color:var(--bg)}
+  .sch-hero .btn.gold.sch-start:active{background:var(--bg2);border-color:var(--bg2);color:var(--ink)}
+  .sch-hero .btn.gold.sch-start svg{color:currentColor}
+  .sch-hero .btn.gold.sch-start:focus-visible{outline:2px solid var(--card);outline-offset:3px}
+  #sch .sch-hero .sch-cta a.btn.sch-print{background:transparent;border-color:var(--line2);color:var(--card)}
+  #sch .sch-hero .sch-cta a.btn.sch-print:hover,#sch .sch-hero .sch-cta a.btn.sch-print:active{background:var(--gold2);border-color:var(--card);color:var(--card)}
+  #sch .sch-hero .sch-cta a.btn.sch-print svg{color:currentColor}
+  #sch .sch-hero .sch-cta a.btn.sch-print:focus-visible{outline:2px solid var(--card);outline-offset:3px}
+}
+.company-reach{min-width:0;overflow-wrap:anywhere}
+.company-reach>.row>.pill,.company-reach>.row>.av{flex:none}
+.seeker-reach-status{min-height:34px;max-width:100%;padding:4px 12px;white-space:normal;line-height:1.3;text-align:center}
+.card>.row:has(>.seeker-reach-status){flex-wrap:wrap}
+
+@media (max-width:959px){
+  #top.top:has(> .role-chip-employer) > .role-chip-employer{flex:none;justify-content:center;position:relative;height:36px}
+  #top.top:has(> .role-chip-employer) > .role-chip-employer::after{content:"";position:absolute;inset:-5px -2px}
+  #top.top:has(> .role-chip-employer) .role-chip-employer:focus-visible{outline:2px solid var(--card);outline-offset:2px}
+}
+@media (max-width:479px){
+  #top.top:has(> .role-chip-employer){padding-left:12px;padding-right:12px;gap:4px}
+  #top.top:has(> .role-chip-employer) > .logo{flex:none}
+  #top.top:has(> .role-chip-employer) > .sp{min-width:0}
+  #top.top:has(> .role-chip-employer) > .iconbtn{margin-left:0}
+  #top.top:has(> .role-chip-employer) > .role-chip-employer{padding:0 10px}
+}
+@media (max-width:419px){
+  #top.top:has(> .role-chip-employer) > .logo{width:var(--kl-tap);height:var(--kl-tap);justify-content:flex-start;flex:none}
+  #top.top:has(> .role-chip-employer) > .logo .wordmark{
+    position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;
+  }
+}
+
+/* ===== v165: full verification email on its own line, with natural breaks before the domain ===== */
+.su-card>div{min-width:0}
+.su-otp-sent{margin:4px 0 0;line-height:1.5}
+.su-otp-email{display:block;min-width:0;max-width:100%;margin:6px 0;padding:8px 10px;border-radius:10px;background:var(--bg2);color:var(--ink);font-weight:650;line-height:1.45;box-sizing:border-box;white-space:normal;word-break:normal;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
+.su-otp-hint{display:block}
