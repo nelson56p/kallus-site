@@ -2887,6 +2887,7 @@ async function toggleLikeItem(kind, id) {
         });
         if (result === undefined) {
           op.next = op.confirmed;
+          op.failed = true;
           if (swrScope() === scope) { applyLikeState(kind, id, op.confirmed); likePop(kind, id, false); }
           break;
         }
@@ -2898,7 +2899,7 @@ async function toggleLikeItem(kind, id) {
         let changed = false;
         visitLikeItems(S, kind, (item) => { if (String(item.id) === op.id && item.liked !== op.confirmed) changed = true; });
         applyLikeState(kind, id, op.confirmed);
-        if (changed) likePaint(kind, id);
+        if (changed || op.failed) likePaint(kind, id);
       }
       op.timer = setTimeout(() => { if (likeOps.get(key) === op) likeOps.delete(key); }, 30000);
     }
