@@ -3709,3 +3709,16 @@ button.co-logo.kl-av-zoom{display:inline-flex;align-items:center;justify-content
 .su-otp-sent{margin:4px 0 0;line-height:1.5}
 .su-otp-email{display:block;min-width:0;max-width:100%;margin:6px 0;padding:8px 10px;border-radius:10px;background:var(--bg2);color:var(--ink);font-weight:650;line-height:1.45;box-sizing:border-box;white-space:normal;word-break:normal;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
 .su-otp-hint{display:block}
+
+/* ===== v166: solid hearts for the current viewer's likes ===== */
+:root{--like-heart:#d6284a}
+.lightbox,#lightbox,.lightbox *,[data-theme="dark"],.top{--like-heart:#ff6b85}
+button[data-action="like"][aria-pressed="true"],button[data-action="comment-like"][aria-pressed="true"]{color:var(--like-heart)}
+button[data-action="like"] svg.like-heart,button[data-action="comment-like"] svg.like-heart{fill:none;stroke:currentColor;animation:none}
+button[data-action="like"][aria-pressed="true"] svg.like-heart,button[data-action="comment-like"][aria-pressed="true"] svg.like-heart{fill:currentColor;stroke:currentColor}
+.like-heart path{fill:inherit;stroke:inherit}
+.cheart[data-action="comment-like"]{position:relative}
+.cheart[data-action="comment-like"]::after{content:"";position:absolute;inset:-7px}
+@keyframes like-heart-pop{0%{transform:scale(1)}40%{transform:scale(1.2)}72%{transform:scale(.96)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:no-preference){button[data-action="like"][aria-pressed="true"] svg.like-heart.like-pop,button[data-action="comment-like"][aria-pressed="true"] svg.like-heart.like-pop{animation:like-heart-pop .28s ease-out}}
+@media (prefers-reduced-motion:reduce){.like-heart.like-pop,.photo .burst,.burst{animation:none!important}}

@@ -869,7 +869,7 @@ class MockAdapter {
   listUserPosts(userId, viewerId) { return this._io(() => this.db.posts.filter((p) => p.authorId === userId && !p.hidden && !this._blk(viewerId).has(userId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((p) => this._post(p, viewerId))); }
   getPost(id, viewerId) { return this._io(() => { const p = this.db.posts.find((x) => x.id === id); if (!p || p.hidden) throw new Error('This post is no longer available'); return this._post(p, viewerId); }); }
   // listComments/addComment: see social layer (migration 011)
-  toggleLike(postId, userId) { return this._io(() => { const i = this.db.likes.findIndex((l) => l.postId === postId && l.userId === userId); if (i >= 0) { this.db.likes.splice(i, 1); this.db.notifications = (this.db.notifications || []).filter((n) => !(n.kind === 'like' && n.actorId === userId && n.postId === postId && !n.readAt)); } else { this.db.likes.push({ postId, userId, createdAt: new Date().toISOString() }); const p = this.db.posts.find((x) => x.id === postId); if (p) this._notify(p.authorId, userId, 'like', { postId, snippet: p.body }); } return this._post(this.db.posts.find((p) => p.id === postId), userId); }); }
+  toggleLike(postId, userId, desired) { return this._io(() => { const i = this.db.likes.findIndex((l) => l.postId === postId && l.userId === userId); if (typeof desired === 'boolean' && desired === (i >= 0)) { return this._post(this.db.posts.find((p) => p.id === postId), userId); } if (i >= 0) { this.db.likes.splice(i, 1); this.db.notifications = (this.db.notifications || []).filter((n) => !(n.kind === 'like' && n.actorId === userId && n.postId === postId && !n.readAt)); } else { this.db.likes.push({ postId, userId, createdAt: new Date().toISOString() }); const p = this.db.posts.find((x) => x.id === postId); if (p) this._notify(p.authorId, userId, 'like', { postId, snippet: p.body }); } return this._post(this.db.posts.find((p) => p.id === postId), userId); }); }
   createPost(authorId, { category, body, tags = [], photos = [], crewId = null, hourEntryId = null, video = null, companyId = null, onlyMe = false, locationExplicit = false, city = null, region = null, lat = null, lng = null }) {
     return this._io(() => {
       const a = this._p(authorId);
@@ -1152,8 +1152,9 @@ class MockAdapter {
     if (c.authorId !== userId && this._ownerOf(c) !== userId) throw new Error('You can only delete your own comments, or comments on your post');
     const gone = new Set([id, ...this.db.comments.filter((x) => x.parentId === id).map((x) => x.id)]);
     this.db.comments = this.db.comments.filter((x) => !gone.has(x.id)); this.db.commentLikes = (this.db.commentLikes || []).filter((l) => !gone.has(l.commentId)); this.db.notifications = this.db.notifications.filter((n) => !gone.has(n.commentId)); }); }
-  toggleCommentLike(id, userId) { return this._io(() => { const c = this.db.comments.find((x) => x.id === id); if (!c) throw new Error('That comment was deleted'); this.db.commentLikes ||= [];
+  toggleCommentLike(id, userId, desired) { return this._io(() => { const c = this.db.comments.find((x) => x.id === id); if (!c) throw new Error('That comment was deleted'); this.db.commentLikes ||= [];
     const i = this.db.commentLikes.findIndex((l) => l.commentId === id && l.userId === userId);
+    if (typeof desired === 'boolean' && desired === (i >= 0)) return { liked: desired };
     if (i >= 0) { this.db.commentLikes.splice(i, 1); this.db.notifications = this.db.notifications.filter((n) => !(n.kind === 'comment_like' && n.actorId === userId && n.commentId === id && !n.readAt)); return { liked: false }; }
     this.db.commentLikes.push({ commentId: id, userId, createdAt: new Date().toISOString() }); this._notify(c.authorId, userId, 'comment_like', { postId: c.postId, workEntryId: c.workEntryId, commentId: id, snippet: c.body }); return { liked: true }; }); }
   _notif(n) { const post = n.postId && this.db.posts.find((p) => p.id === n.postId), w = n.workEntryId && this.db.workEntries.find((x) => x.id === n.workEntryId), crew = n.crewId && this.db.crews.find((c) => c.id === n.crewId);
@@ -1629,10 +1630,13 @@ class SupabaseAdapter {
     await this._addBadges([r], ['author']); return { ...Row.comment(r), likeCount: 0, liked: false };
   }
   async deleteComment(id) { const rows = await this._q(this.sb.from('post_comments').delete().eq('id', id).select('id')); if (!rows?.length) throw new Error('You can only delete your own comments, or comments on your post'); }
-  async toggleCommentLike(id, userId) {
-    const { data } = await this.sb.from('comment_likes').select('comment_id').eq('comment_id', id).eq('user_id', userId).maybeSingle();
-    if (data) { await this._q(this.sb.from('comment_likes').delete().eq('comment_id', id).eq('user_id', userId)); return { liked: false }; }
-    await this._q(this.sb.from('comment_likes').insert({ comment_id: id, user_id: userId })); return { liked: true };
+  async toggleCommentLike(id, userId, desired) {
+    if (!userId) throw new Error('Sign in to like this comment.');
+    const data = await this._q(this.sb.from('comment_likes').select('comment_id').eq('comment_id', id).eq('user_id', userId).maybeSingle());
+    const next = typeof desired === 'boolean' ? desired : !data;
+    if (!next && data) await this._q(this.sb.from('comment_likes').delete().eq('comment_id', id).eq('user_id', userId));
+    else if (next && !data) await this._q(this.sb.from('comment_likes').insert({ comment_id: id, user_id: userId }));
+    return { liked: next };
   }
   async listNotifications() {
     const rows = await this._q(this.sb.from('notifications').select('*, actor:profiles!notifications_actor_id_fkey(id, kind, display_name, handle, title, trade, city, color, avatar_url, identity_verified), crew:crews(id, name, slug), post:posts(id, photo_paths), work:work_entries(id, photo_paths)')
@@ -1726,7 +1730,14 @@ class SupabaseAdapter {
       work: (j.work || []).map((w) => ({ id: w.id, description: w.description, photos: w.photo_path ? [pubPhoto(w.photo_path)] : [], trade: w.trade, town: w.town, region: w.region, workDate: w.work_date, postId: w.post_id, worker: Row.lite(w.worker) })),
       jobs: (j.jobs || []).map((x) => ({ id: x.id, title: x.title, trade: x.trade, city: x.city, region: x.region, payMin: Number(x.pay_min), payMax: Number(x.pay_max), payUnit: x.pay_unit, type: x.job_type, createdAt: x.created_at, employer: { name: x.employer } })) };
   }
-  async toggleLike(postId, userId) { const { data } = await this.sb.from('post_likes').select('post_id').eq('post_id', postId).eq('user_id', userId).maybeSingle(); if (data) await this._q(this.sb.from('post_likes').delete().eq('post_id', postId).eq('user_id', userId)); else await this._q(this.sb.from('post_likes').insert({ post_id: postId, user_id: userId })); return this.getPost(postId, userId); }
+  async toggleLike(postId, userId, desired) {
+    if (!userId) throw new Error('Sign in to like this post.');
+    const data = await this._q(this.sb.from('post_likes').select('post_id').eq('post_id', postId).eq('user_id', userId).maybeSingle());
+    const next = typeof desired === 'boolean' ? desired : !data;
+    if (!next && data) await this._q(this.sb.from('post_likes').delete().eq('post_id', postId).eq('user_id', userId));
+    else if (next && !data) await this._q(this.sb.from('post_likes').insert({ post_id: postId, user_id: userId }));
+    return { id: postId, liked: next };
+  }
   async _uploadPhotos(bucket, userId, photos = [], sub = '') {   // up to 3 uploads at a time, order kept; if one fails, the ones already stored are removed
     const list = photos.filter((p) => p.type === 'upload' && p.src?.startsWith('data:')), paths = list.map(() => `${userId}/${sub}${crypto.randomUUID()}.jpg`);
     for (let i = 0; i < list.length; i += 3) {
@@ -1895,7 +1906,7 @@ const API_METHODS = ['setCrewMemberRole', 'crewChatInbox', 'crewChatMute', 'crew
   'getSession', 'onAuth', 'signUp', 'verifySignupOtp', 'resendSignupOtp', 'verifyLoginOtp', 'signIn', 'sendMagicLink', 'sendReset', 'setPassword', 'signOut', 'completeOnboarding', 'createCompany', 'setHiring', 'joinCompany', 'getCompanyCode', 'docUrl'];
 const KallusAPI = {
   adapter: null,
-  async init() { this.adapter = await createAdapter(); for (const m of API_METHODS) this[m] = (...a) => this.adapter[m](...a); return this; },
+  async init() { this.adapter = await createAdapter(); for (const m of API_METHODS) { const likeKind = ['listFeed', 'browseFeed', 'listCrewPosts', 'listUserPosts', 'getPost'].includes(m) ? 'post' : m === 'listComments' ? 'comment' : ''; this[m] = likeKind ? (...a) => guardLikeRead(likeKind, () => this.adapter[m](...a)) : (...a) => this.adapter[m](...a); } return this; },
   describe() { return this.adapter.name(); },
   reset() { this.adapter.reset?.(); },
 };
@@ -1963,7 +1974,7 @@ const LIVE = CONFIG.adapter === 'supabase';
 // /api/telemetry/error, which stores them in a private Supabase table. Never sends query strings, tokens or emails;
 // never runs on localhost or in Demo Mode; deduplicated per session and capped at 5 reports per page load;
 // fully silent, so it can never slow the app down or cause a feedback loop.
-const KALLUS_RELEASE = 'v165';
+const KALLUS_RELEASE = 'v166';
 (() => {
   try {
     const h = location.hostname;
@@ -2499,7 +2510,7 @@ function commentItem(c, ownerId, reply = false) {
   return `<div class="comment${reply ? ' reply' : ''}" id="c-${esc(c.id)}">${av(c.author, 'sm')}<div class="grow" style="min-width:0">
     <div class="cbub"><div class="sm">${nameB(c.author)}</div><div class="sm cbody">${esc(c.body)}</div></div>
     <div class="cacts xs"><span class="muted">${ago(c.createdAt)}</span>${c.likeCount ? `<span class="muted">${c.likeCount} like${c.likeCount > 1 ? 's' : ''}</span>` : ''}<button class="clink" type="button" data-action="comment-reply" data-id="${esc(c.parentId || c.id)}" data-name="${esc(c.author?.displayName || '')}">Reply</button>${canDel ? `<button class="clink" type="button" data-action="comment-delete" data-id="${esc(c.id)}">Delete</button>` : ''}</div></div>
-    <button class="cheart" type="button" data-action="comment-like" data-id="${esc(c.id)}" aria-pressed="${!!c.liked}" aria-label="${c.liked ? 'Unlike' : 'Like'} comment">${icon('i-heart')}</button></div>`;
+    <button class="cheart" type="button" data-action="comment-like" data-id="${esc(c.id)}" aria-pressed="${c.liked ? 'true' : 'false'}" aria-label="${c.liked ? 'Unlike' : 'Like'} comment">${likeHeart(c.liked, 'comment', c.id)}</button></div>`;
 }
 function commentThread(list, ownerId) {
   const roots = list.filter((c) => !c.parentId || !list.some((x) => x.id === c.parentId));
@@ -2750,6 +2761,163 @@ function cpStrip() {
   if (n === 1) return `<div class="cp2-strip one">${add}${add ? `<span class="xs muted">1/${max}</span>` : ''}</div>`;
   return `<div class="cp2-strip" role="list" aria-label="Your photos. The first one is the cover.">${ph.map((p, i) => `<div class="cp2-th" role="listitem"><span class="cp2-thn">${i + 1}</span>${photoHtml(p, false)}<button type="button" class="cp2-thx" data-action="cp-photo-rm" data-i="${i}" aria-label="Remove photo ${i + 1}">${icon('i-x')}</button><span class="cp2-mv"><button type="button" data-action="cp-photo-mv" data-i="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move photo ${i + 1} earlier">‹</button><button type="button" data-action="cp-photo-mv" data-i="${i}" data-d="1" ${i === n - 1 ? 'disabled' : ''} aria-label="Move photo ${i + 1} later">›</button></span></div>`).join('')}${add}</div><p class="xs muted cp2-cnt">${n}/${max} photos. The first one is the cover. Use ‹ › to reorder.</p>`;
 }
+// v166: inline hearts use the same path; the shared sprite symbol is outline-only.
+const LIKE_HEART_PATH = 'M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.4C19.5 15.4 12 20 12 20z';
+const likeOps = new Map();
+const likePops = new Map();
+let likeClock = 0;
+const likeBurst = () => '<svg class="i" viewBox="0 0 24 24" fill="#ff5d73" stroke="#ffffff" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="' + LIKE_HEART_PATH + '"/></svg>';
+function likeHeart(liked, kind = 'post', id = '') {
+  const on = !!liked, pop = on && likePops.has(kind + ':' + id);
+  return '<svg class="i like-heart' + (pop ? ' like-pop' : '') + '" viewBox="0 0 24 24" fill="' + (on ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="' + LIKE_HEART_PATH + '"/></svg>';
+}
+function visitLikeItems(root, kind, fn) {
+  const seen = new Set();
+  const walk = (o, depth) => {
+    if (!o || typeof o !== 'object' || seen.has(o) || depth > 8) return;
+    seen.add(o);
+    if (Array.isArray(o)) { for (const x of o) walk(x, depth + 1); return; }
+    const proto = Object.getPrototypeOf(o);
+    if (proto !== Object.prototype && proto !== null) return;
+    if (o.id != null && 'liked' in o && 'likeCount' in o) {
+      const isPost = 'photos' in o || 'commentCount' in o;
+      if ((kind === 'post') === isPost) fn(o);
+    }
+    for (const k of Object.keys(o)) {
+      if (k === 'session' || k === 'dm' || k === 'compose') continue;
+      const v = o[k]; if (v && typeof v === 'object') walk(v, depth + 1);
+    }
+  };
+  walk(root, 0);
+}
+function setLikeValue(item, on) {
+  on = !!on;
+  if (!!item.liked === on) { item.liked = on; return; }
+  item.liked = on;
+  item.likeCount = Math.max(0, (Number(item.likeCount) || 0) + (on ? 1 : -1));
+}
+function applyLikeState(kind, id, on) {
+  visitLikeItems(S, kind, (item) => { if (String(item.id) === String(id)) setLikeValue(item, on); });
+  const scope = swrScope(); if (!scope || kind !== 'post') return;
+  const prefix = SWR_PREFIX + scope + '.';
+  const keys = new Set([..._swrMem.keys()].filter((k) => k.startsWith(prefix)));
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(prefix)) keys.add(k); } } catch {}
+  for (const k of keys) {
+    if (!k.startsWith(prefix + 'feed:') && !k.startsWith(prefix + 'search:')) continue;
+    const patch = (rec) => {
+      let changed = false;
+      if (rec) visitLikeItems(rec.data, kind, (item) => {
+        if (String(item.id) === String(id) && !!item.liked !== !!on) { setLikeValue(item, on); changed = true; }
+      });
+      return changed;
+    };
+    patch(_swrMem.get(k));
+    try { const raw = localStorage.getItem(k); if (raw) { const rec = JSON.parse(raw); if (patch(rec)) localStorage.setItem(k, JSON.stringify(rec)); } } catch {}
+  }
+}
+function likePaint(kind, id) {
+  const action = kind === 'post' ? 'like' : 'comment-like';
+  const active = document.activeElement;
+  const focus = !!active && active.dataset?.action === action && active.dataset?.id === String(id);
+  const focusSheet = !!active?.closest?.('#sheet');
+  const fields = [...document.querySelectorAll('form[data-form="comment"] input[name="body"]')].map((el) => ({
+    sheet: !!el.closest('#sheet'), value: el.value, start: el.selectionStart, end: el.selectionEnd, focused: el === active,
+  }));
+  const sheet = document.getElementById('sheet');
+  const scrollables = sheet ? [sheet, ...sheet.querySelectorAll('*')].filter((el) => el.scrollTop > 0).map((el) => ({ el, top: el.scrollTop, cls: el.className, id: el.id })) : [];
+  if (S.sheet && (kind === 'comment' || document.querySelector('#sheet [data-action="' + action + '"]'))) rerenderSheet();
+  else render();
+  for (const f of fields) {
+    const el = [...document.querySelectorAll('form[data-form="comment"] input[name="body"]')].find((x) => !!x.closest('#sheet') === f.sheet);
+    if (el) { el.value = f.value; if (f.focused) { el.focus({ preventScroll: true }); try { el.setSelectionRange(f.start, f.end); } catch {} } }
+  }
+  if (focus) {
+    const el = [...document.querySelectorAll('[data-action="' + action + '"]')].find((x) => x.dataset.id === String(id) && !!x.closest('#sheet') === focusSheet);
+    el?.focus({ preventScroll: true });
+  }
+  for (const s of scrollables) {
+    const el = s.el.isConnected ? s.el : [sheet, ...sheet.querySelectorAll('*')].find((x) => x.className === s.cls && x.id === s.id);
+    if (el) el.scrollTop = s.top;
+  }
+}
+function likePop(kind, id, on) {
+  const key = kind + ':' + id;
+  clearTimeout(likePops.get(key)); likePops.delete(key);
+  const action = kind === 'post' ? 'like' : 'comment-like';
+  document.querySelectorAll('[data-action="' + action + '"] .like-pop').forEach((el) => {
+    if (el.closest('[data-action]')?.dataset.id === String(id)) el.classList.remove('like-pop');
+  });
+  if (!on) return;
+  const timer = setTimeout(() => { likePop(kind, id, false); }, 320);
+  likePops.set(key, timer);
+}
+async function toggleLikeItem(kind, id) {
+  const uid = meId(), scope = swrScope();
+  if (!uid) { toast(kind === 'post' ? 'Sign in to like this post.' : 'Sign in to like this comment.', true); return; }
+  const key = scope + '|' + kind + '|' + id;
+  let op = likeOps.get(key);
+  if (op?.pending) {
+    op.next = !op.next;
+    applyLikeState(kind, id, op.next); likePop(kind, id, op.next); op.clock = ++likeClock;
+    likePaint(kind, id);
+    return op.promise;
+  }
+  let current = null;
+  if (kind === 'post') {
+    const preferred = S.route === 'post' ? [S.post] : S.route === 'crews' ? S.crewPosts : S.route === 'u' ? S.userPosts : S.route === 'crew' && S.away?.posts ? S.away.posts : S.feed;
+    current = (preferred || []).find((p) => p && String(p.id) === String(id)) || findPost(id) || null;
+  } else {
+    const lists = S.sheet?.key === 'work' ? [S.workComments?.[S.sheet.id], S.comments] : [S.comments, ...Object.values(S.workComments || {})];
+    for (const list of lists) { current = (list || []).find((c) => c && String(c.id) === String(id)); if (current) break; }
+  }
+  if (!current) visitLikeItems(S, kind, (item) => { if (!current && String(item.id) === String(id)) current = item; });
+  if (!current) return;
+  if (op) clearTimeout(op.timer);
+  op = { kind, id: String(id), scope, pending: true, confirmed: !!current.liked, next: !current.liked, clock: ++likeClock };
+  likeOps.set(key, op);
+  applyLikeState(kind, id, op.next); likePop(kind, id, op.next); likePaint(kind, id);
+  op.promise = (async () => {
+    try {
+      while (op.confirmed !== op.next) {
+        if (swrScope() !== scope) break;
+        const target = op.next;
+        const result = await run(async () => {
+          if (LIVE && navigator.onLine === false) throw new Error('You’re offline. Your like wasn’t saved. Try again when you’re back online.');
+          return kind === 'post' ? KallusAPI.toggleLike(id, uid, target) : KallusAPI.toggleCommentLike(id, uid, target);
+        });
+        if (result === undefined) {
+          op.next = op.confirmed;
+          if (swrScope() === scope) { applyLikeState(kind, id, op.confirmed); likePop(kind, id, false); }
+          break;
+        }
+        op.confirmed = target;
+      }
+    } finally {
+      op.pending = false; op.clock = ++likeClock;
+      if (swrScope() === scope) {
+        let changed = false;
+        visitLikeItems(S, kind, (item) => { if (String(item.id) === op.id && item.liked !== op.confirmed) changed = true; });
+        applyLikeState(kind, id, op.confirmed);
+        if (changed) likePaint(kind, id);
+      }
+      op.timer = setTimeout(() => { if (likeOps.get(key) === op) likeOps.delete(key); }, 30000);
+    }
+  })();
+  return op.promise;
+}
+// A read overlapping a like must not overwrite the newer local choice.
+function guardLikeRead(kind, fetchData) {
+  const start = likeClock, scope = swrScope();
+  return Promise.resolve(fetchData()).then((data) => {
+    if (!data || scope !== swrScope() || !likeOps.size) return data;
+    visitLikeItems(data, kind, (item) => {
+      const op = likeOps.get(scope + '|' + kind + '|' + item.id);
+      if (op && (op.pending || op.clock > start)) setLikeValue(item, op.pending ? op.next : op.confirmed);
+    });
+    return data;
+  });
+}
+
 function likesLine(p) {
   const n = p.likeCount || 0; if (!n) return '';
   if (p.likedBy) return `<div class="ig-likes">Liked by <b>${esc(p.likedBy)}</b>${n > 1 ? ` and <b>${n - 1} other${n - 1 === 1 ? '' : 's'}</b>` : ''}</div>`;
@@ -2774,7 +2942,7 @@ function postCard(p, full = false, opts = {}) {
     ${p.company ? `<div class="duo-bar" aria-label="Duo Proof attribution"><span class="duo-pill">DUO PROOF</span><a class="duo-side duo-wk" href="#/u/${esc(a.id)}" title="${esc(a.displayName || 'Worker')}"><span class="duo-nm">${esc(a.displayName || 'Worker')}</span></a><span class="duo-x" aria-hidden="true">×</span><a class="duo-side duo-co" href="#/company/${encodeURIComponent(p.company.slug || p.company.id)}">${p.company.logo_url ? `<img class="duo-co-ic" src="${esc(pubUrl(p.company.logo_url))}" alt="">` : `<span class="duo-co-mono" aria-hidden="true">${esc((p.company.name || 'C').slice(0, 2).toUpperCase())}</span>`}<span class="duo-nm">${esc(p.company.name)}</span>${p.company.verified ? '<span class="duo-v" title="Confirmed company page (independently verify licenses and insurance)" aria-label="Confirmed company page">✓</span>' : ''}</a></div>` : ''}
     ${photo && p.video ? clipHtml(p) : photo && phMulti(p) ? multiPhotoHtml(p, !!(full || opts?.eager)) : photo ? `<a href="#/post/${esc(p.id)}" class="photo ig-ph" data-post-photo="${esc(p.id)}" style="aspect-ratio:${phRatio(photo)}" aria-label="Photo. Tap to view full, double-tap to like">${photoHtml(photo, false, { eager: !!(full || opts?.eager) })}${p.photos.length > 1 ? `<span class="count">1/${p.photos.length}</span>` : ''}</a>` : `<div class="ig-text">${esc(p.body || '')}</div>`}
     <div class="ig-acts">
-      <button class="ig-a" type="button" data-action="like" data-id="${esc(p.id)}" aria-pressed="${p.liked}" aria-label="${p.liked ? 'Unlike' : 'Like'}">${icon('i-heart')}</button>
+      <button class="ig-a" type="button" data-action="like" data-id="${esc(p.id)}" aria-pressed="${p.liked ? 'true' : 'false'}" aria-label="${p.liked ? 'Unlike' : 'Like'}">${likeHeart(p.liked, 'post', p.id)}</button>
       <button class="ig-a" type="button" data-action="${full ? 'focus-comment' : 'open-comments'}" data-id="${esc(p.id)}" aria-label="Comment">${icon('i-comment')}</button>
       <button class="ig-a" type="button" data-action="share-post" data-id="${esc(p.id)}" aria-label="Share">${icon('i-send')}</button>
       ${canMessage(a) ? `<a class="ig-a" href="#/messages/to/${esc(a.id)}" aria-label="Message ${esc(a.displayName)}">${MSG_SVG}</a>` : ''}
@@ -2807,7 +2975,7 @@ function postCardV26(p, full = false) {
       ${!full && p.commentCount ? `<a class="xs muted cm-more" href="#/post/${esc(p.id)}">${p.commentCount === 1 ? 'View 1 comment' : `View all ${p.commentCount} comments`}</a>` : ''}
     </div>
     <div class="acts">
-      <button class="act" type="button" data-action="like" data-id="${esc(p.id)}" aria-pressed="${p.liked}" aria-label="${p.liked ? 'Unlike' : 'Like'}, ${p.likeCount} likes">${icon('i-heart')}<span>${p.likeCount}</span></button>
+      <button class="act" type="button" data-action="like" data-id="${esc(p.id)}" aria-pressed="${p.liked ? 'true' : 'false'}" aria-label="${p.liked ? 'Unlike' : 'Like'}, ${Number(p.likeCount) || 0} like${Number(p.likeCount) === 1 ? '' : 's'}">${likeHeart(p.liked, 'post', p.id)}<span>${p.likeCount}</span></button>
       <a class="act" href="#/post/${esc(p.id)}" aria-label="${p.commentCount} comments">${icon('i-comment')}<span>${p.commentCount}</span></a>
       <button class="act share" type="button" data-action="share-post" data-id="${esc(p.id)}" aria-label="Share post">${icon('i-send')}<span>Share</span></button>
     </div></article>`;
@@ -4434,6 +4602,7 @@ let sheetKey = null;
 function render() {
   const a = document.activeElement, keep = a && a.id && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') ? { id: a.id, s: a.selectionStart } : null;
   renderChrome();
+  for (const op of likeOps.values()) if (op.pending && op.scope === swrScope()) visitLikeItems(S, op.kind, (item) => { if (String(item.id) === op.id) setLikeValue(item, op.next); });
   const v = document.getElementById('view');
   v.innerHTML = S.error ? empty(esc(S.error)) : (VIEWS[S.route] || viewCrew)();
   v.querySelectorAll('.ig-ph img').forEach((img) => { if (img.complete && img.naturalWidth > 0) img.classList.add('loaded'); });
@@ -4999,7 +5168,7 @@ document.addEventListener('click', (e) => {
   const id = a.dataset.postPhoto;
   if (photoTap && photoTap.id === id) {   // second tap
     clearTimeout(photoTap.t); photoTap = null;
-    const burst = document.createElement('span'); burst.className = 'burst'; burst.innerHTML = icon('i-heart'); a.append(burst); setTimeout(() => burst.remove(), 800);
+    const burst = document.createElement('span'); burst.className = 'burst'; burst.innerHTML = likeBurst(); a.append(burst); setTimeout(() => burst.remove(), 800);
     const p = findPost(id); if (meId() && p && !p.liked) ACTIONS.like({ id });
     return;
   }
@@ -5235,13 +5404,7 @@ const ACTIONS = {
   'notifs-all-read': async () => { const now = new Date().toISOString(); S.notifs = (S.notifs || []).map((n) => ({ ...n, readAt: n.readAt || now })); rerenderSheet(); await run(() => KallusAPI.markNotificationsRead(meId(), null)); },
   'comment-reply': (d) => { S.replyTo = { id: d.id, name: d.name }; if (S.sheet) rerenderSheet(); else render(); const el = document.getElementById('cm-in'); if (el) { el.focus(); el.scrollIntoView({ block: 'center' }); } },
   'reply-cancel': () => { S.replyTo = null; if (S.sheet) rerenderSheet(); else render(); },
-  'comment-like': async (d) => {
-    const flip = (c) => (c.id === d.id ? { ...c, liked: !c.liked, likeCount: c.likeCount + (c.liked ? -1 : 1) } : c);
-    const inSheet = S.sheet?.key === 'work';
-    if (inSheet) { const w = S.sheet.id; S.workComments = { ...S.workComments, [w]: (S.workComments[w] || []).map(flip) }; rerenderSheet(); } else { S.comments = (S.comments || []).map(flip); render(); }
-    const r = await run(() => KallusAPI.toggleCommentLike(d.id, meId()));
-    if (r === undefined) { if (inSheet) { const w = S.sheet?.id; if (w) { S.workComments[w] = (S.workComments[w] || []).map(flip); rerenderSheet(); } } else { S.comments = (S.comments || []).map(flip); render(); } }
-  },
+  'comment-like': async (d) => toggleLikeItem('comment', d.id),
   'comment-delete': async (d) => {
     const r = await run(() => KallusAPI.deleteComment(d.id, meId()), 'Comment deleted'); if (r === undefined) return;
     if (S.sheet?.key === 'work') { const w = S.sheet.id; delete S.workComments[w]; rerenderSheet(); } else refresh({ base: false });
@@ -5293,10 +5456,7 @@ const ACTIONS = {
     await run(() => (on ? KallusAPI.unfollow(meId(), d.type, d.id) : KallusAPI.follow(meId(), d.type, d.id)));
     await refresh();
   },
-  like: async (d) => {
-    for (const p of [...new Set([...(S.feed || []), S.post, ...(S.userPosts || [])].filter(Boolean))]) if (p.id === d.id) { p.liked = !p.liked; p.likeCount += p.liked ? 1 : -1; }
-    render(); await run(() => KallusAPI.toggleLike(d.id, meId()));
-  },
+  like: async (d) => toggleLikeItem('post', d.id),
   'post-menu': (d) => setState((s) => { s.sheet = { key: 'post-menu', id: d.id }; }),
   'cred-menu': (d) => setState((s) => { s.sheet = { key: 'cred-menu', id: d.id }; }),
   'cred-delete': (d) => {
@@ -6005,8 +6165,6 @@ function setupPWA() {
     S.replyTo = null; S.comments = [...(S.comments || []), r]; const p = findPost(id); if (p) p.commentCount = (p.commentCount || 0) + 1;
     render(); rerenderSheet(); setTimeout(() => { document.querySelector(`#sheet [data-cid="${r.id}"], #sheet .cwrap > :last-child`)?.scrollIntoView({ block: 'nearest' }); document.querySelector('#sheet #cm-in')?.focus(); }, 30);
   };
-  const cl = ACTIONS['comment-like'];
-  ACTIONS['comment-like'] = async (d) => { await cl(d); if (inCm()) rerenderSheet(); };
   const cd = ACTIONS['comment-delete'];
   ACTIONS['comment-delete'] = async (d) => {
     if (!inCm()) return cd(d);
@@ -6857,7 +7015,7 @@ document.addEventListener('click', (e) => {   // single tap = pause/play, double
   e.preventDefault(); e.stopPropagation(); const id = box.dataset.clipPost;
   if (clipTap && clipTap.id === id) {
     clearTimeout(clipTap.t); clipTap = null;
-    const burst = document.createElement('span'); burst.className = 'burst'; burst.innerHTML = icon('i-heart'); box.append(burst); setTimeout(() => burst.remove(), 800);
+    const burst = document.createElement('span'); burst.className = 'burst'; burst.innerHTML = likeBurst(); box.append(burst); setTimeout(() => burst.remove(), 800);
     const p = findPost(id); if (meId() && p && !p.liked) ACTIONS.like({ id });
     return;
   }
@@ -8331,7 +8489,7 @@ const TRAVEL_HOOKS = { visaPacket: null };   // hook: set to (trip) => '#/visa/<
   { const lb = loadBase; loadBase = async (...a) => { await lb(...a); if (LIVE && meId() && S.tripFor !== meId()) { S.tripFor = meId(); await loadTrip(); } }; }
   const loadAway = async () => { const L = curLoc(); if (!L) { S.away = null; return; } const key = JSON.stringify(L.place) + (S.feedCat || 'all');
     if (S.away && S.away.key === key && S.away.posts) return; S.away = { key, posts: null, people: null };
-    const [posts, ppl] = await Promise.all([KallusAPI.adapter.browseFeed(meId(), L.place, S.feedCat), sbr('browse_people', { ...pargs(L.place), p_limit: 20, p_miles: (window.__range ? window.__range.rng() : 60) }).catch((e) => { if (/slow down|PT429/i.test((e && (e.message || e.code)) || '')) toast('Slow down a moment. Try again in a few minutes.', true); return []; })]);
+    const [posts, ppl] = await Promise.all([guardLikeRead('post', () => KallusAPI.adapter.browseFeed(meId(), L.place, S.feedCat)), sbr('browse_people', { ...pargs(L.place), p_limit: 20, p_miles: (window.__range ? window.__range.rng() : 60) }).catch((e) => { if (/slow down|PT429/i.test((e && (e.message || e.code)) || '')) toast('Slow down a moment. Try again in a few minutes.', true); return []; })]);
     if (S.away && S.away.key === key) { S.away.posts = posts; S.away.people = people(ppl); } };
   { const lr = loadRoute; loadRoute = async () => { await lr(); if (!LIVE || !meId()) return; const r = S.route;
     try {
